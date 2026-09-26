@@ -523,8 +523,8 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 		// carries the composition tabs beside the label, and a <label> wrapping its own tab strip
 		// would hand every tab click to the control instead.
 		chromedp.Evaluate(`document.querySelector('textarea[name="recommendation"]')
-			.closest(".peart-finding-field").nextElementSibling
-			?.querySelector('textarea[name="references_note"]') !== null`, &referencesFollowsRecommendation),
+			?.closest(".peart-finding-field")?.nextElementSibling
+			?.querySelector('textarea[name="references_note"]') != null`, &referencesFollowsRecommendation),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}

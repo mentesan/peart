@@ -24,10 +24,9 @@ func cloneEngagementViaUI(t *testing.T, ctx context.Context, baseURL, sourceID s
 		chromedp.Navigate(baseURL+"/engagement.html?id="+sourceID),
 		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
 		OpenEngagementSettings(),
-		chromedp.Poll(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
-			.some((b) => b.textContent.trim() === "Duplicate")`, nil),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
-			.find((b) => b.textContent.trim() === "Duplicate").click()`, nil),
+		ClickFoundSeeing("the Duplicate button in the engagement detail",
+			ButtonTextExpr("peart-engagement-detail .peart-button--secondary", "Duplicate"),
+			RowTextsExpr("peart-engagement-detail .peart-button--secondary")),
 		// Duplicate navigates the browser itself, to the clone's own page with edit=1. That page is
 		// the dashboard now (task ENGAGEMENT-DASH-1), so the editing surface has to be opened again
 		// on the other side -- and the wait for clonedFrom is what makes sure this reopens the

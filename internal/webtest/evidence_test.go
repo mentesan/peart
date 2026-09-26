@@ -868,7 +868,8 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 		// anymore -- the column is .peart-finding-main since task EDITOR-REDESIGN, which is the same
 		// column and the same requirement.
 		chromedp.Evaluate(`document.querySelector('peart-finding-create textarea[name="recommendation"]')
-			.closest(".peart-finding-main").contains(document.querySelector("peart-finding-create peart-evidence-annotator"))`,
+			?.closest(".peart-finding-main")
+			?.contains(document.querySelector("peart-finding-create peart-evidence-annotator")) === true`,
 			&annotatorInsideRecommendationColumn),
 		// The DOM order this component actually renders in instead: full width, directly after the
 		// rail that carries the evidence card's own compact paste zone. Task EDITOR-ADJUST-4 removed

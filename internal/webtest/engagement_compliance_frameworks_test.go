@@ -187,17 +187,12 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 
 	// The seeded engagement's own "Details" link, the same navigation a real admin would use --
 	// mirrors framework_link_test.go's own frameworkRowLinkSel.
-	rowLinkSel := fmt.Sprintf(
-		`Array.from(document.querySelectorAll(".peart-portfolio-engagements-card a")).find(
-			(a) => a.closest(".peart-portfolio-eng").textContent.includes(%q) && a.textContent.includes("Details")
-		)`, admin.EngagementTitle,
-	)
 
 	var nistDisabled, nistChecked bool
 	var readOnlyBeforeSave, freezeNoteText, alwaysOnNoteText string
 	if err := chromedp.Run(ctx,
 		chromedp.ActionFunc(func(context.Context) error { loadMark = loads.loads(); return nil }),
-		chromedp.Evaluate(rowLinkSel+".click()", nil),
+		ClickEngagementDetailsLink(admin.EngagementTitle),
 		WaitForLocationContaining("/engagement.html?id="),
 		OpenEngagementSettings(),
 		chromedp.WaitVisible(`.peart-compliance-framework-checklist`, chromedp.ByQuery),
@@ -237,7 +232,8 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	// this test's own JS triggered via a click.
 	var savedFrameworks []string
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
+		ClickFoundSeeing("the compliance checkbox labelled LGPD", complianceCheckboxSelector("LGPD"),
+			RowTextsExpr(".peart-compliance-framework-checklist label")),
 		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),
 		waitForCompliancePUT(requests, 1),
 		// Waited on and then read, rather than waited on by a poll that also captured the value: WaitFor
@@ -288,7 +284,8 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	// Uncheck LGPD and save again: the set reverts to {NIST-800-53} alone.
 	var revertedFrameworks []string
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
+		ClickFoundSeeing("the compliance checkbox labelled LGPD", complianceCheckboxSelector("LGPD"),
+			RowTextsExpr(".peart-compliance-framework-checklist label")),
 		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),
 		waitForCompliancePUT(requests, 2),
 		WaitFor("the engagement to be back to one compliance framework",

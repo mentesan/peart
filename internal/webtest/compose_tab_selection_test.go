@@ -183,15 +183,7 @@ func TestComposeTabSurvivesAnAnnounceAndANewLink(t *testing.T) {
 	// A new link, added the way a pentester adds one.
 	if err := chromedp.Run(ctx,
 		ClickWhenStill(".peart-finding-form .peart-finding-technique-add-toggle"),
-		chromedp.Poll(`(() => {
-			const select = document.querySelector(".peart-finding-form select[name='link_technique']");
-			return !!select && Array.from(select.options).some((o) => o.value.startsWith("`+fx.spareID+`:"));
-		})()`, nil),
-		chromedp.Evaluate(`(() => {
-			const select = document.querySelector(".peart-finding-form select[name='link_technique']");
-			select.value = Array.from(select.options).find((o) => o.value.startsWith("`+fx.spareID+`:")).value;
-			select.dispatchEvent(new Event("change", { bubbles: true }));
-		})()`, nil),
+		SelectOptionWithValuePrefix(".peart-finding-form select[name='link_technique']", fx.spareID+":"),
 		ClickWhenStill(".peart-finding-form .peart-finding-technique-add button"),
 		chromedp.Poll(`document.querySelectorAll(".peart-finding-form .peart-finding-tchip").length === 4`, nil),
 		chromedp.Evaluate(`document.querySelector("peart-finding-editor").updateComplete.then(() => true)`,

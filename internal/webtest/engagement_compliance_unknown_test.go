@@ -2,7 +2,6 @@ package webtest
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -99,17 +98,11 @@ func TestComplianceChecklistDoesNotClaimCompleteness(t *testing.T) {
 		Step{"the portfolio is there", chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery)},
 	)
 
-	rowLinkSel := fmt.Sprintf(
-		`Array.from(document.querySelectorAll(".peart-portfolio-engagements-card a")).find(
-			(a) => a.closest(".peart-portfolio-eng").textContent.includes(%q) && a.textContent.includes("Details")
-		)`, admin.EngagementTitle,
-	)
-
 	var whileLoading, whenReady, whenFailed complianceList
 	RunSteps(ctx, t,
 		Step{"hold the compliance read", hold.holdPatterns(
 			[]*fetch.RequestPattern{{URLPattern: compliancePattern}})},
-		Step{"open the engagement", chromedp.Evaluate(rowLinkSel+".click()", nil)},
+		Step{"open the engagement", ClickEngagementDetailsLink(admin.EngagementTitle)},
 		Step{"the engagement page is up", WaitForLocationContaining("/engagement.html?id=")},
 		Step{"open its settings", OpenEngagementSettings()},
 		Step{"the compliance section is on screen",

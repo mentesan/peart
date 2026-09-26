@@ -20,6 +20,16 @@ func methodologyTableContainsTextExpr(want string) string {
 	return fmt.Sprintf(`document.querySelector("peart-methodology-list tbody")?.textContent.includes(%q)`, want)
 }
 
+// clickMethodologyRowButton waits for the row matched by its own text and clicks its button. The
+// row is a predicate search, which no selector wait can stand in for, so the wait lives here.
+func clickMethodologyRowButton(rowText, label string) chromedp.Action {
+	return ClickFoundSeeing(
+		fmt.Sprintf("the %q button in the methodology row for %q", label, rowText),
+		rowButtonExpr(rowText, label),
+		RowTextsExpr("peart-methodology-list tbody tr"),
+	)
+}
+
 // rowButtonExpr is a JS expression finding the button whose own text is exactly label, inside
 // whichever <tbody> row's own text contains rowText -- the same "match the row by its own content,
 // not by position" reasoning client_edit_test.go's own deleteButtonExpr already uses, since a
@@ -242,7 +252,7 @@ func TestMethodologyDetailDrawerOverBrowser(t *testing.T) {
 		Step{"the bundled methodology is listed",
 			chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil)},
 		Step{"open its detail drawer",
-			chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil)},
+			clickMethodologyRowButton(systemMethodology.Title, "View")},
 		Step{"the drawer opens", chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery)},
 		Step{"the drawer shows the first technique's own title", chromedp.Poll(fmt.Sprintf(
 			`document.querySelector(%q)?.textContent.includes(%q)`, openDrawerSel, firstTechniqueTitle,
@@ -328,7 +338,7 @@ func TestDeleteMethodologyOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery),
 		chromedp.Poll(methodologyTableContainsTextExpr(toDelete.Title), nil),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(rowButtonExpr(toDelete.Title, "Delete")+`.click()`, nil),
+		clickMethodologyRowButton(toDelete.Title, "Delete"),
 		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
 		chromedp.Poll(fmt.Sprintf(
 			`!document.querySelector("peart-methodology-list tbody")?.textContent.includes(%q)`, toDelete.Title,
@@ -378,7 +388,7 @@ func TestDeleteMethodologyInUseOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery),
 		chromedp.Poll(methodologyTableContainsTextExpr(inUse.Title), nil),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(rowButtonExpr(inUse.Title, "Delete")+`.click()`, nil),
+		clickMethodologyRowButton(inUse.Title, "Delete"),
 		chromedp.WaitVisible(`.peart-toast--error`, chromedp.ByQuery),
 		chromedp.Text(`.peart-toast--error .peart-toast-message`, &toastText, chromedp.ByQuery),
 	); err != nil {
@@ -469,7 +479,7 @@ func TestMethodologyDrawerPicksUpTitlesWhenTheCatalogueArrives(t *testing.T) {
 		Step{"the bundled methodology is listed",
 			chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil)},
 		Step{"open its detail drawer",
-			chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil)},
+			clickMethodologyRowButton(systemMethodology.Title, "View")},
 		Step{"the drawer opens", chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery)},
 		Step{"the technique is listed by its external id",
 			chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes(%q)`,
@@ -534,7 +544,7 @@ func TestMethodologyDrawerKeepsExternalIDsWhenTheCatalogueFails(t *testing.T) {
 		Step{"the bundled methodology is listed",
 			chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil)},
 		Step{"open its detail drawer",
-			chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil)},
+			clickMethodologyRowButton(systemMethodology.Title, "View")},
 		Step{"the drawer opens", chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery)},
 		Step{"the technique is listed by its external id",
 			chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes(%q)`,

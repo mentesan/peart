@@ -60,7 +60,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(bundledImportButtonExpr(bundledName)+".click()", nil),
+		ClickFound("bundledImportButtonExpr for "+bundledName, bundledImportButtonExpr(bundledName)),
 		// A second <table> appearing is the installation's own roster switching from the "empty"
 		// list-state to real rows -- proof the import actually landed, not only that the button was
 		// clicked.
@@ -113,7 +113,7 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 		ClickWhenStill(`a[href="/frameworks.html"]`),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
-		chromedp.Evaluate(bundledImportButtonExpr(bundledName)+".click()", nil),
+		ClickFound("bundledImportButtonExpr for "+bundledName, bundledImportButtonExpr(bundledName)),
 		chromedp.Poll(`document.querySelectorAll("peart-framework-list table").length >= 2`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login, navigate, import): %v", err)
@@ -121,7 +121,7 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 
 	const wantCode = "PWB-RECON-01"
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(frameworkExpandButtonExpr(bundledName)+".click()", nil),
+		ClickFound("frameworkExpandButtonExpr for "+bundledName, frameworkExpandButtonExpr(bundledName)),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, wantCode,
 		), nil),

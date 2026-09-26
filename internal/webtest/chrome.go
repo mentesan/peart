@@ -385,10 +385,10 @@ func SelectFindingFromOverview(rowText string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
 			chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-			// Existence first, then the click: the row is looked up while the list may still be
+			// Existence and the click in one wait: the row is looked up while the list may still be
 			// reloading, and calling .click() on the find()'s own undefined throws instead of waiting.
-			chromedp.Poll(`!!(`+expr+`)`, nil),
-			chromedp.Evaluate(expr+".click()", nil),
+			ClickFoundSeeing("the findings overview row containing "+rowText, expr,
+				RowTextsExpr(".peart-findings-overview-row")),
 			chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
 		)
 	})
@@ -583,4 +583,16 @@ func OpenFindingForEditing(t *testing.T, app *App, findingID string) chromedp.Ta
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.Poll(editorOn+` && editor.isEditing; })()`, nil),
 	}
+}
+
+// ClickEngagementDetailsLink clicks the "Details" link on the portfolio card row for the engagement
+// titled title. Three test files wrote this by hand: the row is reached by walking up from the link
+// to .peart-portfolio-eng and matching that ancestor's own text, two searches a selector wait can
+// express neither of (task A-MISSING-NODE-DOES-NOT-THROW).
+func ClickEngagementDetailsLink(title string) chromedp.Action {
+	expr := fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-portfolio-engagements-card a")).find(
+		(a) => a.closest(".peart-portfolio-eng")?.textContent.includes(%q) && a.textContent.includes("Details")
+	)`, title)
+	return ClickFoundSeeing("the Details link for the engagement titled "+title, expr,
+		RowTextsExpr(".peart-portfolio-eng"))
 }

@@ -120,8 +120,9 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 
 	var urlAfterClone string
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail button"))
-			.find((b) => b.textContent.trim() === "Duplicate").click()`, nil),
+		ClickFoundSeeing("the Duplicate button in the engagement detail",
+			ButtonTextExpr("peart-engagement-detail button", "Duplicate"),
+			RowTextsExpr("peart-engagement-detail button")),
 		// Duplicate navigates the browser itself, to the clone's own page with edit=1. That page is
 		// the dashboard now (task ENGAGEMENT-DASH-1), so the editing surface has to be opened again
 		// on the other side -- and the wait for clonedFrom is what makes sure this reopens the

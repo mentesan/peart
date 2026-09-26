@@ -149,7 +149,7 @@ func TestFrameworkDetailDrawerOverBrowser(t *testing.T) {
 		// proving it is not [open] yet is what makes the later WaitVisible on [open] a real
 		// assertion of _openDetail's own effect, not a selector that was already satisfied.
 		chromedp.WaitNotPresent(frameworkDrawerSel, chromedp.ByQuery),
-		chromedp.Evaluate(frameworkRowButtonExpr(fw.Name, "View")+".click()", nil),
+		clickFrameworkRowButton(fw.Name, "View"),
 		chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
 		// Test cases resolve fresh on open, asynchronously -- polling for T1 to appear is what
 		// proves _openDetail actually awaited _loadTestCases rather than showing a stale/empty body.
@@ -217,7 +217,7 @@ func TestFrameworkDetailDrawerReadOnlyForNonAdminOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		chromedp.WaitVisible(`peart-framework-list table.peart-table--card`, chromedp.ByQuery),
 		chromedp.Poll(frameworkTableContainsTextExpr(fw.Name), nil),
-		chromedp.Evaluate(frameworkRowButtonExpr(fw.Name, "View")+".click()", nil),
+		clickFrameworkRowButton(fw.Name, "View"),
 		chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
 		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes("T1")`, frameworkDrawerSel), nil),
 		chromedp.OuterHTML(frameworkDrawerSel, &drawerHTML, chromedp.ByQuery),

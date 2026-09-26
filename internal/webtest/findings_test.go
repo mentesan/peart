@@ -486,7 +486,9 @@ func TestFindingsListTechniqueBadgeOverBrowser(t *testing.T) {
 		chromedp.Evaluate(
 			findingsRowExpr(linkedTitle)+`.querySelector(".peart-findings-techchip").textContent.trim()`, &badgeText),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-techcodes code").length`, &codesBeforeClick),
-		chromedp.Evaluate(findingsRowExpr(linkedTitle)+`.querySelector(".peart-findings-techchip").click()`, nil),
+		ClickFoundSeeing("the technique chip on the findings row for "+linkedTitle,
+			findingsRowExpr(linkedTitle)+`?.querySelector(".peart-findings-techchip")`,
+			RowTextsExpr(".peart-findings-row")),
 		chromedp.Poll(`document.querySelectorAll(".peart-findings-techcodes code").length === 2`, nil),
 		chromedp.Evaluate(
 			`Array.from(document.querySelectorAll(".peart-findings-techcodes code")).map((el) => el.textContent)`,
@@ -1102,8 +1104,6 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 
 	watcher := NewWatcher(ctx, t)
 
-	clickRow := func(text string) string { return findingsRowExpr(text) + ".click()" }
-
 	// --- Cancel: the switch must not happen, and neither the edit nor the lock may move. ---
 	const unsavedCriticalTitle = "Título não salvo (deve ser descartado ou salvo, nunca perdido em silêncio)"
 	var titleAfterCancel string
@@ -1119,7 +1119,8 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, unsavedCriticalTitle), nil),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
-		chromedp.Evaluate(clickRow("— high"), nil),
+		ClickFoundSeeing("the findings row containing — high", findingsRowExpr("— high"),
+			RowTextsExpr(".peart-findings-row")),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
 		ClickWhenStill(".peart-findings-confirm-switch .peart-button--secondary"),
 		chromedp.WaitNotPresent(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
@@ -1141,7 +1142,8 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 	// --- Discard: the switch proceeds, but the unsaved edit is thrown away and the lock released. ---
 	var idAfterDiscard string
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(clickRow("— high"), nil),
+		ClickFoundSeeing("the findings row containing — high", findingsRowExpr("— high"),
+			RowTextsExpr(".peart-findings-row")),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
 		ClickWhenStill(".peart-findings-confirm-switch .peart-button--danger"),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" === %q", highID), nil),
@@ -1176,7 +1178,8 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, savedHighTitle), nil),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
-		chromedp.Evaluate(clickRow("— low"), nil),
+		ClickFoundSeeing("the findings row containing — low", findingsRowExpr("— low"),
+			RowTextsExpr(".peart-findings-row")),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
 		ClickWhenStill(".peart-findings-confirm-switch .peart-button--primary"),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" === %q", lowID), nil),
@@ -1225,7 +1228,10 @@ func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	clickRow := func(text string) string { return findingsRowExpr(text) + ".click()" }
+	// Optional-chained because the one use below is embedded in a longer expression and cannot be
+	// a Go-side wait; a row that is not there yet must not throw inside that loop, which reports
+	// "the confirmation never reopened" for itself.
+	clickRow := func(text string) string { return findingsRowExpr(text) + "?.click()" }
 
 	var reopened string
 	var idAfterDiscard string
@@ -1240,7 +1246,8 @@ func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, nil),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
-		chromedp.Evaluate(clickRow("— high"), nil),
+		ClickFoundSeeing("the findings row containing — high", findingsRowExpr("— high"),
+			RowTextsExpr(".peart-findings-row")),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
 		// One synchronous turn: answer the round, then ask for the next one straight away. The close
 		// event the first answer queued is delivered afterwards, with the second round pending.

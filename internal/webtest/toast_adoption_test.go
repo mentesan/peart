@@ -2,7 +2,6 @@ package webtest
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -13,10 +12,8 @@ import (
 // text contains clientDisplayName -- the same "find the row by its own text, then the button inside
 // it" idiom TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser's own deleteButtonExpr already
 // establishes for peart-user-list.
-func clientDeleteButtonExpr(clientDisplayName string) string {
-	return fmt.Sprintf(`Array.from(document.querySelectorAll("peart-client-list table tbody tr"))
-		.find((tr) => tr.textContent.includes(%q))
-		.querySelector(".peart-client-delete")`, clientDisplayName)
+func clickClientDeleteButton(clientDisplayName string) chromedp.Action {
+	return ClickRowChild("peart-client-list table tbody tr", clientDisplayName, ".peart-client-delete")
 }
 
 // TestToastAdoptionAcrossSurfacesOverBrowser is task TOAST-2's own end-to-end proof, representative
@@ -129,7 +126,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		chromedp.WaitVisible(`peart-client-list table`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(clientDeleteButtonExpr(deletable.DisplayName)+`.click()`, nil),
+		clickClientDeleteButton(deletable.DisplayName),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &deleteToastText, chromedp.ByQuery),
 	); err != nil {
@@ -143,7 +140,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 	// toast (store.ErrClientHasEngagements) -- the "sem formulário" failure path.
 	var errorToastText string
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(clientDeleteButtonExpr(demoClient.DisplayName)+`.click()`, nil),
+		clickClientDeleteButton(demoClient.DisplayName),
 		chromedp.WaitVisible(".peart-toast--error", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--error .peart-toast-message", &errorToastText, chromedp.ByQuery),
 	); err != nil {

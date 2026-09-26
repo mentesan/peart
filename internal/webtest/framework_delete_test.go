@@ -83,7 +83,7 @@ func TestDeleteFrameworkButtonVisibilityOverBrowser(t *testing.T) {
 	present := func(name string) (bool, error) {
 		var ok bool
 		err := chromedp.Run(cctx,
-			chromedp.Evaluate(frameworkRowButtonExpr(name, "View")+".click()", nil),
+			clickFrameworkRowButton(name, "View"),
 			chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
 			chromedp.Evaluate(fmt.Sprintf(`!!(%s)`, frameworkDrawerButtonExpr("Delete")), &ok),
 			chromedp.KeyEvent(kb.Escape),
@@ -151,9 +151,9 @@ func TestDeleteFrameworkOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-framework-list table.peart-table--card`, chromedp.ByQuery),
 		chromedp.Poll(frameworkTableContainsTextExpr(derived.Name), nil),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(frameworkRowButtonExpr(derived.Name, "View")+".click()", nil),
+		clickFrameworkRowButton(derived.Name, "View"),
 		chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
-		chromedp.Evaluate(frameworkDrawerButtonExpr("Delete")+".click()", nil),
+		clickFrameworkDrawerButton("Delete"),
 		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
 		chromedp.WaitNotPresent(frameworkDrawerSel, chromedp.ByQuery),
 		chromedp.Poll(fmt.Sprintf(`!(%s)`, frameworkTableContainsTextExpr(derived.Name)), nil),
@@ -202,9 +202,9 @@ func TestDeleteFrameworkCoveredOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-framework-list table.peart-table--card`, chromedp.ByQuery),
 		chromedp.Poll(frameworkTableContainsTextExpr(derived.Name), nil),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(frameworkRowButtonExpr(derived.Name, "View")+".click()", nil),
+		clickFrameworkRowButton(derived.Name, "View"),
 		chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
-		chromedp.Evaluate(frameworkDrawerButtonExpr("Delete")+".click()", nil),
+		clickFrameworkDrawerButton("Delete"),
 		chromedp.WaitVisible(`.peart-toast--error`, chromedp.ByQuery),
 		chromedp.Text(`.peart-toast--error .peart-toast-message`, &toastText, chromedp.ByQuery),
 	); err != nil {

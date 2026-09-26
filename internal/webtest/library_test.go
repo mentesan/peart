@@ -234,10 +234,10 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 		),
 		chromedp.Evaluate(`document.querySelector(
 			"peart-library-list .peart-library-drawer-fields input#library-drawer-title"
-		).closest(".peart-field").getBoundingClientRect().width`, &titleWidth),
+		)?.closest(".peart-field")?.getBoundingClientRect().width ?? 0`, &titleWidth),
 		chromedp.Evaluate(`document.querySelector(
 			"peart-library-list .peart-library-drawer-fields textarea#library-drawer-executive-summary"
-		).closest(".peart-field").getBoundingClientRect().width`, &executiveSummaryWidth),
+		)?.closest(".peart-field")?.getBoundingClientRect().width ?? 0`, &executiveSummaryWidth),
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotPresent(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
 	); err != nil {
@@ -326,9 +326,9 @@ func TestDeleteLibraryItemOverBrowser(t *testing.T) {
 		ClickWhenStill(`peart-library-list tbody button`),
 		chromedp.WaitVisible(`.peart-drawer[open] input#library-drawer-title`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(`Array.from(
-			document.querySelectorAll("peart-library-list .peart-drawer[open] .peart-drawer-foot button")
-		).find((b) => b.textContent.trim() === "Delete").click()`, nil),
+		ClickFoundSeeing("the Delete button in the library drawer's footer",
+			ButtonTextExpr("peart-library-list .peart-drawer[open] .peart-drawer-foot button", "Delete"),
+			RowTextsExpr("peart-library-list .peart-drawer[open] .peart-drawer-foot button")),
 		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
 		chromedp.WaitNotPresent(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
 		chromedp.Poll(fmt.Sprintf(

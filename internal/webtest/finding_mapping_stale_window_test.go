@@ -437,15 +437,7 @@ func TestFindingMappingsCardStaysFilledWhileALinkChangeLoads(t *testing.T) {
 		chromedp.Evaluate(mappingChipCodesExpr, &before),
 
 		ClickWhenStill(".peart-finding-form .peart-finding-technique-add-toggle"),
-		chromedp.Poll(`(() => {
-			const select = document.querySelector(".peart-finding-form select[name='link_technique']");
-			return !!select && Array.from(select.options).some((o) => o.value.startsWith("`+fx.techniqueB+`:"));
-		})()`, nil),
-		chromedp.Evaluate(`(() => {
-			const select = document.querySelector(".peart-finding-form select[name='link_technique']");
-			select.value = Array.from(select.options).find((o) => o.value.startsWith("`+fx.techniqueB+`:")).value;
-			select.dispatchEvent(new Event("change", { bubbles: true }));
-		})()`, nil),
+		SelectOptionWithValuePrefix(".peart-finding-form select[name='link_technique']", fx.techniqueB+":"),
 
 		setFramePhase("held"),
 		hold.hold(fx.onA),

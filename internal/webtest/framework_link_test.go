@@ -37,7 +37,7 @@ categories:
 // its own label and matches on that.
 func frameworkCheckboxSelector(name, version string) string {
 	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-framework-checklist input")).find(
-		(el) => el.closest("label").textContent.includes(%q)
+		(el) => el.closest("label")?.textContent.includes(%q)
 	)`, name+" ("+version+")")
 }
 
@@ -102,21 +102,18 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	// Task PAINEL: the framework checklist moved from PeartEngagementPanel's own per-row toggle to
 	// PeartEngagementDetail's settings section. Reached from the Painel's own "Details" link on the
 	// seeded engagement's row, the same navigation a real admin would use.
-	frameworkRowLinkSel := fmt.Sprintf(
-		`Array.from(document.querySelectorAll(".peart-portfolio-engagements-card a")).find(
-			(a) => a.closest(".peart-portfolio-eng").textContent.includes(%q) && a.textContent.includes("Details")
-		)`, admin.EngagementTitle,
-	)
 	if err := chromedp.Run(ctx,
 		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
-		chromedp.Evaluate(frameworkRowLinkSel+".click()", nil),
+		ClickEngagementDetailsLink(admin.EngagementTitle),
 		WaitForLocationContaining("/engagement.html?id="),
 		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--secondary`, chromedp.ByQuery),
 		ClickWhenStill(`peart-engagement-detail button.peart-button--secondary`),
 		chromedp.WaitVisible(".peart-framework-checklist input", chromedp.ByQuery),
-		chromedp.Evaluate(frameworkCheckboxSelector("Test Catalogue", "1.0")+".click()", nil),
+		ClickFoundSeeing("the framework checkbox labelled Test Catalogue (1.0)",
+			frameworkCheckboxSelector("Test Catalogue", "1.0"),
+			RowTextsExpr(".peart-framework-checklist label")),
 		ClickWhenStill(`.peart-framework-checklist ~ button.peart-button--primary`),
 		// Saving closes the checklist; polling the server directly (through fetch(), same technique
 		// engagement_lead_test.go already established) is what proves the PUT actually persisted,

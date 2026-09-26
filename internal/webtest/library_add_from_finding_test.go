@@ -2,7 +2,6 @@ package webtest
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -12,9 +11,10 @@ import (
 // closeLibraryItemDialogExpr clicks peart-library-item-dialog.js's own Close/Dismiss button,
 // matched by text since both the success state's "Close" and the form state's "Dismiss" share the
 // same peart-button--secondary class with nothing else distinguishing them structurally.
-func closeLibraryItemDialogExpr(label string) string {
-	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-library-item-dialog button"))
-		.find((b) => b.textContent.trim() === %q).click()`, label)
+func clickCloseLibraryItemDialog(label string) chromedp.Action {
+	return ClickFoundSeeing("the "+label+" button in the library item dialog",
+		ButtonTextExpr(".peart-library-item-dialog button", label),
+		RowTextsExpr(".peart-library-item-dialog button"))
 }
 
 // TestAddToLibraryFromFindingCreateFormOverBrowser is Fase 23's own required proof for "criar um
@@ -66,7 +66,7 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 		chromedp.Value(`.peart-library-item-dialog textarea#library-dialog-references-note`, &prefilledReferences, chromedp.ByQuery),
 		ClickWhenStill(`.peart-library-item-dialog form button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-library-item-dialog-success`, chromedp.ByQuery),
-		chromedp.Evaluate(closeLibraryItemDialogExpr("Close"), nil),
+		clickCloseLibraryItemDialog("Close"),
 		// The dialog was modal (showModal): the rest of the page is inert until it closes, so the
 		// cancel-draft click below would silently no-op if it ran before this.
 		chromedp.WaitNotPresent(`.peart-library-item-dialog[open]`, chromedp.ByQuery),

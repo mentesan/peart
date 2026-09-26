@@ -20,25 +20,33 @@ import (
 // keep every line under this repository's own 120-column limit.
 const frameworkDrawerSel = `peart-framework-list dialog.peart-drawer[open]`
 
-// frameworkRowButtonExpr finds a button by its own text, inside the row whose text contains name --
-// scoped to the card list's own table.peart-table--card (task FRAMEWORKS-RESTYLE-1), not the detail
-// drawer's own inner test-cases table, which renders its own <tr> rows once open and would otherwise
-// collide with a bare "tbody tr" selector.
-func frameworkRowButtonExpr(rowText, buttonText string) string {
-	return fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("peart-framework-list table.peart-table--card tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			.querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, rowText, buttonText)
+// frameworkRowsSel is the card list's own rows -- scoped to table.peart-table--card (task
+// FRAMEWORKS-RESTYLE-1), not the detail drawer's own inner test-cases table, which renders its own
+// <tr> rows once open and would otherwise collide with a bare "tbody tr" selector.
+const frameworkRowsSel = "peart-framework-list table.peart-table--card tbody tr"
+
+// clickFrameworkRowButton clicks a button by its own text, inside the row whose text contains
+// rowText. The row is a search by predicate, which no CSS wait can express, so the wait lives with
+// the search rather than in each caller (task A-MISSING-NODE-DOES-NOT-THROW).
+func clickFrameworkRowButton(rowText, buttonText string) chromedp.Action {
+	return ClickRowButton(frameworkRowsSel, rowText, buttonText)
 }
 
 // frameworkDrawerButtonExpr finds a button by its own text inside the open detail drawer's own
 // footer -- Edit/Derive a copy/Close, task FRAMEWORKS-RESTYLE-1's own relocation target for what
 // used to be per-row buttons.
 func frameworkDrawerButtonExpr(buttonText string) string {
-	return fmt.Sprintf(`Array.from(
-		document.querySelector("peart-framework-list dialog.peart-drawer[open] footer").querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, buttonText)
+	return ButtonInExpr(frameworkDrawerSel+" footer", buttonText)
+}
+
+// clickFrameworkDrawerButton is frameworkDrawerButtonExpr waited on. The footer is a plain
+// selector, but the button inside it is matched by its own text, which is not.
+func clickFrameworkDrawerButton(buttonText string) chromedp.Action {
+	return ClickFoundSeeing(
+		fmt.Sprintf("the %q button in the framework drawer's footer", buttonText),
+		frameworkDrawerButtonExpr(buttonText),
+		RowTextsExpr(frameworkDrawerSel+" footer button"),
+	)
 }
 
 // TestDeriveAndEditFrameworkOverBrowser is task 14.7's own end-to-end proof:
@@ -95,19 +103,15 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	// no visible error at all.
 	const derivedName = "Our Custom Test Catalogue"
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(frameworkRowButtonExpr("Test Catalogue", "View")+".click()", nil),
+		clickFrameworkRowButton("Test Catalogue", "View"),
 		chromedp.WaitVisible(`peart-framework-list dialog.peart-drawer[open]`, chromedp.ByQuery),
-		chromedp.Evaluate(frameworkDrawerButtonExpr("Derive a copy")+".click()", nil),
+		clickFrameworkDrawerButton("Derive a copy"),
 		chromedp.WaitVisible(`input[id="framework-derive-family"]`, chromedp.ByQuery),
 		setInputValue(`input[id="framework-derive-name"]`, derivedName),
 		setInputValue(`input[id="framework-derive-family"]`, "test-family-custom"),
 		// task FRAMEWORKS-RESTYLE-2: the derive form's own submit button is found off one of its own
 		// fields now, not the retired .peart-framework-derive-row wrapper.
-		chromedp.Evaluate(
-			`document.querySelector('input[id="framework-derive-family"]').closest("form")
-				.querySelector('button[type="submit"]').click()`,
-			nil,
-		),
+		ClickFormSubmit(`input[id="framework-derive-family"]`),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, derivedName,
 		), nil),
@@ -119,18 +123,14 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 
 	const renamedName = "Renamed Custom Catalogue"
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(frameworkRowButtonExpr(derivedName, "View")+".click()", nil),
+		clickFrameworkRowButton(derivedName, "View"),
 		chromedp.WaitVisible(`peart-framework-list dialog.peart-drawer[open]`, chromedp.ByQuery),
-		chromedp.Evaluate(frameworkDrawerButtonExpr("Edit")+".click()", nil),
+		clickFrameworkDrawerButton("Edit"),
 		chromedp.WaitVisible(`input[id="framework-edit-name"]`, chromedp.ByQuery),
 		setInputValue(`input[id="framework-edit-name"]`, renamedName),
 		// task FRAMEWORKS-RESTYLE-2: same fix, for the edit form's own retired
 		// .peart-framework-edit-row wrapper.
-		chromedp.Evaluate(
-			`document.querySelector('input[id="framework-edit-name"]').closest("form")
-				.querySelector('button[type="submit"]').click()`,
-			nil,
-		),
+		ClickFormSubmit(`input[id="framework-edit-name"]`),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, renamedName,
 		), nil),

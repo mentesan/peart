@@ -265,16 +265,13 @@ func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 	// Matched by its own row's text, not a positional selector, the same idiom
 	// clientDeleteButtonExpr (toast_adoption_test.go) already establishes: the row's first button is
 	// "Edit" (client-list.js's own _renderRow order: Editar, Logo, Excluir).
-	editButtonExpr := fmt.Sprintf(`Array.from(document.querySelectorAll("peart-client-list table tbody tr"))
-		.find((tr) => tr.textContent.includes(%q))
-		.querySelectorAll("button")[0]`, displayName)
 
 	var rowCountAfterLoad int
 	var firstContactName string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(baseURL+"/clients.html"),
 		chromedp.WaitVisible(`peart-client-list table tbody tr`, chromedp.ByQuery),
-		chromedp.Evaluate(editButtonExpr+`.click()`, nil),
+		ClickRowChild("peart-client-list table tbody tr", displayName, "button"),
 		chromedp.WaitVisible(`.peart-contact-row`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-contact-row").length`, &rowCountAfterLoad),
 		// Not a ":first-of-type" CSS selector: .peart-contact-row is not the only <div> among its own

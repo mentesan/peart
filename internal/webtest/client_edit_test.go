@@ -155,15 +155,9 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 	// Matched by its own row's text, not a positional selector: newLoginTestServer already seeds
 	// one client ("Acme"), so a positional "first button" would be ambiguous the moment row order
 	// is not what the test expects.
-	deleteButtonExpr := fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("peart-client-list table tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			.querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, disposableName, "Delete")
-
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(deleteButtonExpr+`.click()`, nil),
+		ClickRowButton("peart-client-list table tbody tr", disposableName, "Delete"),
 		chromedp.Poll(fmt.Sprintf(
 			`!document.querySelector("peart-client-list table tbody")?.textContent.includes(%q)`, disposableName,
 		), nil),

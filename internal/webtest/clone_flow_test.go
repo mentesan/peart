@@ -106,9 +106,9 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	// button, and that races the drawer's own open animation.
 	var urlAfterClone string
 	if err := chromedp.Run(ctx,
-		chromedp.Poll(`Array.from(document.querySelectorAll(".peart-button--secondary")).some((b) => b.textContent.trim() === "Duplicate")`, nil),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-button--secondary"))
-			.find((b) => b.textContent.trim() === "Duplicate").click()`, nil),
+		ClickFoundSeeing("the Duplicate button in the open drawer",
+			ButtonTextExpr(".peart-button--secondary", "Duplicate"),
+			RowTextsExpr(".peart-button--secondary")),
 		// A successful clone navigates the whole page away (window.location.href), which tears down
 		// the execution context a DOM-side wait polls in -- WaitForLocationContaining is the Go-side
 		// wait this repository already uses to survive that, rather than a chromedp.WaitVisible that

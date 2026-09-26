@@ -226,15 +226,10 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 	// Matched by its own text, not a positional selector: see
 	// TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser's own comment on why a positional
 	// one is fragile the moment a sibling button's order changes.
-	deleteButtonExpr := fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			.querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, invitedEmail, "Delete")
 
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(deleteButtonExpr+`.click()`, nil),
+		ClickRowButton("peart-user-list table tbody tr", invitedEmail, "Delete"),
 		chromedp.Poll(fmt.Sprintf(
 			`!document.querySelector("peart-user-list table tbody")?.textContent.includes(%q)`, invitedEmail,
 		), nil),
@@ -285,14 +280,9 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 	// selector -- task 14.4 added a Delete button after it in the same row, which silently broke a
 	// first version of this test that used button:last-of-type, exactly the fragility a positional
 	// selector risks the moment a sibling button's own order changes.
-	deactivateButtonExpr := fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			.querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, admin.Email, "Deactivate")
 
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(deactivateButtonExpr+`.click()`, nil),
+		ClickRowButton("peart-user-list table tbody tr", admin.Email, "Deactivate"),
 		chromedp.WaitVisible(".peart-setup-error", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (click deactivate): %v", err)
@@ -349,17 +339,11 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
 	}
 
-	deleteButtonExpr := fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			.querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, admin.Email, "Delete")
-
 	// Task TOAST-2: _delete has no <form> to submit, so its own failure moved from the inline
 	// .peart-setup-error this test used to wait on to the shared toast singleton instead.
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Evaluate(deleteButtonExpr+`.click()`, nil),
+		ClickRowButton("peart-user-list table tbody tr", admin.Email, "Delete"),
 		chromedp.WaitVisible(".peart-toast--error", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (click delete): %v", err)
