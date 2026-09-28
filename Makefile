@@ -898,6 +898,49 @@ vendor-guard: ## Byte-integrity check for web/vendor and web/portal/vendor again
 		exit 1; \
 	fi
 
+# The handbook has a gate of its own, and it is deliberately not in `check`.
+#
+# `check` runs on a machine carrying the Go toolchain and the tools the repository already pins;
+# building the handbook needs Python, a venv and three pip packages, and making every contributor
+# install those to compile a Go change would widen the dependency for a case the CI covers better.
+# Same reasoning as `guards-selftest`. What makes the omission safe is the docs workflow, which runs
+# exactly where ci.yml's paths-ignore stops it: on a commit that changes only Markdown.
+#
+# The venv is created once and reused. The stamp depends on requirements-docs.txt, so a changed pin
+# reinstalls and an unchanged one does not: this target is meant to be run in a loop by whoever is
+# writing, and a target that reinstalled three packages every time would stop being run.
+DOCS_VENV := .venv-docs
+DOCS_STAMP := $(DOCS_VENV)/.requirements-stamp
+
+$(DOCS_STAMP): requirements-docs.txt
+	@command -v python3 >/dev/null 2>&1 || { \
+		echo "make docs needs python3, and this machine has none on PATH."; \
+		echo; \
+		echo "It is not skipped when it cannot run: a documentation target that reports success"; \
+		echo "because it never executed is worse than one that is absent, since the green is read as"; \
+		echo "a verdict. Install Python 3 (macOS: brew install python; Debian/Ubuntu: apt install"; \
+		echo "python3 python3-venv) and run it again. The rest of 'make check' needs none of this,"; \
+		echo "which is why the handbook has a target of its own."; \
+		exit 1; \
+	}
+	@echo "docs: creating $(DOCS_VENV) from requirements-docs.txt (pinned; this runs once)"
+	@python3 -m venv $(DOCS_VENV)
+	@$(DOCS_VENV)/bin/pip install --quiet --disable-pip-version-check -r requirements-docs.txt
+	@touch $@
+
+# Two steps, and the split is where the work belongs rather than where it started. The build is
+# what checks links and anchors: mkdocs.yml raises validation.links and --strict turns each into a
+# failure, so the slug is judged by whoever generates it. handbook_check.py is left with the two
+# things mkdocs has no opinion about, both languages of every page and the same sections in each.
+.PHONY: docs
+docs: $(DOCS_STAMP) ## Build the handbook (--strict: links and anchors) and check its two languages
+	@$(DOCS_VENV)/bin/mkdocs build --strict
+	@$(DOCS_VENV)/bin/python tools/handbook_check.py handbook
+
+.PHONY: docs-serve
+docs-serve: $(DOCS_STAMP) ## Live preview of the handbook at http://127.0.0.1:8000
+	@$(DOCS_VENV)/bin/mkdocs serve
+
 .PHONY: guards-selftest
 guards-selftest: ## Prove every textual guard can fail: mutate, expect red, restore, expect green (mutates the tree, run by hand)
 	@set -u; \

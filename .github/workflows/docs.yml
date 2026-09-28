@@ -1,0 +1,57 @@
+name: docs
+
+# The handbook's own workflow, and it is a separate file on purpose.
+#
+# ci.yml declares paths-ignore: '**/*.md', which skips the WHOLE workflow when every changed file
+# is Markdown. A job added to ci.yml would inherit that skip, so the one kind of commit this gate
+# exists for -- a documentation-only commit -- is precisely the kind it would never run on. Hence a
+# file of its own, with triggers that fire where the other one stops.
+#
+# It exists because the current silence is indistinguishable from approval. A docs-only commit runs
+# nothing today and reports nothing, so a broken link, a page missing from the nav, a page that
+# exists in one language only, or a fragment pointing at a heading that was renamed all reach main
+# and are found by whoever happens to read the site. The cost of this workflow is one short job on
+# commits that until now bought no verification at all.
+#
+# The paths below are the inputs of `make docs`: the pages, the site configuration, the pinned
+# toolchain, the checker, the Makefile that wires them, and this file. ci.yml still runs for
+# everything here except the Markdown, because its paths-ignore does not name any of them -- so a
+# change to mkdocs.yml or to this workflow runs both, which is correct: both have something to say
+# about it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.md'
+      - 'mkdocs.yml'
+      - 'requirements-docs.txt'
+      - 'tools/handbook_check.py'
+      - 'Makefile'
+      - '.github/workflows/docs.yml'
+  pull_request:
+    paths:
+      - '**/*.md'
+      - 'mkdocs.yml'
+      - 'requirements-docs.txt'
+      - 'tools/handbook_check.py'
+      - 'Makefile'
+      - '.github/workflows/docs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  handbook:
+    name: Handbook builds and its links resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # make docs, not a hand-written pip+mkdocs pair. CLAUDE.md's parity rule: CI invokes the
+      # Makefile target and never restates its logic in shell, so green here and green locally
+      # cannot drift apart -- which they already did once, with line-length living only in ci.yml.
+      - run: make docs

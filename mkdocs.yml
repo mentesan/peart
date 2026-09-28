@@ -9,6 +9,41 @@ site_description: Pentest execution and reporting, self-hosted and offline.
 # site_url: https://peart.minima.net.br   # set when the domain is decided
 repo_url: https://github.com/mentesan/peart
 docs_dir: handbook
+
+# Link checking, raised from mkdocs' own defaults so that --strict turns each one into a failure.
+# Anchors are the reason this block exists: at the default level a link to #heading-that-was-renamed
+# builds clean, lands the reader at the top of the right page, and nobody finds out. That was
+# checked here by a script of our own for a while, reading ids out of the built HTML; the script was
+# retired because checking a slug is the job of whoever generates it. A hand-written checker has to
+# reimplement mkdocs' slugify, the material extensions' own ids and mkdocs-static-i18n's page
+# resolution, and only learns it got one of the three wrong by disagreeing in silence. Measured:
+# with anchors on, a broken fragment on a .pt.md page is reported against findings.pt.md, the
+# Portuguese source, because the i18n plugin resolves it -- which is exactly the case the script
+# existed for.
+#
+# Each level was measured on its own before being turned on, both ways: silent on this tree, and
+# failing when given the defect it is for. anchors catches a fragment no heading produces;
+# absolute_links catches '/installation/verifying.md', which mkdocs leaves as-is and which breaks
+# the moment the site is served from a subpath; unrecognized_links catches a relative link that
+# cannot resolve to a page, such as one ending in '/'. None of the three produced a single warning
+# on the correct tree.
+#
+# This protection now belongs to the configuration rather than to `make docs`, so anyone running
+# `mkdocs build --strict` by hand gets it too. The price is that it rides on a pip pin
+# (requirements-docs.txt): an mkdocs upgrade can change what `validation` does without changing what
+# the build does. The three levels above are verified by mutation, so an upgrade should re-run those
+# mutations rather than assume the block still bites (task THE-HANDBOOK-HAS-A-GATE-OF-ITS-OWN).
+validation:
+  # A page that exists and is not in the nav builds and is unreachable, which is one of the four
+  # breakages this gate exists for. Measured before turning it on, in both directions: on the
+  # correct tree it reports nothing (the 63 .pt.md files are registered by the i18n plugin, not
+  # counted as omitted), and a page left out of the nav aborts the strict build naming it.
+  nav:
+    omitted_files: warn
+  links:
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
 copyright: "PEART — AGPL-3.0. Catalog content under its own licenses (see Licensing)."
 
 theme:
