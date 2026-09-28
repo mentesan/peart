@@ -18,6 +18,25 @@ password-based. The intended deployment sits behind an edge that can enforce a s
 (for example Cloudflare Access), so a portal account is a lower-value credential by design: no internal
 fields, no exploitation steps, read only.
 
+They are administered on the client they belong to, not on this screen. A portal account cannot exist
+without a client, and revoking one is something you do at the end of an engagement, on that client -- so
+the client's own edit drawer is where you invite one, see the ones that exist, revoke access, restore it,
+and send a fresh activation link. This screen is internal accounts from end to end.
+
+What the client's list shows is what revoking and reviewing turn on: the address, the name, whether
+access is active, whether the person enrolled a second factor, and when they last signed in. A revoked
+account stays in that list, marked revoked, because "was this client's access revoked?" is a question an
+audit has to be able to answer, and an account that vanished answers it the same way as an account that
+never existed.
+
+**Revoking takes effect immediately, not at the person's next sign-in.** The portal checks the account on
+every request and the revocation closes the sessions that are already open, so a browser signed in a
+minute ago is signed out on its next click. You can revoke at the end of a meeting and close the laptop.
+
+Re-sending the activation link closes that account's open sessions too, and the old link stops working.
+That is deliberate: somebody re-sends a link precisely when they are no longer sure who is holding the
+old one.
+
 ## Inviting an account
 
 There is no default credential. You invite an account, and PEART issues a single-use enrollment link the

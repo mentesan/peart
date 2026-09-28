@@ -13,10 +13,28 @@ dispositivo perdido é recuperado por eles ou por um reset de administrador.
 
 ## Contas de cliente
 
-Contas de cliente alcançam só o portal, somente leitura, para baixar seus relatórios liberados. Elas são
-baseadas em senha. O deploy pretendido fica atrás de uma borda que pode impor um segundo fator (por
-exemplo o Cloudflare Access), então uma conta de portal é uma credencial de menor valor por desenho: sem
-campos internos, sem passo a passo de exploração, somente leitura.
+Contas de cliente alcançam só o portal, em leitura, para baixar os relatórios liberados. São baseadas em
+senha. A implantação pretendida fica atrás de uma borda capaz de impor um segundo fator (o Cloudflare
+Access, por exemplo), então uma conta de portal é, por desenho, uma credencial de menor valor: sem campos
+internos, sem passos de exploração, só leitura.
+
+Elas são administradas no cliente a que pertencem, e não nesta tela. Uma conta de portal não existe sem
+cliente, e revogar uma é coisa que se faz no fim de um engajamento, naquele cliente; então é no drawer de
+edição do próprio cliente que se convida uma, se vê as que existem, se revoga o acesso, se restaura e se
+envia um link de ativação novo. Esta tela é de contas internas do começo ao fim.
+
+O que a lista do cliente mostra é o que revogação e conferência exigem: o endereço, o nome, se o acesso
+está ativo, se a pessoa inscreveu um segundo fator e quando ela entrou pela última vez. Conta revogada
+continua na lista, marcada como revogada, porque "o acesso deste cliente foi revogado?" é pergunta que uma
+auditoria precisa conseguir responder, e conta que sumiu responde igual a conta que nunca existiu.
+
+**A revogação vale na hora, e não no próximo acesso da pessoa.** O portal confere a conta a cada
+requisição, e a revogação fecha as sessões que já estavam abertas; então um navegador autenticado há um
+minuto cai no clique seguinte. Dá para revogar ao fim de uma reunião e fechar o notebook.
+
+Reenviar o link de ativação também fecha as sessões abertas daquela conta, e o link antigo para de
+funcionar. É deliberado: alguém reenvia um link justamente quando não tem mais certeza de quem está com o
+antigo.
 
 ## Convidar uma conta
 
