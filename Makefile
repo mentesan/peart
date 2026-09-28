@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -711,6 +711,50 @@ licence-header-guard: ## Fail if an authored .go or .js file carries no SPDX lic
 		exit 1; \
 	fi
 
+.PHONY: wordmark-home-guard
+wordmark-home-guard: ## Fail if a portal page carries the identity component without the wordmark link, or the reverse
+	@bad=0; \
+	for f in web/portal/*.html; do \
+		id=$$(grep -c '<peart-header-identity' "$$f" || true); \
+		wm=$$(grep -cE '<a[^>]*class="app-header-home"' "$$f" || true); \
+		if [ "$$id" -gt 0 ] && [ "$$wm" -eq 0 ]; then \
+			echo "$$f carries <peart-header-identity> but its wordmark is not a link home."; \
+			echo "Put the mark inside an anchor to /, in the header, like the other pages do:"; \
+			echo; \
+			echo '  <h1><a class="app-header-home" href="/"><img src="/assets/peart-wordmark-white.png" alt="PEART"></a></h1>'; \
+			echo; \
+			bad=1; \
+		fi; \
+		if [ "$$wm" -gt 0 ] && [ "$$id" -eq 0 ]; then \
+			echo "$$f links its wordmark home but carries no <peart-header-identity>."; \
+			echo "A page without a session must not offer the way back: the mark would send someone who"; \
+			echo "is not signed in to a page they cannot read. Either drop the anchor and leave the mark"; \
+			echo "as a bare <img>, the way the portal's pages without a session carry it:"; \
+			echo; \
+			echo '  <h1><img src="/assets/peart-wordmark-white.png" alt="PEART"></h1>'; \
+			echo; \
+			echo "or add <peart-header-identity> to the header, if this page does have a session."; \
+			echo; \
+			bad=1; \
+		fi; \
+	done; \
+	if [ "$$bad" -ne 0 ]; then \
+		echo "(see the Makefile's 'wordmark-home-guard' target) Every portal page that shows who is"; \
+		echo "signed in also carries the mark as the way back, and every page that does not, does not."; \
+		echo "It held on all six pages when PORTAL-WORDMARK-GOES-HOME measured it, by consequence and"; \
+		echo "not by rule; the defect that task fixed was a page written with no navigation at all,"; \
+		echo "which nobody noticed until a reader reached the end of a finding and was stuck."; \
+		echo; \
+		echo "This ties two things that travel together rather than by definition: carrying the identity"; \
+		echo "component, and being a page with a session. A page that genuinely breaks the pairing -- an"; \
+		echo "authenticated page without that component, or a public page that has it -- will fail here"; \
+		echo "although it is legitimate. That is the design, not an oversight: it fails, a person reads"; \
+		echo "this, and the decision goes back to a person. Do not add an exception list. A guard with"; \
+		echo "one stops protecting, and its first entry is the door the next missing header walks in"; \
+		echo "through -- which is how the original defect arrived."; \
+		exit 1; \
+	fi
+
 .PHONY: portal-isolation-guard
 portal-isolation-guard: ## Fail if the portal unit stops denying itself the evidence directory or the master key
 	@bad=0; \
@@ -1127,6 +1171,18 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red licence-header-guard "carry no licence header"; restore $$f; green licence-header-guard; \
 	fi; \
 	verdict licence-header-guard "an authored file loses its SPDX header"; \
+	if ready wordmark-home-guard; then \
+	f=web/portal/account.html; save $$f; \
+	mutate $$f 's|<a class="app-header-home" href="/">\(<img[^>]*>\)</a>|\1|'; \
+	red wordmark-home-guard "its wordmark is not a link home"; restore $$f; green wordmark-home-guard; \
+	fi; \
+	verdict wordmark-home-guard "an authenticated page loses the way back"; \
+	if ready wordmark-home-guard; then \
+	f=web/portal/login.html; save $$f; \
+	mutate $$f 's|<h1>\(<img src="/assets/peart-wordmark-white.png"[^>]*>\)</h1>|<h1><a class="app-header-home" href="/">\1</a></h1>|'; \
+	red wordmark-home-guard "carries no <peart-header-identity>"; restore $$f; green wordmark-home-guard; \
+	fi; \
+	verdict wordmark-home-guard "a page with no session offers the way back anyway"; \
 	if ready portal-isolation-guard; then \
 		f=deploy/systemd/peart-portal.service; save $$f; \
 		mutate $$f '/^InaccessiblePaths=\/etc\/peart\/master.key$$/d'; \
