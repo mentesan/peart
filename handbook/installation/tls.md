@@ -38,6 +38,46 @@ VPN or restricted network instead.
 With `tls: true` both surfaces sit behind a terminator, and the internal one's is local -- nginx or Caddy
 on the host itself, reachable only from the restricted network.
 
+## Behind a terminator, say which address is the client's
+
+A proxy or a tunnel terminates the connection, so every request reaches PEART from the terminator: the
+connector's own loopback address for a tunnel, the proxy's for a local one. Left alone, that is the
+address the access log records, the address written on every session row, the key the rate limiter
+counts against, and the origin half of the account lockout. Every client looks like the same one.
+
+The most serious of those is the quietest. An investigation starts from the trail, and behind a tunnel
+the trail says the connector every time -- which nobody notices until the day somebody needs it.
+
+Two keys per surface fix it, and both are off by default:
+
+```yaml
+portal:
+  listen_addr: ":8081"
+  trusted_proxies: ["127.0.0.1"]
+  trusted_proxy_header: "CF-Connecting-IP"
+```
+
+`trusted_proxies` lists the peers whose forwarded header is believed, as single addresses or CIDR
+ranges. **List addresses you control, not addresses you trust in general.** Anything on this list can
+name any client address it likes, so a peer that is not in fact your terminator hands that power back
+to the client -- which is worse than leaving the whole thing off.
+
+`trusted_proxy_header` is the name to read, and PEART never guesses it. A Cloudflare tunnel sends
+`CF-Connecting-IP`; an nginx sends whatever you told it to send, commonly `X-Forwarded-For`. Setting
+one key without the other is refused at start-up, because either alone is configuration that looks
+switched on and is not.
+
+The header is read only from a peer on the list, and never otherwise. A request arriving from anywhere
+else keeps its own address no matter what header it carries, which is what stops a client from simply
+declaring itself to be somebody else.
+
+If a peer on the list sends no readable address, PEART uses the peer's own and logs a warning naming
+the peer and the header. It does not refuse the request: a misconfigured proxy should not become an
+outage. The warning is what keeps that state from looking exactly like success.
+
+Turning this on changes what new rows in the session table mean: rows written before carry the
+connector's address, rows written after carry the client's. There is no migration, only that reading.
+
 ## Example: a reverse proxy
 
 A minimal reverse proxy terminates TLS and forwards to the loopback port. With Caddy:

@@ -38,6 +38,46 @@ restrita da consultoria.
 Com `tls: true` as duas superfícies ficam atrás de um terminador, e o da interna é local -- nginx ou
 Caddy no próprio host, alcançável apenas pela rede restrita.
 
+## Atrás de um terminador, diga qual endereço é o do cliente
+
+Um proxy ou um túnel termina a conexão, então toda requisição chega ao PEART vindo do terminador: o
+endereço de loopback do próprio conector, no caso do túnel, ou o do proxy, no caso local. Sem mais nada,
+é esse o endereço que o log de acesso registra, o que fica gravado em toda linha de sessão, a chave que o
+limitador conta e a metade por origem do tranca-conta. Todo cliente parece o mesmo cliente.
+
+A consequência mais séria é a mais silenciosa. Uma investigação começa pela trilha, e atrás de um túnel a
+trilha diz o conector todas as vezes; ninguém percebe até o dia em que alguém precisa dela.
+
+Duas chaves por superfície resolvem, e as duas vêm desligadas:
+
+```yaml
+portal:
+  listen_addr: ":8081"
+  trusted_proxies: ["127.0.0.1"]
+  trusted_proxy_header: "CF-Connecting-IP"
+```
+
+O `trusted_proxies` lista os pares cujo cabeçalho encaminhado é acreditado, como endereços avulsos ou
+faixas CIDR. **Liste endereços que você controla, e não endereços em que você confia genericamente.**
+Qualquer coisa nessa lista pode declarar o endereço de cliente que quiser, então um par que não seja de
+fato o seu terminador devolve esse poder ao cliente, o que é pior do que deixar tudo desligado.
+
+O `trusted_proxy_header` é o nome a ler, e o PEART nunca o adivinha. Um túnel da Cloudflare envia
+`CF-Connecting-IP`; um nginx envia o que você mandar, comumente `X-Forwarded-For`. Configurar uma chave
+sem a outra é recusado no arranque, porque qualquer uma sozinha é configuração que parece ligada e não
+está.
+
+O cabeçalho só é lido de um par que esteja na lista, e nunca fora disso. Requisição que chegue de
+qualquer outro lugar fica com o endereço dela, carregue o cabeçalho que carregar, e é isso que impede um
+cliente de simplesmente se declarar outra pessoa.
+
+Se um par da lista não enviar endereço legível, o PEART usa o do próprio par e registra um aviso nomeando
+o par e o cabeçalho. Ele não recusa a requisição: proxy mal configurado não deve virar indisponibilidade.
+O aviso é o que impede esse estado de parecer exatamente com sucesso.
+
+Ligar isso muda o que as linhas novas da tabela de sessão significam: as anteriores carregam o endereço
+do conector, as posteriores o do cliente. Não há migração, há essa leitura.
+
 ## Exemplo: um proxy reverso
 
 Um proxy reverso mínimo termina TLS e encaminha para a porta de loopback. Com o Caddy:

@@ -32,12 +32,29 @@ installation_root: /var/lib/peart/installation
 # Every absolute, user-facing link this surface hands out (an enrollment link, today) derives from
 # it; left unset, PEART refuses to build one at all rather than guess a host -- the operator sees
 # the raw token instead, with the instruction to set this. tls: true above requires https here too.
+# trusted_proxies and trusted_proxy_header are how this surface learns the real client address when
+# it sits behind a terminator. Both are off below, and off is exactly today's behaviour: no header is
+# read at all and every consumer -- the access log's remote_ip, the session row's ip, the rate
+# limiter's key, the lockout's origin half -- uses the TCP peer.
+#
+# Turn them on only when a terminator really is in front, and list the addresses you CONTROL, not
+# addresses you trust in general. Anything on this list can name any client address it likes, so a
+# peer that is not in fact your proxy hands that power back to the client. Entries are single
+# addresses or CIDR ranges.
+#
+# The header name is not guessed: a Cloudflare tunnel sends CF-Connecting-IP, an nginx sends whatever
+# you configured it to send. Setting one of the two keys without the other is refused at boot, because
+# either alone is configuration that looks switched on and is not.
 internal:
   listen_addr: ":8080"
   # public_url: "https://internal.example.com"
+  # trusted_proxies: ["127.0.0.1"]
+  # trusted_proxy_header: "X-Forwarded-For"
 portal:
   listen_addr: ":8081"
   # public_url: "https://portal.example.com"
+  # trusted_proxies: ["127.0.0.1"]
+  # trusted_proxy_header: "CF-Connecting-IP"
 
 # tls: true means this deployment sits behind a reverse proxy that terminates TLS (or terminates
 # TLS itself in front of PEART; PEART's own HTTP server never does). It is what turns on the
