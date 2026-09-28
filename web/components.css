@@ -4299,6 +4299,37 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   min-width: 0;
 }
 
+/* The listed portal account is reading, and the invite row under it is a form. They look like the
+ * same box, so they were given the same class, and that is what produced the reported overlap: two
+ * grid columns of an already narrow drawer, with the state crushed into one word per line and the
+ * email -- a single unbreakable word to the browser -- pushing out from under the buttons. Two
+ * fields side by side is right for the invite row and wrong here, where there are two lines of
+ * text. Do not merge these back together on the grounds that they are the same drawer's two boxes
+ * of fields (task THE-ACCOUNT-ROW-READS-AT-THE-DRAWER-WIDTH). */
+/* The two buttons measure about 212px together, and the drawer gives the row about 360px, so a row
+ * that keeps everything on one line leaves the text roughly 100px: enough to stop the overlap and
+ * not enough to read "Revogada . Sem segundo fator . Nunca usada" in. Wrapping is what the width
+ * actually allows -- the buttons drop under the text instead of squeezing it -- and it applies to
+ * this row alone, not to the contact and invite rows that share the box above. */
+.peart-portal-account-row {
+  flex-wrap: wrap;
+}
+
+.peart-portal-account-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+/* An email address carries no break opportunity, so without this it overflows whatever width it is
+ * given rather than wrapping. Declared on the identity alone: the state line beside it is ordinary
+ * words, and breaking those mid-word would trade one unreadable line for another. */
+.peart-portal-account-identity {
+  overflow-wrap: anywhere;
+}
+
 .peart-contact-fields input,
 .peart-portal-account-fields input {
   width: 100%;

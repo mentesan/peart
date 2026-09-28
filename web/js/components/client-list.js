@@ -645,8 +645,8 @@ export class PeartClientList extends BaseElement {
     const state = account.is_active ? "active" : "inactive";
     return html`
       <div class="peart-portal-account-row">
-        <div class="peart-portal-account-fields">
-          <span>
+        <div class="peart-portal-account-text">
+          <span class="peart-portal-account-identity">
             <span class="peart-status-dot peart-status-dot--${state}" aria-hidden="true"></span>
             ${account.display_name} &lt;${account.email}&gt;
           </span>
