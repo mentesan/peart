@@ -6,11 +6,19 @@ para quem avalia.
 
 ## Três processos, três fronteiras
 
-A **superfície interna** (`peart`) é onde o pentester trabalha: leitura e escrita completas no banco,
-acesso à chave mestra e ao diretório de evidências. O **portal** (`peart-portal`) é onde o cliente lê um
-relatório entregue: um processo separado, com o banco aberto em modo somente leitura pela string de
-conexão, sem chave mestra e sem acesso ao diretório de evidências. Comprometer o portal não entrega a
-chave, a evidência original, campos internos nem uma escrita no banco.
+A **superfície interna** (`peart`) é onde o pentester trabalha: leitura e escrita completas no
+banco, acesso à chave mestra e ao diretório de evidências. O **portal** (`peart-portal`) é onde o
+cliente lê um relatório entregue: um processo separado, sem chave mestra e sem acesso ao diretório
+de evidências. Ele mantém duas conexões com o mesmo arquivo de banco. A primeira, que serve toda
+leitura que o cliente vê, carrega `mode=ro` na string de conexão, então a recusa vem do próprio
+driver do SQLite e não das permissões de arquivo, que não funcionam com WAL. A segunda é de leitura
+e escrita de verdade, e existe porque uma sessão não pode ser criada, tocada nem revogada por uma
+conexão somente leitura; o que a estreita não é a string de conexão, e sim uma interface Go com um
+conjunto fixo de métodos, de modo que os demais métodos de escrita do store ficam inalcançáveis por
+ela, não apenas sem uso. Comprometer o portal não entrega a chave, a evidência original, campos
+internos nem uma escrita no conteúdo do relatório: as escritas que ele alcança são as linhas da
+própria sessão, os registros de auditoria dele, e a senha e o segundo fator opcional da conta que
+entra.
 
 O **sidecar de renderização** transforma o HTML do relatório em PDF com o WeasyPrint, e processa HTML
 derivado de conteúdo hostil, então é tratado como superfície de ataque. Ele roda sem saída de rede, sem

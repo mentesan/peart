@@ -19,14 +19,14 @@ schema, not only in code: an active internal account without TOTP enabled is ref
 so no CLI, migration or administrative script can create one. Internal TOTP secrets are encrypted at
 rest with the installation's master identity, which the internal surface already holds.
 
-For **portal (client) accounts**, the second factor is **optional** and enabled by the user. A common
-deployment sits behind an edge that already enforces a second factor (for example Cloudflare Access),
-so in-app TOTP is a convenience for deployments without one, not the primary gate. Portal TOTP secrets
-are stored in cleartext, for the same architectural reason the database is: the portal never holds the
-master identity, and encrypting a secret the verifying surface cannot decrypt would make the second
-factor unrecoverable rather than safer. The compensating control is the same LUKS-on-host boundary that
-covers the database, and a client account is by definition lower value: read-only, no internal fields,
-no exploitation steps.
+For **portal (client) accounts**, the second factor is **optional** and enabled by the user. A
+common deployment sits behind an edge that already enforces a second factor (for example Cloudflare
+Access), so in-app TOTP is a convenience for deployments without one, not the primary gate. Portal
+TOTP secrets are stored in cleartext, for the same architectural reason the database is: the portal
+never holds the master identity, and encrypting a secret the verifying surface cannot decrypt would
+make the second factor unrecoverable rather than safer. The compensating control is the same
+LUKS-on-host boundary that covers the database, and a client account is by definition lower value:
+it reads a delivered report, with no internal fields and no exploitation steps behind it.
 
 ## Recovery and rate limiting
 

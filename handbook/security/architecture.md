@@ -6,11 +6,18 @@ an evaluator.
 
 ## Three processes, three boundaries
 
-The **internal surface** (`peart`) is where the pentester works: full read and write to the database,
-access to the master key and to the evidence directory. The **portal** (`peart-portal`) is where the
-client reads a delivered report: a separate process, with the database opened read-only through its
-connection string, no master key, and no access to the evidence directory. Compromising the portal
-cannot yield the key, the original evidence, internal-only fields, or a write to the database.
+The **internal surface** (`peart`) is where the pentester works: full read and write to the
+database, access to the master key and to the evidence directory. The **portal** (`peart-portal`) is
+where the client reads a delivered report: a separate process, no master key, and no access to the
+evidence directory. It holds two connections to the same database file. The first, which serves
+every read the client sees, carries `mode=ro` in its connection string, so the refusal comes from
+the SQLite driver itself rather than from filesystem permissions, which do not work with WAL. The
+second is genuinely read-write, and it exists because a session cannot be created, touched or
+revoked through a read-only connection; what narrows it is not the connection string but a Go
+interface with a fixed set of methods, so the store's other write methods are unreachable through it
+rather than merely unused. Compromising the portal cannot yield the key, the original evidence,
+internal-only fields, or a write to report content: the writes it can reach are its own session
+rows, its own audit entries, and the password and optional second factor of the account signing in.
 
 The **rendering sidecar** turns report HTML into PDF with WeasyPrint, and it processes HTML derived
 from hostile content, so it is treated as attack surface. It runs with no network egress, no database,

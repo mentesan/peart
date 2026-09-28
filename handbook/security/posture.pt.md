@@ -15,10 +15,13 @@ configuração perigosa tem que ser pedida; ela nunca é o caminho de menor resi
 
 ## Menor privilégio
 
-Cada processo detém só o que precisa. O portal abre o banco em modo somente leitura e nunca recebe a
-chave mestra nem acesso ao diretório de evidências. O renderizador de PDF roda sem rede, sem banco, sem
-chave e sem acesso a evidência, recebendo apenas um diretório de trabalho com o HTML já resolvido e
-devolvendo um PDF. O comprometimento de uma superfície não entrega os ativos que as outras detêm.
+Cada processo detém só o que precisa. O portal lê tudo o que o cliente vê por uma conexão em que o
+próprio driver do SQLite recusa escrita, e mantém uma segunda conexão, estreita, para as únicas
+linhas que ele escreve sobre si mesmo: a sessão, os registros de auditoria dele, a senha definida a
+partir de um convite e o segundo fator opcional. Nenhuma das duas carrega a chave mestra nem alcança
+o diretório de evidências. O renderizador de PDF roda sem rede, sem banco, sem chave e sem acesso a
+evidência, recebendo apenas um diretório de trabalho com o HTML já resolvido e devolvendo um PDF. O
+comprometimento de uma superfície não entrega os ativos que as outras detêm.
 
 ## Defesa em profundidade
 

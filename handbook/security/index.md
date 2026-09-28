@@ -37,10 +37,13 @@ again: an outage is a nuisance, a leak is the end of the consultancy.
 
 The primary trust boundary is **not** between authenticated and anonymous. It is between the portal
 surface and the internal surface. Compromising `peart-portal` must not yield the encryption key, the
-original evidence, internal-only fields, or write access to the database. The portal runs as a
-separate process, opens the database read-only, never holds the master key, and cannot read the
-evidence directory. The boundary the product deliberately does *not* defend is the host operator, who
-is trusted by design, with an audit trail as the only control; this too is stated openly.
+original evidence, internal-only fields, or a write to report content. The portal runs as a separate
+process, never holds the master key, and cannot read the evidence directory; it serves every read
+the client sees through a connection the SQLite driver refuses writes on, and reaches the few rows
+it writes about itself, its session, its audit entries and its own credential, through a second
+connection narrowed by interface. The boundary the product deliberately does *not* defend is the
+host operator, who is trusted by design, with an audit trail as the only control; this too is stated
+openly.
 
 ## In this section
 

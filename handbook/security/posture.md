@@ -15,10 +15,13 @@ asked for; it is never the path of least resistance.
 
 ## Least privilege
 
-Each process holds only what it needs. The portal opens the database read-only and never receives the
-master key or access to the evidence directory. The PDF renderer runs with no network, no database, no
-key and no evidence access, receiving only a working directory of already-resolved HTML and returning a
-PDF. A compromise of one surface does not hand over the assets the other surfaces hold.
+Each process holds only what it needs. The portal reads everything the client sees through a
+connection the SQLite driver itself refuses a write on, and keeps a second, narrow connection for
+the only rows it writes about itself: its session, its audit entries, the password set from an
+invitation and the optional second factor. Neither one carries the master key or reaches the
+evidence directory. The PDF renderer runs with no network, no database, no key and no evidence
+access, receiving only a working directory of already-resolved HTML and returning a PDF. A
+compromise of one surface does not hand over the assets the other surfaces hold.
 
 ## Defense in depth
 

@@ -37,10 +37,13 @@ ainda: uma indisponibilidade é um transtorno, um vazamento é o fim da consulto
 
 A fronteira de confiança principal **não** é entre autenticado e anônimo. É entre a superfície do
 portal e a superfície interna. Comprometer o `peart-portal` não pode entregar a chave de cifragem, a
-evidência original, campos internos nem escrita no banco. O portal roda como processo separado, abre o
-banco em modo somente leitura, nunca detém a chave mestra e não lê o diretório de evidências. A
-fronteira que o produto deliberadamente **não** defende é o operador do host, confiado por desenho, com
-a trilha de auditoria como único controle; isso também está declarado abertamente.
+evidência original, campos internos nem escrita no conteúdo do relatório. O portal roda como
+processo separado, nunca detém a chave mestra e não lê o diretório de evidências; ele serve toda
+leitura que o cliente vê por uma conexão em que o driver do SQLite recusa escrita, e alcança as
+poucas linhas que escreve sobre si mesmo, a sessão, os registros de auditoria dele e a própria
+credencial, por uma segunda conexão estreitada por interface. A fronteira que o produto
+deliberadamente **não** defende é o operador do host, confiado por desenho, com a trilha de
+auditoria como único controle; isso também está declarado abertamente.
 
 ## Nesta seção
 
