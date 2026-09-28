@@ -164,6 +164,33 @@ Diagnóstico: mutação verde numa checagem que parece obviamente necessária é
 mais cumpre aquela regra, antes de concluir qualquer coisa sobre o teste. A saída é escolher uma das
 duas mecânicas e remover a outra, não somar uma terceira.
 
+## Mutação que reprova cedo não julga nada do que vem depois
+
+Toda mutação reprova num ponto, e o que está depois daquele ponto não foi julgado por ela. Quando um
+teste encadeia gestos e esperas, uma mutação só serve de prova para o trecho por onde ela de fato
+passou; o resto continua sem prova nenhuma, com a cor verde do resto da suíte por cima.
+
+A forma contável, que se aplica lendo o teste: um teste com N esperas em sequência precisa de N
+mutações, uma por espera. Mesma conta para asserções encadeadas atrás de uma espera que pode travar
+antes delas.
+
+O caso (`103081e`): um teste clicava na marca do cabeçalho, esperava a lista aparecer e então lia a
+localização do navegador. A mutação que lhe deu confiança removia o link, e reprovava no
+`ClickWhenStill`, três linhas antes da espera. Aquela rodada nunca executou a espera nem a asserção,
+e a espera era um `WaitVisible` cru que, sob outro defeito (o `href` apontando para outro lugar),
+gastava o prazo inteiro para dizer só que um contexto expirou. Medido lado a lado depois, sob a
+mesma mutação de `href`: a forma antiga reprovou em 62s sem dizer o quê, a nomeada em 23s carregando
+o endereço, o título e o corpo. O relatório da entrega declarava que não havia espera crua nos
+testes, descrevendo a intenção de quem escreveu em vez do que a rodada mediu.
+
+Receita mecânica, quando valer a pena: rode cada mutação sob cobertura (`-coverprofile`, com
+`-coverpkg` sobre o próprio pacote de teste) e compare o conjunto de linhas executadas com o da
+rodada verde. Linha do teste que a rodada verde executa e a da mutação não é exatamente o ponto
+cego.
+
+Isso é procedimento e não guarda: o que se confere é uma relação entre duas execuções, não um estado
+do código-fonte, e não existe alvo do `make check` capaz de enunciar essa regra sobre a árvore.
+
 ## Taxa de intermitência medida em máquina ociosa não é a taxa do portão
 
 Contar quantas vezes um defeito de corrida aparece em N rodadas isoladas mede aquela máquina naquele
