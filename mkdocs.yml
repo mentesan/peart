@@ -60,6 +60,12 @@ theme:
       toggle: { icon: material/weather-sunny, name: Light mode }
   features:
     - navigation.sections
+    # Without this, a section whose first nav entry is its own index.md shows the section name
+    # twice: once as the group header and once as a child. With it, the header is the link.
+    - navigation.indexes
+    # Previous/next at the foot of every page. The nav order is a reading path for whoever
+    # follows them, which is why the walkthrough sits first in its section rather than midway.
+    - navigation.footer
     - navigation.top
     - content.code.copy
     - search.suggest
@@ -164,8 +170,8 @@ nav:
       - Architecture at a glance: overview/architecture.md
   - Installation:
       - installation/index.md
-      - Prerequisites and platforms: installation/prerequisites.md
       - A hardened install, end to end: installation/hardened-walkthrough.md
+      - Prerequisites and platforms: installation/prerequisites.md
       - Direct install (binary, go install, from source): installation/direct.md
       - First run and configuration: installation/configuration.md
       - Running as a service (systemd): installation/service.md
