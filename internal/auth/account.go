@@ -94,7 +94,8 @@ type AccountStore interface {
 	// displayName as given and placeholderPasswordHash as its unusable starting password_hash, and
 	// saves tokenHash as its first enrollment token, redeemable until expiresAt -- all together.
 	// Returns the new account's id.
-	CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error)
+	CreateInternalAccount(ctx context.Context, actor domain.AuditActor, email, displayName string,
+		role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error)
 
 	// LookupEnrollmentToken returns the account id and email tokenHash was issued for, its expiry,
 	// whether it has already been used, whether the account is currently active, and the account's
@@ -135,13 +136,13 @@ type AccountStore interface {
 	// together: docs/security.md section 3.3's "toda sessão do usuário é invalidada em... desativação
 	// da conta," and this task's own "desative por is_active, o que revoga todas as sessões." There
 	// is no delete: the row stays, preserving authorship on findings, revisions and the audit trail.
-	DeactivateAccount(ctx context.Context, userID string) error
+	DeactivateAccount(ctx context.Context, actor domain.AuditActor, userID string) error
 
 	// ResetSecondFactor deactivates userID (a lost device means the account cannot authenticate
 	// regardless), clears its TOTP enrolment, and saves newTokenHash as a fresh enrollment token,
 	// all together. Without this, ADR 0009's mandatory TOTP becomes a trap: a lost phone locks the
 	// person out permanently.
-	ResetSecondFactor(ctx context.Context, userID, newTokenHash string, expiresAt time.Time) error
+	ResetSecondFactor(ctx context.Context, actor domain.AuditActor, userID, newTokenHash string, expiresAt time.Time) error
 
 	// ResetPassword revokes every existing session of userID and saves newTokenHash as a fresh,
 	// single-use password reset token, both together. docs/security.md section 3.3's own
@@ -171,7 +172,10 @@ var (
 // consultancy already trusts -- the same reasoning api/openapi.yaml gives for the password reset
 // link, applied here to enrolment. The token is returned once, in the clear; only its hash is ever
 // persisted.
-func CreateAccount(ctx context.Context, store AccountStore, params PasswordParams, email, displayName string, role domain.UserRole, now time.Time) (userID, enrollmentToken string, err error) {
+func CreateAccount(
+	ctx context.Context, store AccountStore, params PasswordParams, actor domain.AuditActor,
+	email, displayName string, role domain.UserRole, now time.Time,
+) (userID, enrollmentToken string, err error) {
 	if email == "" || displayName == "" || !role.Valid() {
 		return "", "", ErrIncompleteAccountInput
 	}
@@ -190,7 +194,8 @@ func CreateAccount(ctx context.Context, store AccountStore, params PasswordParam
 		return "", "", fmt.Errorf("auth: create account: %w", err)
 	}
 
-	userID, err = store.CreateInternalAccount(ctx, email, displayName, role, placeholderHash, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL))
+	userID, err = store.CreateInternalAccount(
+		ctx, actor, email, displayName, role, placeholderHash, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL))
 	if err != nil {
 		return "", "", fmt.Errorf("auth: create account: %w", err)
 	}
@@ -302,8 +307,8 @@ func ConfirmPasswordReset(
 
 // DeactivateAccount deactivates userID: this task's "desative por is_active," never a delete, so
 // that authorship on findings, revisions and the audit trail stays intact.
-func DeactivateAccount(ctx context.Context, store AccountStore, userID string) error {
-	if err := store.DeactivateAccount(ctx, userID); err != nil {
+func DeactivateAccount(ctx context.Context, store AccountStore, actor domain.AuditActor, userID string) error {
+	if err := store.DeactivateAccount(ctx, actor, userID); err != nil {
 		return fmt.Errorf("auth: deactivate account: %w", err)
 	}
 	return nil
@@ -314,12 +319,15 @@ func DeactivateAccount(ctx context.Context, store AccountStore, userID string) e
 // clears its TOTP enrolment, and issues a fresh enrollment token, the same shape a brand new invite
 // gets. Without this, ADR 0009's mandatory TOTP becomes a trap: a lost phone locks the person out
 // permanently.
-func ResetSecondFactor(ctx context.Context, store AccountStore, userID string, now time.Time) (enrollmentToken string, err error) {
+func ResetSecondFactor(
+	ctx context.Context, store AccountStore, actor domain.AuditActor, userID string, now time.Time,
+) (enrollmentToken string, err error) {
 	token, err := GenerateEnrollmentToken()
 	if err != nil {
 		return "", fmt.Errorf("auth: reset second factor: %w", err)
 	}
-	if err := store.ResetSecondFactor(ctx, userID, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL)); err != nil {
+	if err := store.ResetSecondFactor(
+		ctx, actor, userID, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL)); err != nil {
 		return "", fmt.Errorf("auth: reset second factor: %w", err)
 	}
 	return token, nil

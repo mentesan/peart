@@ -134,7 +134,7 @@ func mustCreateActiveInternalAccount(
 	ctx := context.Background()
 
 	id, err := st.CreateInternalAccount(
-		ctx, email, displayName, role, "placeholder-hash", "enroll-"+email, time.Now().Add(time.Hour),
+		ctx, store.CLIActor(), email, displayName, role, "placeholder-hash", "enroll-"+email, time.Now().Add(time.Hour),
 	)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
@@ -170,7 +170,7 @@ func mustCreateActiveInternalAccountWithRecoveryCode(
 	ctx := context.Background()
 
 	id, err := st.CreateInternalAccount(
-		ctx, email, displayName, role, "placeholder-hash", "enroll-"+email, time.Now().Add(time.Hour),
+		ctx, store.CLIActor(), email, displayName, role, "placeholder-hash", "enroll-"+email, time.Now().Add(time.Hour),
 	)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
@@ -254,7 +254,7 @@ func TestAuthServiceLoginRefusesADeactivatedAccountLikeAWrongPassword(t *testing
 	userID, _ := mustCreateActiveInternalAccount(
 		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
 	)
-	if err := st.DeactivateAccount(context.Background(), userID); err != nil {
+	if err := st.DeactivateAccount(context.Background(), store.CLIActor(), userID); err != nil {
 		t.Fatalf("DeactivateAccount: %v", err)
 	}
 	svc := newTestAuthService(st)
@@ -1360,7 +1360,8 @@ func mustCreateInactiveInternalAccount(
 		t.Fatalf("GenerateEnrollmentToken: %v", err)
 	}
 	id, err := st.CreateInternalAccount(
-		ctx, email, displayName, role, "placeholder-hash", auth.HashEnrollmentToken(rawToken), time.Now().Add(time.Hour),
+		ctx, store.CLIActor(),
+		email, displayName, role, "placeholder-hash", auth.HashEnrollmentToken(rawToken), time.Now().Add(time.Hour),
 	)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)

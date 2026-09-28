@@ -191,6 +191,19 @@ sudo chmod 0660 /var/lib/peart/db/peart.db
 
 Nothing to restart: the next open picks it up.
 
+## The trail names who acted
+
+Every install. Until this release, five account transitions -- created, deactivated, deleted, second
+factor reset, second factor downgraded -- recorded themselves as the CLI acting as the system, with
+no actor at all, even when an administrator had done them through the interface. Two of the five are
+not reachable from the CLI at all, so for those the label was never right.
+
+Nothing is rewritten. There is no migration and no way to recover who acted on the rows already
+written, because the missing field is precisely the actor. What you need to know when reading your
+own trail: **an entry of one of those five actions, dated before this release and labelled cli /
+system, may have been an administrator acting through the interface.** After this release the two
+are distinguishable.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show

@@ -74,7 +74,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 		t.Fatalf("webtest: generate enrollment token: %v", err)
 	}
 	userID, err := st.CreateInternalAccount(
-		ctx, email, "Administradora", domain.UserRoleAdmin,
+		ctx, store.CLIActor(), email, "Administradora", domain.UserRoleAdmin,
 		"placeholder-hash-overwritten-by-completeenrollment", auth.HashEnrollmentToken(enrollmentToken),
 		time.Now().Add(time.Hour),
 	)

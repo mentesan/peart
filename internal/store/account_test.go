@@ -41,7 +41,9 @@ func TestCreateInternalAccountInsertsInactiveAccountAndToken(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(72 * time.Hour)
 
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -83,10 +85,12 @@ func TestCreateInternalAccountRefusesDuplicateEmail(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 
-	if _, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "hash1", "token1", expiresAt); err != nil {
+	if _, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "hash1", "token1", expiresAt); err != nil {
 		t.Fatalf("first CreateInternalAccount: %v", err)
 	}
-	_, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice Again", domain.UserRolePentester, "hash2", "token2", expiresAt)
+	_, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice Again", domain.UserRolePentester, "hash2", "token2", expiresAt)
 	if !errors.Is(err, ErrEmailAlreadyExists) {
 		t.Fatalf("second CreateInternalAccount: err = %v, want ErrEmailAlreadyExists", err)
 	}
@@ -106,7 +110,9 @@ func TestCompleteEnrollmentActivatesAccountAndInsertsRecoveryCodes(t *testing.T)
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -150,7 +156,9 @@ func TestCompleteEnrollmentRejectsAlreadyUsedToken(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -178,10 +186,12 @@ func TestListAccountsReturnsOnlyInternalAccountsMostRecentFirst(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 
-	if _, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRoleAdmin, "h1", "t1", expiresAt); err != nil {
+	if _, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRoleAdmin, "h1", "t1", expiresAt); err != nil {
 		t.Fatalf("create alice: %v", err)
 	}
-	if _, err := s.CreateInternalAccount(ctx, "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt); err != nil {
+	if _, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt); err != nil {
 		t.Fatalf("create bob: %v", err)
 	}
 
@@ -201,7 +211,8 @@ func TestDeactivateAccountRevokesSessionsAndPreservesRow(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -210,7 +221,7 @@ func TestDeactivateAccountRevokesSessionsAndPreservesRow(t *testing.T) {
 	}
 	insertRawSession(t, s, "sess1", id)
 
-	if err := s.DeactivateAccount(ctx, id); err != nil {
+	if err := s.DeactivateAccount(ctx, CLIActor(), id); err != nil {
 		t.Fatalf("DeactivateAccount: %v", err)
 	}
 
@@ -243,18 +254,20 @@ func TestDeactivateAccountDoesNotRevokeAnotherAccountsSessions(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 
-	idA, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	idA, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("create alice: %v", err)
 	}
-	idB, err := s.CreateInternalAccount(ctx, "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt)
+	idB, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt)
 	if err != nil {
 		t.Fatalf("create bob: %v", err)
 	}
 	insertRawSession(t, s, "sess-a", idA)
 	insertRawSession(t, s, "sess-b", idB)
 
-	if err := s.DeactivateAccount(ctx, idA); err != nil {
+	if err := s.DeactivateAccount(ctx, CLIActor(), idA); err != nil {
 		t.Fatalf("DeactivateAccount: %v", err)
 	}
 
@@ -274,7 +287,7 @@ func mustCreateActiveAccount(t *testing.T, s *Store, email string, role domain.U
 	t.Helper()
 	ctx := context.Background()
 	token := email + "-token"
-	id, err := s.CreateInternalAccount(ctx, email, email, role, "hash", token, time.Now().UTC().Add(time.Hour))
+	id, err := s.CreateInternalAccount(ctx, CLIActor(), email, email, role, "hash", token, time.Now().UTC().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("CreateInternalAccount(%s): %v", email, err)
 	}
@@ -324,7 +337,7 @@ func TestDeactivateAccountRefusesLastActiveAdmin(t *testing.T) {
 				// Never enrolled: is_active stays 0, so it must not count toward "another admin is
 				// standing" -- the target below is still, in effect, the only active admin.
 				if _, err := s.CreateInternalAccount(
-					context.Background(), "pending-admin@example.com", "Pending Admin", domain.UserRoleAdmin,
+					context.Background(), CLIActor(), "pending-admin@example.com", "Pending Admin", domain.UserRoleAdmin,
 					"hash", "unused-token", time.Now().UTC().Add(time.Hour),
 				); err != nil {
 					t.Fatalf("CreateInternalAccount(pending-admin): %v", err)
@@ -342,7 +355,7 @@ func TestDeactivateAccountRefusesLastActiveAdmin(t *testing.T) {
 			s := newTestStoreWithSchema(t)
 			targetID := tt.setup(t, s)
 
-			err := s.DeactivateAccount(ctx, targetID)
+			err := s.DeactivateAccount(ctx, CLIActor(), targetID)
 			if tt.wantRefused {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("DeactivateAccount error = %v, want %v", err, tt.wantErr)
@@ -372,7 +385,7 @@ func TestDeleteAccountRemovesAnAccountWithNoHistory(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	id := mustCreateActiveAccount(t, s, "unused@example.com", domain.UserRolePentester)
 
-	if err := s.DeleteAccount(ctx, id); err != nil {
+	if err := s.DeleteAccount(ctx, CLIActor(), id); err != nil {
 		t.Fatalf("DeleteAccount: %v", err)
 	}
 
@@ -404,7 +417,7 @@ func TestDeleteAccountRefusesAnAccountWithHistory(t *testing.T) {
 		t.Fatalf("CreateEngagement: %v", err)
 	}
 
-	err = s.DeleteAccount(ctx, id)
+	err = s.DeleteAccount(ctx, CLIActor(), id)
 	if !errors.Is(err, ErrAccountHasHistory) {
 		t.Fatalf("DeleteAccount error = %v, want ErrAccountHasHistory", err)
 	}
@@ -427,7 +440,7 @@ func TestDeleteAccountRefusesLastActiveAdmin(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	id := mustCreateActiveAccount(t, s, "lone-admin@example.com", domain.UserRoleAdmin)
 
-	err := s.DeleteAccount(ctx, id)
+	err := s.DeleteAccount(ctx, CLIActor(), id)
 	if !errors.Is(err, ErrLastActiveAdmin) {
 		t.Fatalf("DeleteAccount error = %v, want ErrLastActiveAdmin", err)
 	}
@@ -445,7 +458,8 @@ func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -455,7 +469,7 @@ func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 	insertRawSession(t, s, "sess1", id)
 
 	newExpiresAt := time.Now().UTC().Add(72 * time.Hour)
-	if err := s.ResetSecondFactor(ctx, id, "reset-token-hash", newExpiresAt); err != nil {
+	if err := s.ResetSecondFactor(ctx, CLIActor(), id, "reset-token-hash", newExpiresAt); err != nil {
 		t.Fatalf("ResetSecondFactor: %v", err)
 	}
 
@@ -495,7 +509,8 @@ func TestSetPasswordUpdatesHashAndRevokesSessions(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -525,11 +540,13 @@ func TestSetPasswordDoesNotRevokeAnotherAccountsSessions(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	idA, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	idA, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("create alice: %v", err)
 	}
-	idB, err := s.CreateInternalAccount(ctx, "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt)
+	idB, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt)
 	if err != nil {
 		t.Fatalf("create bob: %v", err)
 	}
@@ -560,7 +577,8 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -617,7 +635,7 @@ func TestLookupEnrollmentTokenReportsInactiveForANewInviteOrSecondFactorReset(t 
 	expiresAt := time.Now().UTC().Add(time.Hour)
 
 	id, err := s.CreateInternalAccount(
-		ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "invite-token", expiresAt,
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "invite-token", expiresAt,
 	)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
@@ -633,7 +651,7 @@ func TestLookupEnrollmentTokenReportsInactiveForANewInviteOrSecondFactorReset(t 
 	if err := s.CompleteEnrollment(ctx, id, "invite-token", "real-hash", []byte("secret"), []string{"rc1"}); err != nil {
 		t.Fatalf("CompleteEnrollment: %v", err)
 	}
-	if err := s.ResetSecondFactor(ctx, id, "reset-2fa-token", expiresAt); err != nil {
+	if err := s.ResetSecondFactor(ctx, CLIActor(), id, "reset-2fa-token", expiresAt); err != nil {
 		t.Fatalf("ResetSecondFactor: %v", err)
 	}
 	_, _, _, _, isActive, _, err = s.LookupEnrollmentToken(ctx, "reset-2fa-token")
@@ -649,7 +667,8 @@ func TestCompletePasswordResetUpdatesPasswordWithoutTouchingTOTPOrActiveState(t 
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -698,7 +717,8 @@ func TestCompletePasswordResetRejectsAlreadyUsedToken(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -730,7 +750,7 @@ func TestCompletePasswordResetRejectsAlreadyUsedToken(t *testing.T) {
 func TestGetAccount(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester,
+	id, err := s.CreateInternalAccount(ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester,
 		"placeholder-hash", "token-hash-1", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
@@ -757,7 +777,7 @@ func TestGetAccountNotFound(t *testing.T) {
 func TestSetAccountLocaleChangesIt(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
-	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester,
+	id, err := s.CreateInternalAccount(ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester,
 		"placeholder-hash", "token-hash-1", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
@@ -1035,7 +1055,7 @@ func TestDowngradePortalSecondFactorRebasesToPasswordOnly(t *testing.T) {
 	)
 	insertRawSession(t, s, "sess-downgrade-1", "cred-downgrade-1")
 
-	if err := s.DowngradePortalSecondFactor(ctx, "cred-downgrade-1"); err != nil {
+	if err := s.DowngradePortalSecondFactor(ctx, CLIActor(), "cred-downgrade-1"); err != nil {
 		t.Fatalf("DowngradePortalSecondFactor: %v", err)
 	}
 
@@ -1060,7 +1080,7 @@ func TestDowngradePortalSecondFactorRebasesToPasswordOnly(t *testing.T) {
 func TestDowngradePortalSecondFactorNotFoundForUnknownAccount(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
-	if err := s.DowngradePortalSecondFactor(ctx, "no-such-account"); !errors.Is(err, ErrNotFound) {
+	if err := s.DowngradePortalSecondFactor(ctx, CLIActor(), "no-such-account"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
@@ -1073,7 +1093,7 @@ func TestDowngradePortalSecondFactorExcludesInternalAccounts(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	id := mustCreateInternalUser(t, s, "internal-downgrade@example.com")
 
-	if err := s.DowngradePortalSecondFactor(ctx, id); !errors.Is(err, ErrNotFound) {
+	if err := s.DowngradePortalSecondFactor(ctx, CLIActor(), id); !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
@@ -1086,7 +1106,7 @@ func TestGetInternalCredentialRoundTrip(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 	id, err := s.CreateInternalAccount(
-		ctx, "alice@example.com", "Alice", domain.UserRoleAdmin, "placeholder", "t1", expiresAt,
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRoleAdmin, "placeholder", "t1", expiresAt,
 	)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
@@ -1139,7 +1159,7 @@ func TestGetInternalCredentialByIDRoundTrip(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 	id, err := s.CreateInternalAccount(
-		ctx, "bob@example.com", "Bob", domain.UserRolePentester, "placeholder", "t2", expiresAt,
+		ctx, CLIActor(), "bob@example.com", "Bob", domain.UserRolePentester, "placeholder", "t2", expiresAt,
 	)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
@@ -1442,7 +1462,9 @@ func TestCompletePortalEnrollmentExcludesInternalAccounts(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreateInternalAccount(ctx, "dave@example.com", "Dave", domain.UserRolePentester, "placeholder-hash", "internal-token-1", expiresAt)
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(),
+		"dave@example.com", "Dave", domain.UserRolePentester, "placeholder-hash", "internal-token-1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
@@ -1460,7 +1482,7 @@ func TestCompletePortalEnrollmentExcludesInternalAccounts(t *testing.T) {
 func mustCreateInternalAccount(t *testing.T, s *Store) string {
 	t.Helper()
 	id, err := s.CreateInternalAccount(
-		context.Background(), fmt.Sprintf("avatar-%d@example.com", time.Now().UnixNano()), "Avatar Target",
+		context.Background(), CLIActor(), fmt.Sprintf("avatar-%d@example.com", time.Now().UnixNano()), "Avatar Target",
 		domain.UserRolePentester, "placeholder-hash", fmt.Sprintf("token-%d", time.Now().UnixNano()),
 		time.Now().UTC().Add(time.Hour),
 	)

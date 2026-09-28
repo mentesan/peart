@@ -56,7 +56,7 @@ func newRevocationFixture(t *testing.T) *revocationFixture {
 		t.Fatalf("CreateClient: %v", err)
 	}
 	adminID, err := st.CreateInternalAccount(
-		ctx, "admin@peart.test", "Admin", "admin", "hash", "admin-token", time.Now().UTC().Add(time.Hour),
+		ctx, store.CLIActor(), "admin@peart.test", "Admin", "admin", "hash", "admin-token", time.Now().UTC().Add(time.Hour),
 	)
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)

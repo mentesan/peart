@@ -171,7 +171,8 @@ func insertRawGeneratedReport(
 	now := time.Now().UTC().Format(time.RFC3339)
 	var releasedAt, releasedBy any
 	if released {
-		userID, err := st.CreateInternalAccount(context.Background(), id+"-releaser@example.com", "Releaser",
+		userID, err := st.CreateInternalAccount(
+			context.Background(), store.CLIActor(), id+"-releaser@example.com", "Releaser",
 			domain.UserRoleAdmin, "placeholder-hash", id+"-token-hash", time.Now().Add(time.Hour))
 		if err != nil {
 			t.Fatalf("CreateInternalAccount: %v", err)
@@ -503,7 +504,7 @@ func TestGetFindingAndListFindingsReadRemediationDueOnLive(t *testing.T) {
 	); err != nil {
 		t.Fatalf("FinalizeGeneratedReport: %v", err)
 	}
-	releaser, err := st.CreateInternalAccount(context.Background(), "releaser@example.com", "Releaser",
+	releaser, err := st.CreateInternalAccount(context.Background(), store.CLIActor(), "releaser@example.com", "Releaser",
 		domain.UserRoleAdmin, "placeholder-hash", "token-hash", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)

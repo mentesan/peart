@@ -87,7 +87,7 @@ func mustSeedInactiveAccount(t *testing.T, st *store.Store, email, displayName s
 		t.Fatalf("webtest: generate enrollment token: %v", err)
 	}
 	_, err = st.CreateInternalAccount(
-		context.Background(), email, displayName, domain.UserRolePentester,
+		context.Background(), store.CLIActor(), email, displayName, domain.UserRolePentester,
 		"placeholder-hash", auth.HashEnrollmentToken(rawToken), time.Now().Add(time.Hour),
 	)
 	if err != nil {
@@ -185,7 +185,7 @@ func TestEnrollPasswordResetFlowOverBrowser(t *testing.T) {
 		t.Fatalf("webtest: generate enrollment token: %v", err)
 	}
 	userID, err := st.CreateInternalAccount(
-		ctx, email, "Reseta", domain.UserRolePentester,
+		ctx, store.CLIActor(), email, "Reseta", domain.UserRolePentester,
 		"placeholder-hash-overwritten-by-completeenrollment", auth.HashEnrollmentToken(inviteToken),
 		time.Now().Add(time.Hour),
 	)

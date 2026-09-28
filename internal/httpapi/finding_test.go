@@ -25,7 +25,8 @@ var findingTestAccountSeq int64
 func mustCreateActorWithAccount(t *testing.T, st *store.Store, role domain.UserRole, member func(context.Context, string) (bool, error)) Actor {
 	t.Helper()
 	n := atomic.AddInt64(&findingTestAccountSeq, 1)
-	userID, err := st.CreateInternalAccount(context.Background(), fmt.Sprintf("actor-%d@example.com", n), "Test Actor",
+	userID, err := st.CreateInternalAccount(
+		context.Background(), store.CLIActor(), fmt.Sprintf("actor-%d@example.com", n), "Test Actor",
 		role, "placeholder-hash", fmt.Sprintf("token-hash-%d", n), time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)

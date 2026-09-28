@@ -49,7 +49,11 @@ func newFakeAccountStore() *fakeAccountStore {
 	return &fakeAccountStore{accounts: map[string]*fakeAccount{}}
 }
 
-func (f *fakeAccountStore) CreateInternalAccount(_ context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (string, error) {
+func (f *fakeAccountStore) CreateInternalAccount(
+	_ context.Context, _ domain.AuditActor,
+	email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string,
+	expiresAt time.Time,
+) (string, error) {
 	id := fmt.Sprintf("acct-%d", len(f.accounts)+1)
 	f.accounts[id] = &fakeAccount{Kind: "internal", Email: email, DisplayName: displayName, Role: role, PasswordHash: placeholderPasswordHash}
 	f.tokens = append(f.tokens, &fakeToken{UserID: id, TokenHash: tokenHash, ExpiresAt: expiresAt})
@@ -144,7 +148,7 @@ func (f *fakeAccountStore) ListAccounts(context.Context) ([]Account, error) {
 	return out, nil
 }
 
-func (f *fakeAccountStore) DeactivateAccount(_ context.Context, userID string) error {
+func (f *fakeAccountStore) DeactivateAccount(_ context.Context, _ domain.AuditActor, userID string) error {
 	acct, ok := f.accounts[userID]
 	if !ok {
 		return errFakeTokenNotFound
@@ -154,7 +158,8 @@ func (f *fakeAccountStore) DeactivateAccount(_ context.Context, userID string) e
 	return nil
 }
 
-func (f *fakeAccountStore) ResetSecondFactor(_ context.Context, userID, newTokenHash string, expiresAt time.Time) error {
+func (f *fakeAccountStore) ResetSecondFactor(
+	_ context.Context, _ domain.AuditActor, userID, newTokenHash string, expiresAt time.Time) error {
 	acct, ok := f.accounts[userID]
 	if !ok {
 		return errFakeTokenNotFound
@@ -176,11 +181,20 @@ func (f *fakeAccountStore) ResetPassword(_ context.Context, userID, _, newTokenH
 	return nil
 }
 
+// testAuditActor stands in for store.CLIActor here: internal/auth cannot import internal/store,
+// which imports it, so the vocabulary is written out rather than borrowed. The values are the ones
+// store.CLIActor produces.
+func testAuditActor() domain.AuditActor {
+	return domain.AuditActor{Surface: "cli", Kind: "system", Label: "cli"}
+}
+
 func TestCreateAccountCreatesInactiveAccountWithPlaceholderPassword(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -213,7 +227,9 @@ func TestCreateAccountRefusesInvalidInput(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if _, _, err := CreateAccount(context.Background(), store, fastTestParams, c.email, c.displayName, c.role, now); !errors.Is(err, ErrIncompleteAccountInput) {
+			if _, _, err := CreateAccount(
+				context.Background(), store, fastTestParams, testAuditActor(),
+				c.email, c.displayName, c.role, now); !errors.Is(err, ErrIncompleteAccountInput) {
 				t.Fatalf("err = %v, want ErrIncompleteAccountInput", err)
 			}
 		})
@@ -224,7 +240,9 @@ func TestBeginThenConfirmAccountEnrollmentActivatesAccount(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -273,7 +291,9 @@ func TestConfirmAccountEnrollmentEncryptsTOTPSecretForMaster(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -310,7 +330,9 @@ func TestConfirmAccountEnrollmentRejectsWrongMasterIdentity(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -338,7 +360,9 @@ func TestConfirmAccountEnrollmentRejectsWrongMasterIdentity(t *testing.T) {
 func TestBeginAccountEnrollmentRejectsExpiredToken(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	_, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	_, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -364,7 +388,9 @@ func TestBeginAccountEnrollmentRejectsUnknownToken(t *testing.T) {
 func TestEnrollmentTokenCannotBeRedeemedTwice(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -388,7 +414,9 @@ func TestEnrollmentTokenCannotBeRedeemedTwice(t *testing.T) {
 func TestConfirmAccountEnrollmentRejectsEmptyPassword(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -409,7 +437,9 @@ func TestConfirmAccountEnrollmentRejectsEmptyPassword(t *testing.T) {
 func TestConfirmAccountEnrollmentRejectsWrongCode(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -429,12 +459,14 @@ func TestConfirmAccountEnrollmentRejectsWrongCode(t *testing.T) {
 func TestDeactivateAccountRevokesSessions(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	id, _, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, _, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 
-	if err := DeactivateAccount(context.Background(), store, id); err != nil {
+	if err := DeactivateAccount(context.Background(), store, testAuditActor(), id); err != nil {
 		t.Fatalf("DeactivateAccount: %v", err)
 	}
 	acct := store.accounts[id]
@@ -452,7 +484,9 @@ func TestDeactivateAccountRevokesSessions(t *testing.T) {
 func TestResetSecondFactorDeactivatesAndIssuesNewToken(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	id, firstToken, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	id, firstToken, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -468,7 +502,7 @@ func TestResetSecondFactorDeactivatesAndIssuesNewToken(t *testing.T) {
 		t.Fatal("test fixture assumption broken: account not active before reset")
 	}
 
-	newToken, err := ResetSecondFactor(context.Background(), store, id, now)
+	newToken, err := ResetSecondFactor(context.Background(), store, testAuditActor(), id, now)
 	if err != nil {
 		t.Fatalf("ResetSecondFactor: %v", err)
 	}
@@ -510,7 +544,8 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	id, firstToken, err := CreateAccount(
-		context.Background(), store, fastTestParams, "bob@example.com", "Bob", domain.UserRolePentester, now)
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"bob@example.com", "Bob", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
@@ -554,7 +589,8 @@ func TestBeginAccountEnrollmentReportsNoTOTPNeededForAResetPasswordToken(t *test
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	id, firstToken, err := CreateAccount(
-		context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now,
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now,
 	)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
@@ -594,7 +630,8 @@ func TestConfirmPasswordResetUpdatesPassword(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	id, firstToken, err := CreateAccount(
-		context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now,
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now,
 	)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
@@ -641,7 +678,8 @@ func TestConfirmPasswordResetRejectsEmptyPassword(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	id, firstToken, err := CreateAccount(
-		context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now,
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"alice@example.com", "Alice", domain.UserRolePentester, now,
 	)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
@@ -754,7 +792,9 @@ func TestBeginPortalEnrollmentRejectsAnInternalAccountToken(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	_, token, err := CreateAccount(context.Background(), store, fastTestParams, "dave@example.com", "Dave", domain.UserRolePentester, now)
+	_, token, err := CreateAccount(
+		context.Background(), store, fastTestParams, testAuditActor(),
+		"dave@example.com", "Dave", domain.UserRolePentester, now)
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}

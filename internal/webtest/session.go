@@ -38,7 +38,7 @@ func createDemoUser(ctx context.Context, st *store.Store, email, displayName str
 		return DemoUser{}, fmt.Errorf("webtest: generate placeholder enrollment token: %w", err)
 	}
 	userID, err := st.CreateInternalAccount(
-		ctx, email, displayName, role, "webtest-unused-password-hash",
+		ctx, store.CLIActor(), email, displayName, role, "webtest-unused-password-hash",
 		auth.HashSessionToken(enrollmentToken), now.Add(24*time.Hour),
 	)
 	if err != nil {

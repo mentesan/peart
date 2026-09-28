@@ -23,7 +23,9 @@ func mustCreateAccountWithRecoveryCode(t *testing.T, s *Store) (userID, code str
 
 	email := fmt.Sprintf("recovery-%d@example.com", time.Now().UnixNano())
 	token := email + "-token"
-	id, err := s.CreateInternalAccount(ctx, email, "Recovery Test", domain.UserRolePentester, "placeholder-hash", token, time.Now().UTC().Add(time.Hour))
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(),
+		email, "Recovery Test", domain.UserRolePentester, "placeholder-hash", token, time.Now().UTC().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}

@@ -190,6 +190,18 @@ sudo chmod 0660 /var/lib/peart/db/peart.db
 
 Nada a reiniciar: a abertura seguinte já pega.
 
+## A trilha nomeia quem agiu
+
+Toda instalação. Até esta versão, cinco transições de conta (criada, desativada, excluída, segundo
+fator redefinido, segundo fator rebaixado) se registravam como a CLI agindo como sistema, sem ator
+nenhum, mesmo quando quem as fez foi um administrador pela interface. Duas das cinco nem são
+alcançáveis pela CLI, então para elas o rótulo nunca esteve certo.
+
+Nada é reescrito. Não há migração nem como recuperar quem agiu nas linhas já gravadas, porque o campo
+que falta é justamente o do ator. O que você precisa saber ao ler a própria trilha: **uma entrada de
+uma dessas cinco ações, anterior a esta versão e rotulada cli / system, pode ter sido um
+administrador agindo pela interface.** Depois desta versão as duas se distinguem.
+
 ## Depois de atualizar
 
 Confirme que os serviços estão saudáveis (no caminho por container, `docker compose ps` deve mostrar

@@ -36,7 +36,10 @@ var ErrAccountHasHistory = errors.New("store: account still has history and cann
 // CreateInternalAccount implements auth.AccountStore. It inserts a new internal account, inactive,
 // and its first enrollment token, in one transaction, and records an audit event. It never touches
 // totp_secret_enc itself -- there is no secret yet at this stage; see CompleteEnrollment.
-func (s *Store) CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error) {
+func (s *Store) CreateInternalAccount(
+	ctx context.Context, actor domain.AuditActor, email, displayName string, role domain.UserRole,
+	placeholderPasswordHash, tokenHash string, expiresAt time.Time,
+) (userID string, err error) {
 	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 		userID = s.ids.NewULID(now)
@@ -59,15 +62,12 @@ func (s *Store) CreateInternalAccount(ctx context.Context, email, displayName st
 			return err
 		}
 
-		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
-			Surface:     AuditSurfaceCLI,
-			ActorKind:   AuditActorSystem,
-			ActorLabel:  "cli",
+		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
 			Action:      "account.created",
 			SubjectType: "user_account",
 			SubjectID:   userID,
 			Detail:      map[string]any{"role": string(role)},
-		})
+		}))
 		return err
 	})
 	if err != nil {
@@ -671,7 +671,7 @@ func refuseIfLastActiveAdmin(ctx context.Context, tx *sql.Tx, userID string) err
 // DeactivateAccount implements auth.AccountStore: sets is_active = 0 and revokes every session,
 // together, then records an audit event. Refused with ErrLastActiveAdmin
 // (refuseIfLastActiveAdmin) when userID is the installation's only active administrator.
-func (s *Store) DeactivateAccount(ctx context.Context, userID string) error {
+func (s *Store) DeactivateAccount(ctx context.Context, actor domain.AuditActor, userID string) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 
@@ -697,14 +697,11 @@ func (s *Store) DeactivateAccount(ctx context.Context, userID string) error {
 			return fmt.Errorf("revoke sessions: %w", err)
 		}
 
-		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
-			Surface:     AuditSurfaceCLI,
-			ActorKind:   AuditActorSystem,
-			ActorLabel:  "cli",
+		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
 			Action:      "account.deactivated",
 			SubjectType: "user_account",
 			SubjectID:   userID,
-		})
+		}))
 		return err
 	})
 	if err != nil {
@@ -718,7 +715,7 @@ func (s *Store) DeactivateAccount(ctx context.Context, userID string) error {
 // points at it, and with ErrLastActiveAdmin (refuseIfLastActiveAdmin) under the same condition
 // DeactivateAccount refuses under -- an admin account can be entirely history-free and still be
 // the only one standing.
-func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
+func (s *Store) DeleteAccount(ctx context.Context, actor domain.AuditActor, userID string) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if err := refuseIfLastActiveAdmin(ctx, tx, userID); err != nil {
 			return err
@@ -735,14 +732,11 @@ func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
 			return err
 		}
 
-		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
-			Surface:     AuditSurfaceCLI,
-			ActorKind:   AuditActorSystem,
-			ActorLabel:  "cli",
+		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
 			Action:      "account.deleted",
 			SubjectType: "user_account",
 			SubjectID:   userID,
-		})
+		}))
 		return err
 	})
 	if err != nil {
@@ -754,7 +748,9 @@ func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
 // ResetSecondFactor implements auth.AccountStore: deactivates the account, clears its TOTP
 // enrolment, revokes every session and saves a fresh enrollment token, together, then records an
 // audit event. docs/adr/0009's lost-device flow.
-func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash string, expiresAt time.Time) error {
+func (s *Store) ResetSecondFactor(
+	ctx context.Context, actor domain.AuditActor, userID, newTokenHash string, expiresAt time.Time,
+) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 
@@ -782,14 +778,11 @@ func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash stri
 			return err
 		}
 
-		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
-			Surface:     AuditSurfaceCLI,
-			ActorKind:   AuditActorSystem,
-			ActorLabel:  "cli",
+		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
 			Action:      "account.second_factor_reset",
 			SubjectType: "user_account",
 			SubjectID:   userID,
-		})
+		}))
 		return err
 	})
 	if err != nil {
@@ -807,7 +800,7 @@ func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash stri
 // ResetSecondFactor, leaves is_active and account_enrollment_token alone entirely -- the account
 // keeps working immediately with its own existing password, no new enrolment link for the client to
 // redeem. Then records an audit event.
-func (s *Store) DowngradePortalSecondFactor(ctx context.Context, userID string) error {
+func (s *Store) DowngradePortalSecondFactor(ctx context.Context, actor domain.AuditActor, userID string) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 
@@ -831,14 +824,11 @@ func (s *Store) DowngradePortalSecondFactor(ctx context.Context, userID string) 
 			return fmt.Errorf("revoke sessions: %w", err)
 		}
 
-		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
-			Surface:     AuditSurfaceCLI,
-			ActorKind:   AuditActorSystem,
-			ActorLabel:  "cli",
+		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
 			Action:      "account.second_factor_downgraded",
 			SubjectType: "user_account",
 			SubjectID:   userID,
-		})
+		}))
 		return err
 	})
 	if err != nil {

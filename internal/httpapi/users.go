@@ -182,7 +182,8 @@ type createUserResponse struct {
 
 func createUserHandler(st *store.Store, internalPublicURL, portalPublicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, prob, ok := requireRole(r); !ok {
+		actor, prob, ok := requireRole(r)
+		if !ok {
 			WriteProblem(w, prob)
 			return
 		}
@@ -201,7 +202,7 @@ func createUserHandler(st *store.Store, internalPublicURL, portalPublicURL strin
 		// kind: "client" gets told where it went instead of silently creating an internal account.
 		switch body.Kind {
 		case "", "internal":
-			createInternalUser(w, r, st, body, internalPublicURL)
+			createInternalUser(w, r, st, actor, body, internalPublicURL)
 		case "client":
 			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
 				{Field: "kind", Code: "moved", Message: "invite a portal account at POST /clients/{clientId}/portal-accounts"},
@@ -217,7 +218,7 @@ func createUserHandler(st *store.Store, internalPublicURL, portalPublicURL strin
 // createInternalUser is createUserHandler's kind: "internal" branch, task 4.6/10.2's own flow,
 // unchanged by task 11.5. publicURL is internal.public_url (task PUBLIC-URL).
 func createInternalUser(
-	w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody, publicURL string,
+	w http.ResponseWriter, r *http.Request, st *store.Store, actor Actor, body createUserBody, publicURL string,
 ) {
 	var errs []FieldError
 	if body.Email == "" {
@@ -235,7 +236,9 @@ func createInternalUser(
 		return
 	}
 
-	userID, token, err := auth.CreateAccount(r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, role, time.Now().UTC())
+	userID, token, err := auth.CreateAccount(
+		r.Context(), st, auth.DefaultPasswordParams, store.AdminActor(actor.UserID),
+		body.Email, body.DisplayName, role, time.Now().UTC())
 	if err != nil {
 		if errors.Is(err, store.ErrEmailAlreadyExists) {
 			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
@@ -284,7 +287,8 @@ type patchUserBody struct {
 
 func patchUserHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, prob, ok := requireRole(r); !ok {
+		actor, prob, ok := requireRole(r)
+		if !ok {
 			WriteProblem(w, prob)
 			return
 		}
@@ -309,7 +313,7 @@ func patchUserHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if err := auth.DeactivateAccount(r.Context(), st, userID); err != nil {
+		if err := auth.DeactivateAccount(r.Context(), st, store.AdminActor(actor.UserID), userID); err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
@@ -329,11 +333,12 @@ func patchUserHandler(st *store.Store) http.HandlerFunc {
 // out as an internal error.
 func deleteUserHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, prob, ok := requireRole(r); !ok {
+		actor, prob, ok := requireRole(r)
+		if !ok {
 			WriteProblem(w, prob)
 			return
 		}
-		if err := st.DeleteAccount(r.Context(), r.PathValue("userId")); err != nil {
+		if err := st.DeleteAccount(r.Context(), store.AdminActor(actor.UserID), r.PathValue("userId")); err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
@@ -353,7 +358,8 @@ func deleteUserHandler(st *store.Store) http.HandlerFunc {
 // the 204 downgrade, and a client account never gets a re-enrolment token it has no use for.
 func resetTOTPHandler(st *store.Store, publicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, prob, ok := requireRole(r); !ok {
+		actor, prob, ok := requireRole(r)
+		if !ok {
 			WriteProblem(w, prob)
 			return
 		}
@@ -366,7 +372,7 @@ func resetTOTPHandler(st *store.Store, publicURL string) http.HandlerFunc {
 		}
 
 		if kind == "client" {
-			if err := st.DowngradePortalSecondFactor(r.Context(), userID); err != nil {
+			if err := st.DowngradePortalSecondFactor(r.Context(), store.AdminActor(actor.UserID), userID); err != nil {
 				WriteProblem(w, storeErrorProblem(r.Context(), err))
 				return
 			}
@@ -374,7 +380,7 @@ func resetTOTPHandler(st *store.Store, publicURL string) http.HandlerFunc {
 			return
 		}
 
-		token, err := auth.ResetSecondFactor(r.Context(), st, userID, time.Now().UTC())
+		token, err := auth.ResetSecondFactor(r.Context(), st, store.AdminActor(actor.UserID), userID, time.Now().UTC())
 		if err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return

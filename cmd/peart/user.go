@@ -155,7 +155,8 @@ func runUserCreate(
 	ctx context.Context, s *store.Store, email, displayName string, role domain.UserRole,
 	internalPublicURL string, out io.Writer,
 ) int {
-	_, token, err := auth.CreateAccount(ctx, s, auth.DefaultPasswordParams, email, displayName, role, time.Now().UTC())
+	_, token, err := auth.CreateAccount(
+		ctx, s, auth.DefaultPasswordParams, store.CLIActor(), email, displayName, role, time.Now().UTC())
 	if err != nil {
 		writef(out, "peart user create: %v\n", err)
 		return 2
@@ -227,7 +228,7 @@ func cmdUserDeactivate(args []string) int {
 }
 
 func runUserDeactivate(ctx context.Context, s *store.Store, id string, out io.Writer) int {
-	if err := auth.DeactivateAccount(ctx, s, id); err != nil {
+	if err := auth.DeactivateAccount(ctx, s, store.CLIActor(), id); err != nil {
 		writef(out, "peart user deactivate: %v\n", err)
 		return 2
 	}
@@ -268,7 +269,7 @@ func cmdUserResetTOTP(args []string) int {
 }
 
 func runUserResetTOTP(ctx context.Context, s *store.Store, id, internalPublicURL string, out io.Writer) int {
-	token, err := auth.ResetSecondFactor(ctx, s, id, time.Now().UTC())
+	token, err := auth.ResetSecondFactor(ctx, s, store.CLIActor(), id, time.Now().UTC())
 	if err != nil {
 		writef(out, "peart user reset-totp: %v\n", err)
 		return 2

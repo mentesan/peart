@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mentesan/peart/internal/domain"
 	"time"
 )
 
@@ -232,4 +233,38 @@ func (s *Store) ListAuditEvents(
 		return nil, fmt.Errorf("store: list audit events: %w", err)
 	}
 	return events, nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// Who acted, carried rather than assumed
+// ---------------------------------------------------------------------------------------------
+
+// CLIActor is an administrator at a terminal, on the host, with no session: the CLI names itself,
+// because there is no user id to name. This is the shape the five transitions below used to write
+// unconditionally, and it is correct for exactly one of their two callers.
+func CLIActor() domain.AuditActor {
+	return domain.AuditActor{
+		Surface: string(AuditSurfaceCLI), Kind: string(AuditActorSystem), Label: "cli",
+	}
+}
+
+// AdminActor is an administrator acting through the internal surface, identified by their own
+// account id -- never the id of the account being acted on. That confusion is the one this
+// signature invites and the reason it has a test of its own.
+func AdminActor(userID string) domain.AuditActor {
+	return domain.AuditActor{
+		Surface: string(AuditSurfaceInternal), Kind: string(AuditActorInternal), UserID: userID,
+	}
+}
+
+// applyActor writes an actor onto an audit event input, leaving everything else alone. The
+// constructors above are the only intended sources: this accepts any domain.AuditActor because the
+// interface in internal/auth has to name the type, and the vocabulary that fills it lives here.
+func applyActor(a domain.AuditActor, in AuditEventInput) AuditEventInput {
+	in.Surface, in.ActorKind, in.ActorLabel = AuditSurface(a.Surface), AuditActorKind(a.Kind), a.Label
+	if a.UserID != "" {
+		id := a.UserID
+		in.ActorUserID = &id
+	}
+	return in
 }

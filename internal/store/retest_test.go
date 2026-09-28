@@ -13,7 +13,7 @@ import (
 
 func mustCreateTestUser(t *testing.T, s *Store, email string) string {
 	t.Helper()
-	id, err := s.CreateInternalAccount(context.Background(), email, "Test User", domain.UserRolePentester,
+	id, err := s.CreateInternalAccount(context.Background(), CLIActor(), email, "Test User", domain.UserRolePentester,
 		"placeholder-hash", "token-hash", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
