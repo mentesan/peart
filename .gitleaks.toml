@@ -29,4 +29,16 @@ paths = [
   '''(^|/)bin/''',
   '''(^|/)dist/''',
   '''(^|/)\.claude/''',
+  # Same reason as the seven above, applied to a path that was left out of the list rather than
+  # judged differently: 'Claude outputs/' is in .gitignore, so nothing in it can reach a commit.
+  # What lives there is execution reports and tickets, and a report quotes what a test printed --
+  # including, once, an enrolment token a test had just generated against an in-memory database.
+  # That token was worthless and structurally uncommittable, and it still failed the gate on every
+  # branch from the moment it was written (task THE-GATE-ENFORCES-WHAT-THE-PROJECT-ALREADY-STATES).
+  #
+  # The cost is real and is the same one the other seven already carry by recorded decision: a
+  # genuine secret pasted into a report stops being pointed at. It still cannot be committed, so the
+  # exposure is a local disk, not this repository. Reopening that trade needs a reason this comment
+  # does not already answer.
+  '''(^|/)Claude outputs/''',
 ]
