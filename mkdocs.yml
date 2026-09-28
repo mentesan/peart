@@ -34,6 +34,12 @@ docs_dir: handbook
 # the build does. The three levels above are verified by mutation, so an upgrade should re-run those
 # mutations rather than assume the block still bites (task THE-HANDBOOK-HAS-A-GATE-OF-ITS-OWN).
 validation:
+  # A page that exists and is not in the nav builds and is unreachable, which is one of the four
+  # breakages this gate exists for. Measured before turning it on, in both directions: on the
+  # correct tree it reports nothing (the 63 .pt.md files are registered by the i18n plugin, not
+  # counted as omitted), and a page left out of the nav aborts the strict build naming it.
+  nav:
+    omitted_files: warn
   links:
     anchors: warn
     absolute_links: warn
