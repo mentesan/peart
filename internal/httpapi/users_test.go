@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,81 +130,6 @@ func TestCreateUserRejectsUnknownKind(t *testing.T) {
 	}
 }
 
-// TestCreateUserPortalKindInvitesClientAccount is task 11.5's own round trip: an administrator
-// invites a client account tied to an existing client, and the response carries an enrolment token
-// -- the same shape createUserHandler's internal branch already gives, minus a round trip through
-// store.GetAccount (which stays internal-only, see its own doc comment).
-func TestCreateUserPortalKindInvitesClientAccount(t *testing.T) {
-	st := newTestStore(t)
-	mux := newTestMux(t, st)
-	admin := adminActor()
-
-	client, err := st.CreateClient(context.Background(), store.ClientInput{LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true})
-	if err != nil {
-		t.Fatalf("CreateClient: %v", err)
-	}
-
-	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
-		Kind: "client", Email: "client-user@example.com", DisplayName: "Client User", ClientID: client.ID,
-	})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	created := decodeBody[createUserResponse](t, rec)
-	if created.User.Kind != "client" {
-		t.Errorf("Kind = %q, want client", created.User.Kind)
-	}
-	if created.User.Role != nil {
-		t.Errorf("Role = %v, want nil for a client account", created.User.Role)
-	}
-	if created.User.ClientID == nil || *created.User.ClientID != client.ID {
-		t.Errorf("ClientID = %v, want %q", created.User.ClientID, client.ID)
-	}
-	if created.User.IsActive {
-		t.Error("IsActive = true for a freshly invited client account, want false until enrolment completes")
-	}
-	if created.EnrolmentToken == "" {
-		t.Fatal("EnrolmentToken is empty: administrator has nothing to hand the invitee")
-	}
-}
-
-// TestCreateUserPortalKindRejectsMissingFields mirrors TestCreateUserRejectsMissingFields for the
-// client branch: email, display_name and client_id are all required.
-func TestCreateUserPortalKindRejectsMissingFields(t *testing.T) {
-	st := newTestStore(t)
-	mux := newTestMux(t, st)
-	admin := adminActor()
-
-	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{Kind: "client"})
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
-	}
-	p := decodeBody[Problem](t, rec)
-	if len(p.Errors) != 3 {
-		t.Fatalf("Errors = %+v, want one entry each for email, display_name and client_id", p.Errors)
-	}
-}
-
-// TestCreateUserPortalKindRejectsUnknownClientID: a bad client_id must be reported as a field error
-// naming client_id, not conflated with a duplicate-email constraint violation (createPortalUser's
-// own doc comment on why it checks this up front rather than trusting the insert's own foreign key).
-func TestCreateUserPortalKindRejectsUnknownClientID(t *testing.T) {
-	st := newTestStore(t)
-	mux := newTestMux(t, st)
-	admin := adminActor()
-
-	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
-		Kind: "client", Email: "x@example.com", DisplayName: "X", ClientID: "no-such-client",
-	})
-	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
-	}
-	p := decodeBody[Problem](t, rec)
-	if len(p.Errors) != 1 || p.Errors[0].Field != "client_id" {
-		t.Fatalf("Errors = %+v, want one entry naming client_id", p.Errors)
-	}
-}
-
 func TestCreateUserRejectsDuplicateEmail(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
@@ -220,22 +146,25 @@ func TestCreateUserRejectsDuplicateEmail(t *testing.T) {
 	}
 }
 
-func TestListUsersKindClientFilterReturnsEmpty(t *testing.T) {
+// TestListUsersKindClientFilterPointsAtTheClientScreen replaces an assertion that this filter
+// answers an empty page. It did, honestly, while portal accounts had no listing anywhere. They have
+// one now, under the client that owns them, so an empty page here would have become a lie: the
+// accounts exist and are listed, just not on this route. It refuses and says where they live.
+func TestListUsersKindClientFilterPointsAtTheClientScreen(t *testing.T) {
 	st := newTestStore(t)
-	mux := newTestMux(t, st)
+	mux := newUserTestMux(t, st, "", "")
 	admin := adminActor()
 
-	doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
-		Email: "x@example.com", DisplayName: "X", Role: "pentester",
-	})
-
-	rec := doRequest(t, mux, http.MethodGet, "/users?kind=client", &admin, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	page := decodeBody[Page[userResponse]](t, rec)
-	if len(page.Items) != 0 {
-		t.Fatalf("items = %+v, want none: store.ListAccounts stays internal-only (GetAccount's own doc comment)", page.Items)
+	for _, query := range []string{"/users?kind=client", "/users?client_id=some-client"} {
+		rec := doRequest(t, mux, http.MethodGet, query, &admin, nil)
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("GET %s: status = %d, want 422, body = %s", query, rec.Code, rec.Body.String())
+			continue
+		}
+		if !strings.Contains(rec.Body.String(), "/clients/{clientId}/portal-accounts") {
+			t.Errorf("GET %s: the refusal does not name where portal accounts are listed: %s",
+				query, rec.Body.String())
+		}
 	}
 }
 
@@ -489,66 +418,6 @@ func TestCreateUserInternalKindOmitsEnrolmentURLWithoutPublicURL(t *testing.T) {
 	}
 	if created.EnrolmentToken == "" {
 		t.Fatal("EnrolmentToken is empty: administrator has nothing to hand over at all")
-	}
-}
-
-// TestCreateUserClientKindDerivesEnrolmentURLFromPortalPublicURL is task PUBLIC-URL's own central
-// proof for the cross-surface half: a client (portal) invite issued from the internal admin UI must
-// derive its link from portal.public_url, never internal.public_url -- even though both are set here,
-// to a deliberately different fake origin each, so a handler that accidentally read the wrong one
-// would produce a link with the wrong host, not merely a missing one.
-func TestCreateUserClientKindDerivesEnrolmentURLFromPortalPublicURL(t *testing.T) {
-	st := newTestStore(t)
-	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "https://portal.acme-consulting.test")
-	admin := adminActor()
-	client, err := st.CreateClient(context.Background(), store.ClientInput{
-		LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true,
-	})
-	if err != nil {
-		t.Fatalf("CreateClient: %v", err)
-	}
-
-	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
-		Kind: "client", Email: "cliente@example.com", DisplayName: "Cliente", ClientID: client.ID,
-	})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	created := decodeBody[createUserResponse](t, rec)
-	if created.EnrolmentURL == nil {
-		t.Fatal("EnrolmentURL is nil, want it built from portal.public_url")
-	}
-	want := "https://portal.acme-consulting.test/enroll.html?token=" + created.EnrolmentToken
-	if *created.EnrolmentURL != want {
-		t.Errorf("EnrolmentURL = %q, want %q (derived from portal.public_url, not internal.public_url)",
-			*created.EnrolmentURL, want)
-	}
-}
-
-// TestCreateUserClientKindOmitsEnrolmentURLWithoutPortalPublicURL proves the client-invite refusal
-// half stays independent of the internal one: internal.public_url set, portal.public_url unset, and
-// a client invite still gets no link -- exactly TestInvitePortalAccountShowsRawTokenOverBrowser's own
-// browser-level proof of the same rule.
-func TestCreateUserClientKindOmitsEnrolmentURLWithoutPortalPublicURL(t *testing.T) {
-	st := newTestStore(t)
-	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "")
-	admin := adminActor()
-	client, err := st.CreateClient(context.Background(), store.ClientInput{
-		LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true,
-	})
-	if err != nil {
-		t.Fatalf("CreateClient: %v", err)
-	}
-
-	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
-		Kind: "client", Email: "cliente@example.com", DisplayName: "Cliente", ClientID: client.ID,
-	})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	created := decodeBody[createUserResponse](t, rec)
-	if created.EnrolmentURL != nil {
-		t.Errorf("EnrolmentURL = %q, want nil when portal.public_url is unset", *created.EnrolmentURL)
 	}
 }
 

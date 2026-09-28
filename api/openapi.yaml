@@ -788,6 +788,112 @@ paths:
                 items: { $ref: "#/components/schemas/ClientContact" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /clients/{clientId}/portal-accounts:
+    parameters:
+      - $ref: "#/components/parameters/ClientId"
+    get:
+      tags: [clients]
+      summary: List this client's portal accounts
+      description: |
+        Active and inactive alike, newest first. A revoked account stays in the list on purpose:
+        whoever is auditing the end of an engagement came to see exactly that, and hiding it would
+        answer "was access revoked?" with silence.
+      responses:
+        "200":
+          description: Portal accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/PortalAccount" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [clients]
+      summary: Invite a portal account for this client
+      description: |
+        The enrolment token is shown once and never retrievable again. enrolment_url is built
+        server-side from portal.public_url, because a client redeems it on the portal and reaches no
+        other surface, and is absent when the portal has no public_url configured. Never build one
+        from the browser's own origin, which cannot know the portal's address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, display_name]
+              properties:
+                email: { type: string, format: email }
+                display_name: { type: string }
+      responses:
+        "201":
+          description: Invited
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalInvite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /clients/{clientId}/portal-accounts/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/ClientId"
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [clients]
+      summary: Revoke or restore this account's portal access
+      description: |
+        is_active false is the revocation and takes effect on the next request, not the next login:
+        the portal checks is_active on every request and the open sessions are revoked in the same
+        write. true is the undo, which exists because deactivating at the end of an engagement that
+        still had a loose end is a predictable mistake.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_active]
+              properties:
+                is_active: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalAccount" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /clients/{clientId}/portal-accounts/{userId}/invite:
+    parameters:
+      - $ref: "#/components/parameters/ClientId"
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [clients]
+      summary: Re-issue this account's activation link
+      description: |
+        Issues a fresh single-use token and revokes the account's open sessions, which is the right
+        behaviour: re-issuing a link is what somebody does when they are not sure who holds the old
+        one. Administrator only, on the internal surface; nothing here lets a client re-invite
+        themselves.
+      responses:
+        "200":
+          description: Re-issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalInvite" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /clients/{clientId}/logo:
     parameters:
       - $ref: "#/components/parameters/ClientId"
@@ -3769,6 +3875,43 @@ components:
         notes: { type: string }
         is_active: { type: boolean }
 
+    PortalAccount:
+      type: object
+      description: |
+        One client portal account, and exactly the facts granting and revoking access turn on.
+        Deliberately not the User schema: this one can carry no role, no avatar and, above all, no
+        credential material. The server builds it from a store type that cannot hold a password hash
+        or a TOTP secret at all, so there is no path from a secret to this response for a future
+        edit to take by mistake.
+      required: [id, email, display_name, is_active, totp_enabled, last_login_at]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        is_active:
+          type: boolean
+          description: False means access is revoked, immediately and not at the next login.
+        totp_enabled:
+          type: boolean
+          description: |
+            Whether this client enrolled a second factor. Optional for client accounts (mandatory
+            only for internal ones), so false is a fact about the account and not a defect.
+        last_login_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null when the account has never been used, which is how an unredeemed invite reads.
+    PortalInvite:
+      type: object
+      description: |
+        The answer to both the first invite and a re-issue. enrolment_token is shown once and never
+        retrievable again. enrolment_url is absent, not empty, when the portal has no public_url
+        configured; it is never the internal surface's address.
+      required: [account, enrolment_token]
+      properties:
+        account: { $ref: "#/components/schemas/PortalAccount" }
+        enrolment_token: { type: string }
+        enrolment_url: { type: string, format: uri }
     ClientContact:
       type: object
       required: [name]

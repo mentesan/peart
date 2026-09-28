@@ -36,7 +36,8 @@ func RegisterUserRoutes(r *Router, st *store.Store, internalPublicURL, portalPub
 	r.HandleFunc("PATCH /users/{userId}", AdminOnly(), patchUserHandler(st))
 	r.HandleFunc("DELETE /users/{userId}", AdminOnly(), deleteUserHandler(st))
 	r.HandleFunc("DELETE /users/{userId}/totp", AdminOnly(), resetTOTPHandler(st, internalPublicURL))
-	r.HandleFunc("POST /users/{userId}/password-reset", AdminOnly(), resetPasswordHandler(st, internalPublicURL))
+	r.HandleFunc("POST /users/{userId}/password-reset", AdminOnly(),
+		resetPasswordHandler(st, internalPublicURL, portalPublicURL))
 }
 
 // enrollURLPtr is config.SurfaceConfig.EnrollURL adapted to this file's own response shape: a *string
@@ -127,11 +128,14 @@ func listUsersHandler(st *store.Store) http.HandlerFunc {
 
 		q := r.URL.Query()
 		if q.Get("kind") == "client" || q.Get("client_id") != "" {
-			// createPortalUser (task 11.5) can create one, but store.ListAccounts stays
-			// internal-only (see GetAccount's own doc comment on why) -- an honestly empty page,
-			// not an error: the filter is valid, listing portal accounts here is simply not
-			// supported yet, a real, separate gap this task does not close.
-			writeJSON(w, http.StatusOK, Page[userResponse]{Items: []userResponse{}})
+			// It used to answer an empty page here, honestly: portal accounts had no listing path
+			// at all. They have one now, under the client that owns them, and an empty page would
+			// have become a lie -- the accounts exist and are listed, just not here. Refused with
+			// the route that does answer, rather than a silent nothing (task
+			// CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE).
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "kind", Code: "moved", Message: "list portal accounts at GET /clients/{clientId}/portal-accounts"},
+			}))
 			return
 		}
 
@@ -189,15 +193,19 @@ func createUserHandler(st *store.Store, internalPublicURL, portalPublicURL strin
 			return
 		}
 
-		kind := body.Kind
-		if kind == "" {
-			kind = "internal"
-		}
-		switch kind {
-		case "internal":
+		// Internal from end to end, matching ListAccounts, which was always internal-only. Inviting
+		// a client moved to POST /clients/{clientId}/portal-accounts (task
+		// CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE): a portal account is administered on the client it
+		// belongs to, and creating it anywhere else is how it came to exist with no screen able to
+		// show it. kind is still accepted and still validated, so a caller sending the old
+		// kind: "client" gets told where it went instead of silently creating an internal account.
+		switch body.Kind {
+		case "", "internal":
 			createInternalUser(w, r, st, body, internalPublicURL)
 		case "client":
-			createPortalUser(w, r, st, body, portalPublicURL)
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "kind", Code: "moved", Message: "invite a portal account at POST /clients/{clientId}/portal-accounts"},
+			}))
 		default:
 			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
 				{Field: "kind", Code: "invalid", Message: "kind must be internal or client"},
@@ -246,69 +254,6 @@ func createInternalUser(
 	}
 	writeJSON(w, http.StatusCreated, createUserResponse{
 		User: newUserResponse(account), EnrolmentToken: token, EnrolmentURL: enrollURLPtr(publicURL, token),
-	})
-}
-
-// createPortalUser is createUserHandler's kind: "client" branch, task 11.5's own addition: invites
-// a portal account tied to client_id. store.GetAccount stays internal-only (see its own doc
-// comment), so the response is built directly from the input and auth.CreatePortalAccount's return
-// value, rather than a round trip through a store method nothing else needs yet. publicURL is
-// portal.public_url (task PUBLIC-URL): a client redeems this token on the PORTAL surface, never the
-// internal one, so its own link must derive from the portal's own address, not the internal
-// surface's.
-func createPortalUser(w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody, publicURL string) {
-	var errs []FieldError
-	if body.Email == "" {
-		errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
-	}
-	if body.DisplayName == "" {
-		errs = append(errs, FieldError{Field: "display_name", Code: "required", Message: "display_name is required"})
-	}
-	if body.ClientID == "" {
-		errs = append(errs, FieldError{Field: "client_id", Code: "required", Message: "client_id is required"})
-	}
-	if len(errs) > 0 {
-		WriteProblem(w, ValidationFailed("validation failed", errs))
-		return
-	}
-
-	// Checked up front, not left to the insert's own foreign key: store.isConstraintViolation
-	// cannot tell a bad client_id apart from a duplicate email, and this way the caller gets a field
-	// error naming which one is actually wrong.
-	if _, err := st.GetClient(r.Context(), body.ClientID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
-				{Field: "client_id", Code: "not_found", Message: "no client with this id exists"},
-			}))
-			return
-		}
-		WriteProblem(w, InternalError(r.Context(), err))
-		return
-	}
-
-	userID, token, err := auth.CreatePortalAccount(
-		r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, body.ClientID, time.Now().UTC(),
-	)
-	if err != nil {
-		if errors.Is(err, store.ErrEmailAlreadyExists) {
-			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
-				{Field: "email", Code: "conflict", Message: "an account with this email already exists"},
-			}))
-			return
-		}
-		WriteProblem(w, InternalError(r.Context(), err))
-		return
-	}
-
-	clientID := body.ClientID
-	writeJSON(w, http.StatusCreated, createUserResponse{
-		User: userResponse{
-			ID: userID, Kind: "client", Role: nil, ClientID: &clientID,
-			Email: body.Email, DisplayName: body.DisplayName, Locale: "en",
-			TOTPEnabled: false, IsActive: false, CreatedAt: time.Now().UTC().Format(time.RFC3339),
-		},
-		EnrolmentToken: token,
-		EnrolmentURL:   enrollURLPtr(publicURL, token),
 	})
 }
 
@@ -447,17 +392,37 @@ func resetTOTPHandler(st *store.Store, publicURL string) http.HandlerFunc {
 // sessão do usuário é invalidada em troca de senha" applies from the moment the reset is issued,
 // not only once it is redeemed. actor.UserID, the administrator issuing this, is what the audit
 // event records as who acted -- never the affected userID.
-// publicURL is internal.public_url (task PUBLIC-URL): this route only ever resets an internal
-// account's password (RegisterUserRoutes is AdminOnly() throughout, and the portal has its own,
-// separate account recovery), so its own link always derives from the internal surface's address.
-func resetPasswordHandler(st *store.Store, publicURL string) http.HandlerFunc {
+// The link follows the surface of the ACCOUNT, not of the route. This route is administrator-only
+// on the internal surface, and it used to assume that made every account it touched an internal one
+// -- its own comment said so. It does not: store.ResetPassword never filtered by kind, the
+// enrolment token table does not distinguish a reset from an invite, and the portal accepts a token
+// belonging to any client account. So this route has always worked for a portal account, and always
+// answered it with a link to the internal surface, which the client cannot reach and must not. The
+// token beside it was right, which is what made it survive: the link is what a hurried person
+// copies (task CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE, addendum contract 9).
+//
+// When the surface in question has no public_url configured, enrollURLPtr omits the field. It never
+// falls back to the other surface's address, which is the whole defect.
+func resetPasswordHandler(st *store.Store, internalPublicURL, portalPublicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
 		if !ok {
 			WriteProblem(w, prob)
 			return
 		}
-		token, err := auth.ResetPassword(r.Context(), st, r.PathValue("userId"), actor.UserID, time.Now().UTC())
+		userID := r.PathValue("userId")
+
+		kind, err := st.AccountKind(r.Context(), userID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		publicURL := internalPublicURL
+		if kind == "client" {
+			publicURL = portalPublicURL
+		}
+
+		token, err := auth.ResetPassword(r.Context(), st, userID, actor.UserID, time.Now().UTC())
 		if err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return

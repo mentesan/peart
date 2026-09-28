@@ -388,6 +388,7 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot, evidence.DefaultLimits,
 	)
 	httpapi.RegisterUserRoutes(apiRouter, deps.st, deps.internalPublicURL, deps.portalPublicURL)
+	httpapi.RegisterPortalAccountRoutes(apiRouter, deps.st, deps.portalPublicURL)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, deps.st, deps.avatarRoot, evidence.DefaultLimits)
 	httpapi.RegisterClientLogoRoutes(apiRouter, deps.st, deps.logoRoot, evidence.DefaultLimits)
 	httpapi.RegisterInstallationSettingsRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)

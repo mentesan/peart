@@ -1,0 +1,150 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// PortalAccount is one client's portal account as the client screen needs to see it, and nothing
+// else: the five facts granting and revoking access turn on. It is deliberately neither
+// auth.Account -- which carries role and is internal-shaped -- nor PortalCredential, which carries
+// password_hash and totp_secret_enc. A listing type that could hold a secret is one careless
+// refactor away from serialising one, so this one cannot hold them at all (task
+// CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE, contract 3).
+type PortalAccount struct {
+	ID          string
+	Email       string
+	DisplayName string
+	IsActive    bool
+	TOTPEnabled bool
+	LastLoginAt *time.Time
+}
+
+// portalAccountColumns is the one place the five fields are named, shared by the list and the
+// single-row read so the two cannot drift into disagreeing about what a portal account is.
+const portalAccountColumns = `id, email, display_name, is_active, totp_enabled, last_login_at`
+
+func scanPortalAccount(scan func(...any) error) (PortalAccount, error) {
+	var (
+		a           PortalAccount
+		lastLoginAt sql.NullString
+	)
+	if err := scan(&a.ID, &a.Email, &a.DisplayName, &a.IsActive, &a.TOTPEnabled, &lastLoginAt); err != nil {
+		return PortalAccount{}, err
+	}
+	if lastLoginAt.Valid {
+		t, err := time.Parse(time.RFC3339, lastLoginAt.String)
+		if err != nil {
+			return PortalAccount{}, fmt.Errorf("parse last_login_at: %w", err)
+		}
+		a.LastLoginAt = &t
+	}
+	return a, nil
+}
+
+// ListPortalAccounts returns every portal account belonging to clientID, active and inactive alike,
+// newest first. Inactive ones stay in the list on purpose: a revoked account is exactly what
+// somebody auditing the end of an engagement came to see, and hiding it would answer "was access
+// revoked?" with silence.
+//
+// clientID is not optional and there is no unscoped variant, per CLAUDE.md's first invariant. It is
+// also what keeps this from becoming a second roster of everybody: ListAccounts is the internal
+// one and stays internal-only.
+//
+// Ordered by created_at then id for the same reason ListAccounts is: created_at has second
+// precision, and a ULID's own sortable prefix breaks the tie at finer resolution.
+func (s *Store) ListPortalAccounts(ctx context.Context, clientID string) (accounts []PortalAccount, err error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+portalAccountColumns+`
+		FROM user_account
+		WHERE kind = 'client' AND client_id = ?
+		ORDER BY created_at DESC, id DESC`, clientID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list portal accounts for client %s: %w", clientID, err)
+	}
+	defer func() {
+		err = errors.Join(err, rows.Close())
+	}()
+
+	for rows.Next() {
+		a, err := scanPortalAccount(rows.Scan)
+		if err != nil {
+			return nil, fmt.Errorf("store: list portal accounts for client %s: %w", clientID, err)
+		}
+		accounts = append(accounts, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list portal accounts for client %s: %w", clientID, err)
+	}
+	return accounts, nil
+}
+
+// GetPortalAccount returns one portal account, or ErrNotFound. Scoped by clientID as well as by
+// userID: the caller reached it through a client, and an id that belongs to another client is not
+// found here rather than readable by anyone who guesses it.
+func (s *Store) GetPortalAccount(ctx context.Context, clientID, userID string) (PortalAccount, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT `+portalAccountColumns+`
+		FROM user_account
+		WHERE id = ? AND client_id = ? AND kind = 'client'`, userID, clientID)
+	a, err := scanPortalAccount(row.Scan)
+	if err != nil {
+		return PortalAccount{}, fmt.Errorf("store: get portal account %s: %w", userID, wrapNotFound(err))
+	}
+	return a, nil
+}
+
+// SetPortalAccountActive is the revocation, and its reverse. Deactivating writes is_active = 0 and
+// revokes every open session of that account in the same transaction, which is what makes the
+// revocation immediate: portal.Authenticate reads is_active on every request, so the next one after
+// this commit is refused, not the next login.
+//
+// Reactivation exists because deactivating at the end of an engagement that still had a loose end
+// is a predictable mistake, and the alternative to a button is an UPDATE by hand.
+//
+// The audit event names the administrator who acted, on the internal surface, rather than copying
+// DeactivateAccount's own record, which labels itself surface cli / actor system even when a PATCH
+// over HTTP is what called it. For revoking a client's access to their own findings, who revoked it
+// is the point of writing it down at all.
+func (s *Store) SetPortalAccountActive(ctx context.Context, clientID, userID, actorUserID string, active bool) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE user_account SET is_active = ?, updated_at = ?
+			WHERE id = ? AND client_id = ? AND kind = 'client'`,
+			active, formatTime(now), userID, clientID,
+		)
+		if err != nil {
+			return fmt.Errorf("update is_active: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		action := "account.portal_reactivated"
+		if !active {
+			action = "account.portal_deactivated"
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE session SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+				formatTime(now), userID,
+			); err != nil {
+				return fmt.Errorf("revoke sessions: %w", err)
+			}
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorUserID: &actorUserID, ActorKind: AuditActorInternal,
+			Action: action, SubjectType: "user_account", SubjectID: userID,
+			Detail: map[string]any{"client_id": clientID},
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: set portal account %s active=%t: %w", userID, active, err)
+	}
+	return nil
+}

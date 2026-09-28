@@ -136,6 +136,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterFindingFromTechniqueRoutes(apiRouter, st)
 	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st, "", "")
+	httpapi.RegisterPortalAccountRoutes(apiRouter, st, "")
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, avatarRoot, evidence.DefaultLimits)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
 	httpapi.RegisterInstallationSettingsRoutes(apiRouter, st, installationRoot, evidence.DefaultLimits)
