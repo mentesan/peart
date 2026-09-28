@@ -72,6 +72,13 @@ export class PeartClientList extends BaseElement {
     _notes: { state: true },
     _isActive: { state: true },
     _contacts: { state: true },
+    _portalAccounts: { state: true },
+    _portalEmail: { state: true },
+    _portalDisplayName: { state: true },
+    _portalBusy: { state: true },
+    _portalError: { state: true },
+    _portalLink: { state: true },
+    _portalCopied: { state: true },
     _saving: { state: true },
     _formError: { state: true },
     _logoBust: { state: true },
@@ -94,6 +101,15 @@ export class PeartClientList extends BaseElement {
     this._isActive = true;
     /** @type {Array<import("../api.js").ClientContact>} */
     this._contacts = [];
+    /** @type {Array<import("../api.js").PortalAccount>} */
+    this._portalAccounts = [];
+    this._portalEmail = "";
+    this._portalDisplayName = "";
+    this._portalBusy = false;
+    this._portalError = "";
+    /** @type {{label: string, url: string, note?: string} | null} */
+    this._portalLink = null;
+    this._portalCopied = false;
     this._saving = false;
     this._formError = "";
     // Bumped after every successful logo upload, the same cache-busting query parameter convention
@@ -160,12 +176,17 @@ export class PeartClientList extends BaseElement {
     this._notes = c.notes ?? "";
     this._isActive = c.is_active;
     this._formError = "";
+    this._portalEmail = "";
+    this._portalDisplayName = "";
+    this._portalError = "";
+    this._portalLink = null;
     try {
       this._contacts = await api.listClientContacts(c.id);
     } catch (err) {
       this._contacts = [];
       this._formError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
+    await this._loadPortalAccounts(c.id);
     this._drawer()?.showModal();
   }
 
@@ -447,6 +468,7 @@ export class PeartClientList extends BaseElement {
             </label>
             ${isEdit ? this._renderLogoField(client) : ""}
             ${this._renderContactsSection()}
+            ${isEdit ? this._renderPortalAccountsSection() : ""}
           </div>
           <footer class="peart-drawer-foot">
             <button class="peart-button peart-button--secondary" type="button" @click=${this._closeDrawer}>
@@ -486,6 +508,191 @@ export class PeartClientList extends BaseElement {
                 </button>
               `
             : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * The client's portal accounts, which is where granting and revoking a client's access to their
+   * own findings lives (task CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE). It sits on the client, and not
+   * on the users screen, because a portal account does not exist without a client_id while an
+   * internal one has no client at all: two populations where "remove this user" means two different
+   * things, and revoking is an act performed on a client at the end of an engagement.
+   *
+   * Edit-only, the same gate the logo field uses and for the same reason: there is no client id to
+   * hang an account off until the client has been saved once.
+   *
+   * @param {string} clientId
+   */
+  async _loadPortalAccounts(clientId) {
+    try {
+      const page = await api.listPortalAccounts(clientId);
+      this._portalAccounts = page.items;
+    } catch (err) {
+      this._portalAccounts = [];
+      this._portalError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    }
+  }
+
+  async _invitePortalAccount() {
+    this._portalError = "";
+    this._portalBusy = true;
+    try {
+      const result = await api.invitePortalAccount(this._editingId, {
+        email: this._portalEmail, display_name: this._portalDisplayName,
+      });
+      this._portalEmail = "";
+      this._portalDisplayName = "";
+      this._setPortalLink(this.t("clientList.portalInviteLinkLabel"), result.enrolment_token, result.enrolment_url);
+      await this._loadPortalAccounts(this._editingId);
+    } catch (err) {
+      this._portalError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._portalBusy = false;
+    }
+  }
+
+  /** @param {import("../api.js").PortalAccount} account */
+  async _setPortalAccountActive(account) {
+    const next = !account.is_active;
+    if (!next && !window.confirm(this.t("clientList.portalRevokeConfirm"))) return;
+    this._portalError = "";
+    try {
+      await api.setPortalAccountActive(this._editingId, account.id, { is_active: next });
+      await this._loadPortalAccounts(this._editingId);
+      this.notify(this.t("common.updatedToast"));
+    } catch (err) {
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    }
+  }
+
+  /** @param {import("../api.js").PortalAccount} account */
+  async _reissuePortalInvite(account) {
+    if (!window.confirm(this.t("clientList.portalReissueConfirm"))) return;
+    this._portalError = "";
+    try {
+      const result = await api.reissuePortalInvite(this._editingId, account.id);
+      this._setPortalLink(this.t("clientList.portalInviteLinkLabel"), result.enrolment_token, result.enrolment_url);
+      await this._loadPortalAccounts(this._editingId);
+    } catch (err) {
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    }
+  }
+
+  /**
+   * Shows the server's own link, or the raw token when the portal has no public_url configured.
+   * Never a link assembled here: this browser is talking to the internal surface and cannot know
+   * the portal's own address, and a guessed link looks usable, which is worse than none.
+   * @param {string} label @param {string} token @param {string} [url]
+   */
+  _setPortalLink(label, token, url) {
+    this._portalLink = url
+      ? { label, url }
+      : { label, url: token, note: this.t("clientList.portalNoPublicURLNote") };
+    this._portalCopied = false;
+  }
+
+  async _copyPortalLink() {
+    if (!this._portalLink) return;
+    try {
+      await navigator.clipboard.writeText(this._portalLink.url);
+      this._portalCopied = true;
+    } catch {
+      this._portalCopied = false;
+    }
+  }
+
+  _renderPortalAccountsSection() {
+    return html`
+      <div class="peart-drawer-section-head">${this.t("clientList.portalAccountsHeading")}</div>
+      <p class="peart-field-help">${this.t("clientList.portalAccountsCaption")}</p>
+      ${this._portalError ? this.formError(this._portalError) : ""}
+      ${this._portalLink ? this._renderPortalLink() : ""}
+      ${this._portalAccounts.length === 0
+        ? html`<p class="peart-field-help">${this.t("clientList.portalAccountsEmpty")}</p>`
+        : this._portalAccounts.map((a) => this._renderPortalAccountRow(a))}
+      <div class="peart-portal-invite-row">
+        <div class="peart-portal-account-fields">
+          <input
+            type="email" aria-label=${this.t("common.email")} placeholder=${this.t("common.email")}
+            .value=${this._portalEmail}
+            @input=${(/** @type {Event} */ e) => {
+              this._portalEmail = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
+          >
+          <input
+            type="text" aria-label=${this.t("clientList.portalDisplayNameLabel")}
+            placeholder=${this.t("clientList.portalDisplayNameLabel")}
+            .value=${this._portalDisplayName}
+            @input=${(/** @type {Event} */ e) => {
+              this._portalDisplayName = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
+          >
+        </div>
+        <button
+          type="button" class="peart-button peart-button--secondary "
+          ?disabled=${this._portalBusy}
+          @click=${this._invitePortalAccount}
+        >${this.t("clientList.portalInviteButton")}</button>
+      </div>
+    `;
+  }
+
+  /** @param {import("../api.js").PortalAccount} account */
+  _renderPortalAccountRow(account) {
+    const state = account.is_active ? "active" : "inactive";
+    return html`
+      <div class="peart-portal-account-row">
+        <div class="peart-portal-account-fields">
+          <span>
+            <span class="peart-status-dot peart-status-dot--${state}" aria-hidden="true"></span>
+            ${account.display_name} &lt;${account.email}&gt;
+          </span>
+          <span class="peart-field-help">
+            ${account.is_active ? this.t("clientList.portalActive") : this.t("clientList.portalRevoked")}
+            &middot;
+            ${account.totp_enabled ? this.t("clientList.portalTotpOn") : this.t("clientList.portalTotpOff")}
+            &middot;
+            ${account.last_login_at
+              ? this.t("clientList.portalLastLogin") + " " + new Date(account.last_login_at).toLocaleString()
+              : this.t("clientList.portalNeverUsed")}
+          </span>
+        </div>
+        <div class="peart-user-row-actions">
+          <button
+            type="button" class="peart-button peart-button--secondary"
+            @click=${() => this._setPortalAccountActive(account)}
+          >${account.is_active ? this.t("clientList.portalRevokeButton") : this.t("clientList.portalRestoreButton")}</button>
+          <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
+          <button
+            type="button" class="peart-button peart-button--secondary"
+            @click=${() => this._reissuePortalInvite(account)}
+          >${this.t("clientList.portalReissueButton")}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderPortalLink() {
+    const link = this._portalLink;
+    if (!link) return "";
+    return html`
+      <div class="peart-pending-link">
+        <p><strong>${link.label}</strong></p>
+        <p>${this.t("clientList.portalLinkShownOnce")}</p>
+        ${link.note ? html`<p>${link.note}</p>` : ""}
+        <input type="text" readonly .value=${link.url} @click=${(/** @type {Event} */ e) => {
+          /** @type {HTMLInputElement} */ (e.target).select();
+        }}>
+        <div class="peart-pending-link-actions">
+          <button class="peart-button peart-button--primary" type="button" @click=${this._copyPortalLink}>
+            ${this._portalCopied ? this.t("clientList.portalCopied") : this.t("clientList.portalCopyButton")}
+          </button>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => { this._portalLink = null; }}
+          >${this.t("common.dismiss")}</button>
         </div>
       </div>
     `;

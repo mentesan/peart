@@ -4236,7 +4236,13 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   border-top: 1px solid var(--color-border);
 }
 
-.peart-contact-row {
+/* The portal access rows share the contact row's box because they are the same kind of thing --
+ * a bordered row inside a drawer section -- but they carry their own class rather than reusing
+ * .peart-contact-row. A test that counts contact rows was counting these too, which is what a
+ * borrowed class name costs (task CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE). */
+.peart-contact-row,
+.peart-portal-account-row,
+.peart-portal-invite-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -4248,7 +4254,8 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   background: var(--color-surface-sunk);
 }
 
-.peart-contact-fields {
+.peart-contact-fields,
+.peart-portal-account-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
@@ -4256,7 +4263,8 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   min-width: 0;
 }
 
-.peart-contact-fields input {
+.peart-contact-fields input,
+.peart-portal-account-fields input {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--color-border-strong);

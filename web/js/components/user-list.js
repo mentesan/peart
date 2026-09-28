@@ -22,9 +22,13 @@ import "./list-state.js";
  * role check before attempting to load, since a pentester session would simply see the load fail
  * (peart-list-state's own error state), the same degrade every other 403 in this codebase gets.
  *
- * Task 11.6 adds per-row avatar upload/removal (PUT/DELETE /users/{userId}/avatar), internal
- * accounts only, and task 11.5 adds a kind: "client" branch to the invite form for a portal
- * account.
+ * Task 11.6 adds per-row avatar upload/removal (PUT/DELETE /users/{userId}/avatar).
+ *
+ * This screen is internal accounts from end to end, which is what ListAccounts always was. Inviting
+ * and administering a client's portal account happen on that client, in client-list.js (task
+ * CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE): an account that only exists with a client_id belongs on
+ * the client, and creating it here while administering it there would have been the same confusion
+ * one screen further along.
  *
  * Task 14.3 adds a per-row deactivate button, calling PATCH /users/{id} with is_active: false
  * (existing, tested, since task 5.12). The real protection against locking the installation out by
@@ -71,12 +75,9 @@ export class PeartUserList extends BaseElement {
   static properties = {
     _status: { state: true },
     _items: { state: true },
-    _kind: { state: true },
     _email: { state: true },
     _displayName: { state: true },
     _role: { state: true },
-    _clients: { state: true },
-    _clientId: { state: true },
     _inviting: { state: true },
     _inviteError: { state: true },
     _pendingLink: { state: true },
@@ -90,13 +91,9 @@ export class PeartUserList extends BaseElement {
     this._status = "loading";
     /** @type {Array<import("../api.js").User>} */
     this._items = [];
-    this._kind = "internal";
     this._email = "";
     this._displayName = "";
     this._role = "pentester";
-    /** @type {Array<import("../api.js").Client>} */
-    this._clients = [];
-    this._clientId = "";
     this._inviting = false;
     this._inviteError = "";
     /** @type {{label: string, url: string, note?: string} | null} */
@@ -112,18 +109,6 @@ export class PeartUserList extends BaseElement {
   async connectedCallback() {
     await super.connectedCallback();
     this._load();
-    this._loadClients();
-  }
-
-  // A client account's own invite form (task 11.5) needs a client to link it to; loaded once, up
-  // front, alongside the roster itself, the same way engagement-panel.js already loads its own
-  // client and lead pickers before either is ever opened.
-  async _loadClients() {
-    try {
-      this._clients = await api.collectAllPages(api.listClients());
-    } catch {
-      this._clients = [];
-    }
   }
 
   async _load() {
@@ -142,26 +127,14 @@ export class PeartUserList extends BaseElement {
     this._inviteError = "";
     this._inviting = true;
     try {
-      if (this._kind === "client") {
-        const result = await api.createUser({
-          kind: "client", email: this._email, display_name: this._displayName, client_id: this._clientId,
-        });
-        this._email = "";
-        this._displayName = "";
-        this._setPendingLinkOrToken(
-          this.t("userList.portalEnrolmentTokenLabel"), result.enrolment_token, result.enrolment_url,
-          this.t("userList.portalTokenNote"),
-        );
-      } else {
-        const result = await api.createUser({
-          kind: "internal", email: this._email, display_name: this._displayName, role: this._role,
-        });
-        this._email = "";
-        this._displayName = "";
-        this._setPendingLinkOrToken(
-          this.t("userList.enrolmentLinkLabel"), result.enrolment_token, result.enrolment_url,
-        );
-      }
+      const result = await api.createUser({
+        kind: "internal", email: this._email, display_name: this._displayName, role: this._role,
+      });
+      this._email = "";
+      this._displayName = "";
+      this._setPendingLinkOrToken(
+        this.t("userList.enrolmentLinkLabel"), result.enrolment_token, result.enrolment_url,
+      );
       await this._load();
       this._closeInviteDrawer();
       this.notify(this.t("common.createdToast"));
@@ -353,7 +326,6 @@ export class PeartUserList extends BaseElement {
   _renderInviteDrawer() {
     const pentesterLabel = this.t("userList.rolePentester");
     const adminLabel = this.t("userList.roleAdmin");
-    const isClient = this._kind === "client";
     return html`
       <dialog class="peart-drawer" aria-labelledby="user-invite-drawer-title">
         <header class="peart-drawer-head">
@@ -366,16 +338,6 @@ export class PeartUserList extends BaseElement {
         <form class="peart-drawer-form" @submit=${this._submitInvite}>
           <div class="peart-drawer-body">
         ${this.formError(this._inviteError)}
-        <div class="peart-field">
-          <label for="user-kind">${this.t("userList.kindLabel")}</label>
-          <select
-            id="user-kind" name="kind"
-            @change=${(/** @type {Event} */ e) => { this._kind = /** @type {HTMLSelectElement} */ (e.target).value; }}
-          >
-            <option value="internal" ?selected=${!isClient}>${this.t("userList.kindInternal")}</option>
-            <option value="client" ?selected=${isClient}>${this.t("userList.kindClient")}</option>
-          </select>
-        </div>
         <div class="peart-field">
           <label for="user-email">${this.t("common.email")}</label>
           <input
@@ -396,7 +358,7 @@ export class PeartUserList extends BaseElement {
             }}
           >
         </div>
-        ${isClient ? this._renderClientPicker() : this._renderRolePicker(pentesterLabel, adminLabel)}
+        ${this._renderRolePicker(pentesterLabel, adminLabel)}
           </div>
           <footer class="peart-drawer-foot">
             <button class="peart-button peart-button--secondary" type="button" @click=${this._closeInviteDrawer}>
@@ -422,23 +384,6 @@ export class PeartUserList extends BaseElement {
         >
           <option value="pentester" ?selected=${this._role === "pentester"}>${pentesterLabel}</option>
           <option value="admin" ?selected=${this._role === "admin"}>${adminLabel}</option>
-        </select>
-      </div>
-    `;
-  }
-
-  _renderClientPicker() {
-    return html`
-      <div class="peart-field">
-        <label for="user-client">${this.t("userList.clientLabel")}</label>
-        <select
-          id="user-client" name="client_id" required
-          @change=${(/** @type {Event} */ e) => { this._clientId = /** @type {HTMLSelectElement} */ (e.target).value; }}
-        >
-          <option value="" ?selected=${this._clientId === ""}></option>
-          ${this._clients.map(
-            (c) => html`<option value=${c.id} ?selected=${this._clientId === c.id}>${c.display_name}</option>`,
-          )}
         </select>
       </div>
     `;

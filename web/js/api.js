@@ -1454,6 +1454,62 @@ export function replaceClientContacts(clientId, contacts) {
 }
 
 /**
+ * One client's portal account, as the client screen sees it. Deliberately not User: this carries no
+ * role, no avatar and no credential material, and the server builds it from a type that cannot hold
+ * a password hash or a TOTP secret at all.
+ * @typedef {object} PortalAccount
+ * @property {string} id
+ * @property {string} email
+ * @property {string} display_name
+ * @property {boolean} is_active false means access is revoked, on the next request rather than the next login
+ * @property {boolean} totp_enabled optional for a client account, so false is a fact and not a defect
+ * @property {?string} last_login_at null while the invite has never been redeemed
+ */
+
+/**
+ * Active and inactive alike, newest first. A revoked account stays in the list on purpose: it is
+ * exactly what somebody auditing the end of an engagement came to see.
+ * @param {string} clientId @returns {Promise<{items: PortalAccount[]}>}
+ */
+export function listPortalAccounts(clientId) {
+  return request("GET", `/clients/${seg(clientId)}/portal-accounts`);
+}
+
+/**
+ * The enrolment token comes back once and is never retrievable again. enrolment_url is the absolute
+ * link the server built from portal.public_url, and it is absent when the portal has no public_url
+ * configured -- show the raw token then, never a link guessed from window.location.origin, which
+ * cannot know the portal's own address.
+ * @param {string} clientId @param {{email: string, display_name: string}} input
+ * @returns {Promise<{account: PortalAccount, enrolment_token: string, enrolment_url?: string}>}
+ */
+export function invitePortalAccount(clientId, input) {
+  return request("POST", `/clients/${seg(clientId)}/portal-accounts`, { body: input });
+}
+
+/**
+ * is_active false revokes access and takes effect on the client's next request, not their next
+ * login: the portal checks is_active every time and the open sessions are cut in the same write.
+ * true is the undo.
+ * @param {string} clientId @param {string} userId @param {{is_active: boolean}} patch
+ * @returns {Promise<PortalAccount>}
+ */
+export function setPortalAccountActive(clientId, userId, patch) {
+  return request("PATCH", `/clients/${seg(clientId)}/portal-accounts/${seg(userId)}`, { body: patch });
+}
+
+/**
+ * Issues a fresh activation link and revokes that account's open sessions, which is the point:
+ * somebody re-issues when they are not sure who holds the old one. Same response shape as the
+ * first invite.
+ * @param {string} clientId @param {string} userId
+ * @returns {Promise<{account: PortalAccount, enrolment_token: string, enrolment_url?: string}>}
+ */
+export function reissuePortalInvite(clientId, userId) {
+  return request("POST", `/clients/${seg(clientId)}/portal-accounts/${seg(userId)}/invite`);
+}
+
+/**
  * Goes through the same ingest pipeline as evidence: magic byte detection, dimension check,
  * re-encode and metadata stripping.
  * @param {string} clientId @param {File|Blob} file @returns {Promise<Client>}

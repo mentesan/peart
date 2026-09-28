@@ -146,6 +146,10 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	httpapi.RegisterFindingRoutes(apiRouter, st, evidenceRoot)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)
 	httpapi.RegisterUserRoutes(apiRouter, st, internalPublicURL, "")
+	// portal.public_url deliberately empty, the shape a portal invite is usually issued in
+	// before an operator has wired one up: the interface must then show the raw token and never
+	// a link it assembled itself.
+	httpapi.RegisterPortalAccountRoutes(apiRouter, st, "")
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterInstallationSettingsRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterEngagementImageRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
