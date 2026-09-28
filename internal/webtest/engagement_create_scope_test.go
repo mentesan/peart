@@ -409,7 +409,7 @@ func TestCreateEngagementDismissedAfterPartialFailureShowsItOverBrowser(t *testi
 		}))()`),
 		// Escape, not the dismiss button: the ways out that no button owns are the ones a handler
 		// bound to a click would miss.
-		chromedp.KeyEvent(""),
+		chromedp.KeyEvent("\x1b"),
 		// The listing, not document.body: the closed dialog is still in the DOM and still carries the
 		// title in its own outcome text, so a body-wide search passes without the list ever
 		// refreshing. It did, until the mutation that was supposed to break this left it green.
