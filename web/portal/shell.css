@@ -43,6 +43,20 @@ body {
   width: auto;
 }
 
+/* The wordmark is a link home on every authenticated page (task PORTAL-WORDMARK-GOES-HOME), which
+ * is the convention a reader tries first and the one place navigation cannot be forgotten, since
+ * every page carries the header while .app-nav is per-page. inline-block, not the anchor's default
+ * inline: the h1 is a block and stretches the width of the header, so an anchor that filled it
+ * would turn a tap anywhere along that strip into a navigation on a narrow screen. inline-block
+ * shrinks the link's box to the image it wraps, which is the only part anyone aims at.
+ *
+ * No colour or decoration of its own: the anchor has no text, only the image, so there is nothing
+ * for an underline to sit under. The focus ring comes from the file's own :focus-visible rule.
+ */
+.app-header-home {
+  display: inline-block;
+}
+
 .app-header-identity {
   display: flex;
   align-items: center;
