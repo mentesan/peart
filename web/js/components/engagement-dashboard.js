@@ -132,12 +132,18 @@ export class PeartEngagementDashboard extends BaseElement {
       return;
     }
 
+    this._loadPanels();
+    await this._openDrawerFromURL();
+  }
+
+  /** Every panel's own fetch. Separate from _load so a refresh can leave the page's own state, and
+   * the URL-driven auto-open, alone -- see _onDrawerClosed for why that separation is load-bearing. */
+  _loadPanels() {
     this._loadClient();
     this._loadFindings();
     this._loadReports();
     this._loadMembers();
     this._loadCoverage();
-    await this._openDrawerFromURL();
   }
 
   /**
@@ -328,9 +334,20 @@ export class PeartEngagementDashboard extends BaseElement {
    *
    * Bound to the dialog's own close event rather than to the close button, because Escape and a
    * click on the backdrop close it too and would otherwise leave the same stale card behind.
+   *
+   * It refetches, and deliberately does not call _load: that one ends by opening whatever drawer the
+   * URL asks for, so a clone landing on ?edit=1 would have its edit drawer spring back open the
+   * instant the person closed it. The browser suite caught exactly that, in the clone flow's own
+   * test, as a click that landed on the reopened drawer instead of on the button behind it.
    */
-  _onDrawerClosed() {
-    this._load();
+  async _onDrawerClosed() {
+    try {
+      this._engagement = await api.getEngagement(this._engagementId);
+    } catch {
+      // The drawer may have deleted it, or the network may be gone. Either way the panels below
+      // report their own state, and replacing a readable page with an error on a close is worse.
+    }
+    this._loadPanels();
   }
 
   render() {
