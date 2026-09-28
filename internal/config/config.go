@@ -41,6 +41,26 @@ type SurfaceConfig struct {
 	// deployment that has never wired this up keeps working exactly as before, just without a link
 	// this codebase would otherwise have to invent a host for.
 	PublicURL string `yaml:"public_url"`
+
+	// TrustedProxies lists the peers whose forwarded header names the real client: single addresses
+	// or CIDR ranges, e.g. ["127.0.0.1", "10.0.0.0/8"]. Empty by default, and empty means exactly
+	// today's behaviour -- no header is read and the address used everywhere is the TCP peer's.
+	//
+	// It describes addresses the operator CONTROLS, not addresses they trust in general. Anything on
+	// this list can name any client address it likes, so a peer that is not in fact the terminator
+	// hands that power back to the client, which is the defect the resolver exists to avoid.
+	//
+	// Per surface rather than global, because the terminators differ: the portal typically sits
+	// behind a tunnel connector delivering on loopback, the internal surface behind a local proxy,
+	// and the two can send different headers from different addresses.
+	TrustedProxies []string `yaml:"trusted_proxies"`
+
+	// TrustedProxyHeader is the header to read the client address from, and it is configured rather
+	// than guessed: a Cloudflare tunnel sends CF-Connecting-IP, an nginx sends whatever it was told
+	// to, and assuming X-Forwarded-For would be picking one deployment's answer for every
+	// deployment. Required together with TrustedProxies and refused at boot when only one is set
+	// (validateTrustedProxies): either alone is configuration that looks switched on and is not.
+	TrustedProxyHeader string `yaml:"trusted_proxy_header"`
 }
 
 // EnrollURL returns the absolute link a person redeems an enrollment or password-reset token at,
@@ -233,6 +253,13 @@ func (cfg Config) validateCommon() error {
 		return err
 	}
 	if err := validatePublicURL("portal.public_url", cfg.Portal.PublicURL, cfg.TLS); err != nil {
+		return err
+	}
+
+	if err := validateTrustedProxies("internal", cfg.Internal); err != nil {
+		return err
+	}
+	if err := validateTrustedProxies("portal", cfg.Portal); err != nil {
 		return err
 	}
 
