@@ -19,6 +19,8 @@ import (
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/i18n"
 	"github.com/mentesan/peart/internal/store"
+
+	"github.com/mentesan/peart/internal/config"
 )
 
 // InternalSessionStore is what this file's login and session handling need from persistence:
@@ -756,7 +758,8 @@ func loginHandler(authSvc *AuthService) http.HandlerFunc {
 			return
 		}
 
-		result, err := authSvc.Login(r.Context(), body.Email, body.Password, clientIP(r), r.UserAgent(), time.Now())
+		result, err := authSvc.Login(
+			r.Context(), body.Email, body.Password, config.ClientIPFrom(r), r.UserAgent(), time.Now())
 		switch {
 		case err == nil:
 			if result.Cookie != nil {
@@ -792,7 +795,7 @@ func totpHandler(authSvc *AuthService) http.HandlerFunc {
 		}
 
 		result, err := authSvc.CompleteTOTP(
-			r.Context(), body.ChallengeID, body.Code, body.RecoveryCode, clientIP(r), r.UserAgent(), time.Now(),
+			r.Context(), body.ChallengeID, body.Code, body.RecoveryCode, config.ClientIPFrom(r), r.UserAgent(), time.Now(),
 		)
 		if err != nil {
 			if errors.Is(err, ErrInvalidChallenge) {
@@ -842,7 +845,7 @@ func writeSession(w http.ResponseWriter, actor Actor) {
 // logoutHandler is DELETE /auth/session: always 204, per AuthService.Logout's own idempotency.
 func logoutHandler(authSvc *AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := authSvc.Logout(r.Context(), r, clientIP(r), r.UserAgent(), time.Now()); err != nil {
+		if err := authSvc.Logout(r.Context(), r, config.ClientIPFrom(r), r.UserAgent(), time.Now()); err != nil {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}
@@ -1001,7 +1004,7 @@ func confirmBootstrapHandler(authSvc *AuthService) http.HandlerFunc {
 		}
 
 		result, err := authSvc.ConfirmBootstrap(
-			r.Context(), body.PendingToken, body.Code, clientIP(r), r.UserAgent(), time.Now(),
+			r.Context(), body.PendingToken, body.Code, config.ClientIPFrom(r), r.UserAgent(), time.Now(),
 		)
 		if err != nil {
 			if errors.Is(err, ErrInvalidChallenge) {
@@ -1099,7 +1102,8 @@ func confirmEnrollmentHandler(authSvc *AuthService) http.HandlerFunc {
 		}
 
 		result, err := authSvc.ConfirmEnrollment(
-			r.Context(), body.Token, body.PendingToken, body.Code, body.Password, clientIP(r), r.UserAgent(), time.Now(),
+			r.Context(), body.Token, body.PendingToken, body.Code, body.Password,
+			config.ClientIPFrom(r), r.UserAgent(), time.Now(),
 		)
 		if err != nil {
 			if errors.Is(err, ErrInvalidChallenge) {

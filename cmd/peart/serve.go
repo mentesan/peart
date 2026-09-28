@@ -266,8 +266,18 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 	top.Handle("/api/v1/", http.StripPrefix("/api/v1", apiMux))
 	top.Handle("/", uiMux)
 
+	// Before AccessLog on purpose: remote_ip is one of the things this task exists to correct, so
+	// the log has to read the resolved address rather than the connector's.
+	clientIP := config.NewClientIPResolver(cfg.Internal, func(peer, header string) {
+		slog.Warn("trusted proxy sent no usable client address; falling back to the peer",
+			"peer", peer, "header", header,
+			"note", "the peer is on trusted_proxies but sent no readable address in that header; "+
+				"every request from it is being attributed to the peer itself")
+	})
+
 	handler := httpapi.Chain(
 		httpapi.Recover,
+		clientIP.Middleware,
 		httpapi.AccessLog,
 		httpapi.SecurityHeaders(cfg.TLS),
 		httpapi.SessionActor(authSvc),

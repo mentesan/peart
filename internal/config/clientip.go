@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -206,4 +207,36 @@ func validateTrustedProxies(name string, c SurfaceConfig) error {
 		}
 	}
 	return nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// Carrying the resolved address through a request
+// ---------------------------------------------------------------------------------------------
+
+type clientIPContextKey struct{}
+
+// Middleware resolves the client address once per request and puts it where every consumer on that
+// request reads it. Once, because Resolve walks the trusted list and a request has one answer:
+// resolving per consumer would let the access log and the session row disagree if the list ever
+// changed under them, and would pay for the walk five times on a login.
+//
+// It is the only writer of that context value. A surface that forgets to install this middleware
+// gets ClientIPFrom's fallback, which is the TCP peer -- the behaviour from before this existed, so
+// a wiring mistake is conservative rather than dangerous. It is still a mistake, and each surface
+// has a test that the resolved address actually reaches its log and its session.
+func (c ClientIPResolver) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), clientIPContextKey{}, c.Resolve(r))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// ClientIPFrom is what every consumer calls: the address Middleware resolved for this request, or
+// the TCP peer when no middleware ran. Both surfaces call this and neither keeps a clientIP of its
+// own any more -- one rule, one implementation, which for a security rule is the whole point.
+func ClientIPFrom(r *http.Request) string {
+	if v, ok := r.Context().Value(clientIPContextKey{}).(string); ok && v != "" {
+		return v
+	}
+	return PeerIP(r)
 }

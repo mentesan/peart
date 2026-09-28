@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+
+	"github.com/mentesan/peart/internal/config"
 )
 
 // RegisterAuthRoutes registers every route under /auth against authSvc and readSvc:
@@ -68,7 +70,8 @@ func loginHandler(authSvc *AuthService) http.HandlerFunc {
 			return
 		}
 
-		result, err := authSvc.Login(r.Context(), body.Email, body.Password, clientIP(r), r.UserAgent(), time.Now())
+		result, err := authSvc.Login(
+			r.Context(), body.Email, body.Password, config.ClientIPFrom(r), r.UserAgent(), time.Now())
 		switch {
 		case err == nil:
 			if result.Cookie != nil {
@@ -101,7 +104,8 @@ func totpHandler(authSvc *AuthService, readSvc *ReadService) http.HandlerFunc {
 			return
 		}
 
-		result, err := authSvc.CompleteTOTP(r.Context(), body.ChallengeID, body.Code, clientIP(r), r.UserAgent(), time.Now())
+		result, err := authSvc.CompleteTOTP(
+			r.Context(), body.ChallengeID, body.Code, config.ClientIPFrom(r), r.UserAgent(), time.Now())
 		if err != nil {
 			if errors.Is(err, ErrInvalidChallenge) {
 				WriteProblem(w, Unauthorized("invalid or expired challenge"))
@@ -158,7 +162,7 @@ func writeSession(w http.ResponseWriter, r *http.Request, readSvc *ReadService, 
 // logoutHandler is DELETE /auth/session: always 204, per AuthService.Logout's own idempotency.
 func logoutHandler(authSvc *AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := authSvc.Logout(r.Context(), r, clientIP(r), r.UserAgent(), time.Now()); err != nil {
+		if err := authSvc.Logout(r.Context(), r, config.ClientIPFrom(r), r.UserAgent(), time.Now()); err != nil {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}
@@ -228,7 +232,7 @@ func confirmEnrollmentHandler(authSvc *AuthService, readSvc *ReadService) http.H
 		}
 
 		result, err := authSvc.ConfirmEnrollment(
-			r.Context(), body.Token, body.PendingToken, body.Password, clientIP(r), r.UserAgent(), time.Now(),
+			r.Context(), body.Token, body.PendingToken, body.Password, config.ClientIPFrom(r), r.UserAgent(), time.Now(),
 		)
 		if err != nil {
 			if errors.Is(err, ErrInvalidChallenge) {
@@ -301,7 +305,7 @@ func confirmTOTPActivationHandler(authSvc *AuthService) http.HandlerFunc {
 		}
 
 		err := authSvc.ConfirmTOTPActivation(
-			r.Context(), actor.UserID, body.PendingToken, body.Code, clientIP(r), r.UserAgent(), time.Now(),
+			r.Context(), actor.UserID, body.PendingToken, body.Code, config.ClientIPFrom(r), r.UserAgent(), time.Now(),
 		)
 		if err != nil {
 			if errors.Is(err, ErrInvalidChallenge) {
@@ -326,7 +330,7 @@ func disableTOTPHandler(authSvc *AuthService) http.HandlerFunc {
 			return
 		}
 
-		if err := authSvc.DisableTOTP(r.Context(), actor.UserID, clientIP(r), r.UserAgent()); err != nil {
+		if err := authSvc.DisableTOTP(r.Context(), actor.UserID, config.ClientIPFrom(r), r.UserAgent()); err != nil {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}

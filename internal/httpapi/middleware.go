@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -16,6 +15,8 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/web"
+
+	"github.com/mentesan/peart/internal/config"
 )
 
 // Middleware is the standard net/http wrapping shape every function in this file returns (or, for
@@ -231,25 +232,12 @@ func (rl *RateLimiter) Allow(key string, now time.Time) bool {
 // Middleware refuses a request whose client IP has exceeded rl's limit within the current window.
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !rl.Allow(clientIP(r), time.Now()) {
+		if !rl.Allow(config.ClientIPFrom(r), time.Now()) {
 			WriteProblem(w, TooManyRequests("rate limit exceeded, try again later"))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// clientIP returns the request's remote address without its port. It reads only r.RemoteAddr, the
-// TCP peer net/http itself observed, never a client-supplied header like X-Forwarded-For: trusting
-// a header the client controls for anything security relevant, without a configured trusted-proxy
-// allowlist this codebase does not have yet, would let a client simply claim to be a different IP
-// and walk straight past this limiter.
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -305,7 +293,7 @@ func AccessLog(next http.Handler) http.Handler {
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rec.status,
-			"remote_ip", clientIP(r),
+			"remote_ip", config.ClientIPFrom(r),
 			"duration_ms", time.Since(start).Milliseconds(),
 			"authorization", authz.String(),
 		)

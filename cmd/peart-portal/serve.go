@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -54,6 +55,10 @@ type serveConfig struct {
 	renditionRoot, reportRoot string
 	secureTransport           bool
 	sessionTimeouts           auth.Timeouts
+	// surface is this surface's own config block, carried whole rather than field by field: the
+	// client-address resolver is built from two of its keys and reading them here keeps the
+	// decision in one place (task A-TRUSTED-PROXY-CAN-NAME-THE-CLIENT).
+	surface config.SurfaceConfig
 }
 
 // cmdServe parses the serve subcommand's one flag, loads and validates the configuration it names,
@@ -109,7 +114,7 @@ func cmdServe(args []string) int {
 
 	return runServe(ctx, serveConfig{
 		dbPath: cfg.DBPath, renditionRoot: cfg.RenditionRoot, reportRoot: cfg.ReportRoot,
-		secureTransport: cfg.TLS, sessionTimeouts: sessionTimeouts,
+		secureTransport: cfg.TLS, sessionTimeouts: sessionTimeouts, surface: cfg.Portal,
 	}, ln, os.Stdout, os.Stderr)
 }
 
@@ -206,8 +211,20 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 	top.Handle(apiPrefix+"/", http.StripPrefix(apiPrefix, apiMux))
 	top.Handle("/", uiMux)
 
+	// Outermost but one, so every consumer downstream -- the access log, the rate limiter, the six
+	// auth handlers, the session row -- sees the same resolved address, and so that a panic inside
+	// it is still caught. With nothing configured it resolves to the TCP peer, which is what all of
+	// them read before this existed.
+	clientIP := config.NewClientIPResolver(cfg.surface, func(peer, header string) {
+		slog.Warn("portal: trusted proxy sent no usable client address; falling back to the peer",
+			"peer", peer, "header", header,
+			"note", "the peer is on trusted_proxies but sent no readable address in that header; "+
+				"every request from it is being attributed to the peer itself")
+	})
+
 	handler := portal.Chain(
 		portal.Recover,
+		clientIP.Middleware,
 		portal.SecurityHeaders(importMapScriptHash(webportal.ImportMapScriptContent), cfg.secureTransport),
 		portal.CSRF(cfg.secureTransport),
 	)(top)
