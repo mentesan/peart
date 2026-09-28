@@ -93,7 +93,23 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 	var position string
 	if err := chromedp.Run(ctx,
 		selectOptionByText(`peart-installation-settings #header-image-position`, "Right"),
-		chromedp.Poll(`document.querySelector("peart-installation-settings #header-image-position").value === "right"`, nil),
+		// The select's own value is not the signal this test is about. A select reads back whatever
+		// was just chosen in it, before any request leaves, so waiting for it proves the choice and
+		// says nothing about the write -- and the assertion after the reload is entirely about what
+		// the SERVER restored. Measured: with the old wait the reload was entered while the save was
+		// still in flight in 19 rounds out of 20; waiting for this one, in none
+		// (task A-WAIT-AFTER-A-RELOAD-ASKS-THE-NEW-DOCUMENT).
+		//
+		// The component renders the select disabled while its own save is in flight
+		// (?disabled=${this._positionSaving} in installation-settings.js), so the select becoming
+		// enabled again at the chosen value is the write having landed.
+		WaitFor("the header position to be saved, not merely chosen", `(() => {
+			const sel = document.querySelector("peart-installation-settings #header-image-position");
+			return {
+				done: !!sel && !sel.disabled && sel.value === "right",
+				seen: sel ? {value: sel.value, stillSaving: sel.disabled} : "no position select at all",
+			};
+		})()`),
 		chromedp.Value(`peart-installation-settings #header-image-position`, &position, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (change header position): %v", err)
@@ -102,13 +118,34 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 		t.Errorf("header image position = %q, want right", position)
 	}
 
+	// Named waits rather than bare polls, so a give-up says which of the two things went wrong.
+	// This block was the repository's one intermittent browser failure, at about one run in sixty,
+	// and all it ever printed was "waiting for function failed: timeout" -- which does not even say
+	// which of the two conditions was still false, let alone whether the screen had restored and the
+	// wait was looking elsewhere. What these print is exactly what settles that next time.
 	if err := chromedp.Run(ctx,
 		chromedp.Reload(),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
-		chromedp.Poll(
-			`document.querySelectorAll("peart-installation-settings img.installation-settings-preview").length === 2`, nil,
-		),
-		chromedp.Poll(`document.querySelector("peart-installation-settings #header-image-position").value === "right"`, nil),
+		WaitFor("both branding previews back after the reload", `(() => {
+			const imgs = document.querySelectorAll("peart-installation-settings img.installation-settings-preview");
+			const sel = document.querySelector("peart-installation-settings #header-image-position");
+			return {
+				done: imgs.length === 2,
+				seen: {
+					previews: imgs.length,
+					positionValue: sel ? sel.value : null,
+					elementMounted: !!document.querySelector("peart-installation-settings"),
+					readyState: document.readyState,
+				},
+			};
+		})()`),
+		WaitFor("the saved header position back after the reload", `(() => {
+			const sel = document.querySelector("peart-installation-settings #header-image-position");
+			return {
+				done: !!sel && sel.value === "right",
+				seen: sel ? {value: sel.value, stillSaving: sel.disabled} : "no position select at all",
+			};
+		})()`),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload confirms persistence): %v", err)
 	}
