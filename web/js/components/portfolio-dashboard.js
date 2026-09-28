@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { engagementStatusLabels, severityLabels } from "../labels.js";
+import { assetKindLabels, engagementStatusLabels, severityLabels } from "../labels.js";
 import { lastEngagementId } from "../nav-state.js";
 import { formatRelativeTime } from "./reports-list.js";
 import "./list-state.js";
@@ -61,6 +61,12 @@ export class PeartPortfolioDashboard extends BaseElement {
     _title: { state: true },
     _creating: { state: true },
     _createError: { state: true },
+    _assetName: { state: true },
+    _assetKind: { state: true },
+    _assetKindOther: { state: true },
+    _methodologyId: { state: true },
+    _methodologies: { state: true },
+    _outcome: { state: true },
   };
 
   constructor() {
@@ -77,6 +83,24 @@ export class PeartPortfolioDashboard extends BaseElement {
     this._title = "";
     this._creating = false;
     this._createError = "";
+    this._assetName = "";
+    // No preselected kind, deliberately, and not the shape the edit drawer's own asset form uses.
+    // A preselected kind means there is no such thing as a name without a kind, so the rule that
+    // half an asset is not an asset could never fire; and it labels the asset by omission, with a
+    // classification execution coverage goes on to use, that nobody chose.
+    this._assetKind = "";
+    this._assetKindOther = "";
+    this._methodologyId = "";
+    /** @type {import("../api.js").Methodology[]} */
+    this._methodologies = [];
+    /**
+     * What the last submit actually achieved, once part of it failed. Null while the dialog is a
+     * form. Set only when the engagement exists and something after it did not, which is the state
+     * the dialog turns into instead of navigating away.
+     * @type {{engagementId: string, title: string, assetCreated: boolean, assetError: string,
+     *         methodologyBound: boolean, methodologyError: string} | null}
+     */
+    this._outcome = null;
   }
 
   /** Applies every coverage bar's own width and every severity segment's own flex through the
@@ -106,6 +130,14 @@ export class PeartPortfolioDashboard extends BaseElement {
       if (this._isAdmin) {
         this._clients = await api.collectAllPages(api.listClients());
         this._clientId = this._clients[0]?.id ?? "";
+        // The catalogue for the create dialog's own methodology picker. Failing to read it leaves
+        // the picker empty rather than blocking creation: the methodology is optional, and an
+        // engagement that cannot be created because a catalogue is unreachable is a worse trade.
+        try {
+          this._methodologies = await api.listMethodologies();
+        } catch {
+          this._methodologies = [];
+        }
       }
     } catch {
       // No session at all: PeartHeaderIdentity's own guard redirects to /login.html; this element
@@ -135,6 +167,11 @@ export class PeartPortfolioDashboard extends BaseElement {
   _openCreateDialog() {
     this._createError = "";
     this._title = "";
+    this._assetName = "";
+    this._assetKind = "";
+    this._assetKindOther = "";
+    this._methodologyId = "";
+    this._outcome = null;
     /** @type {HTMLDialogElement | null} */
     (this.querySelector(".peart-portfolio-create-dialog"))?.showModal();
   }
@@ -144,26 +181,121 @@ export class PeartPortfolioDashboard extends BaseElement {
     (this.querySelector(".peart-portfolio-create-dialog"))?.close();
   }
 
-  /** @param {SubmitEvent} event */
+  /**
+   * Whatever closed the dialog -- the dismiss button, Escape, a click on the backdrop -- leaves the
+   * new engagement where it can be seen. Closing after a partial failure and finding the list
+   * exactly as before would be the silent version of the same defect the outcome panel exists to
+   * prevent: something was created, and nothing on screen says so.
+   *
+   * Bound to the dialog's own close event, so the two ways out that no button owns count too.
+   */
+  _onCreateDialogClosed() {
+    if (!this._outcome) return;
+    this._outcome = null;
+    this._load();
+  }
+
+  /**
+   * The first asset's own block, as one decision rather than three fields. Either everything the
+   * asset needs is there and it is created, or the block is untouched and no asset is attempted;
+   * anything in between is a form error, said before a single call goes out.
+   *
+   * Half an asset is not an asset, and it reads in both directions: a kind chosen with no name is
+   * as incomplete as a name with no kind, and silently dropping the chosen kind would throw away
+   * something the person did say.
+   * @returns {{state: "empty"} | {state: "ready", input: import("../api.js").AssetInput}
+   *           | {state: "invalid", message: string}}
+   */
+  _firstAssetBlock() {
+    const name = this._assetName.trim();
+    const kind = this._assetKind;
+    const kindOther = this._assetKindOther.trim();
+    if (!name && !kind && !kindOther) return { state: "empty" };
+    if (!name || !kind) return { state: "invalid", message: this.t("portfolio.createAssetIncomplete") };
+    if (kind === "other" && !kindOther) {
+      return { state: "invalid", message: this.t("portfolio.createAssetKindOtherMissing") };
+    }
+    return {
+      state: "ready",
+      input: { name, kind: /** @type {import("../api.js").AssetKind} */ (kind),
+        kind_other: kind === "other" ? kindOther : undefined },
+    };
+  }
+
+  /**
+   * Engagement, then the first asset, then the methodology, and the engagement stands whatever
+   * happens after it. Undoing is never an option here: a created engagement is a real thing with a
+   * real id, and deleting it to make a form look tidy loses more than it saves.
+   *
+   * The redirect depends on the outcome (task addendum). All three accepted: navigate, and the
+   * destination is the confirmation, exactly as before. Anything after the engagement failed: stay,
+   * and turn the dialog into what actually happened. Reporting a failure where the action was taken
+   * is the general rule, and here it also spares the product a message channel between pages --
+   * notify() cannot survive a navigation, as base.js's own comment records.
+   * @param {SubmitEvent} event
+   */
   async _submitCreate(event) {
     event.preventDefault();
+    // Contract 6c: once the engagement exists, this dialog is a report, not a form. Without this,
+    // a second submit -- a double click is enough -- creates a second engagement.
+    if (this._outcome) return;
     this._createError = "";
+
+    const asset = this._firstAssetBlock();
+    if (asset.state === "invalid") {
+      this._createError = asset.message;
+      return;
+    }
+
     this._creating = true;
+    let created;
     try {
-      const created = await api.createEngagement({ client_id: this._clientId, title: this._title });
-      this._closeCreateDialog();
-      // No notify() here (task BROWSER-SUITE-GREEN): the redirect right after is immediate, and even
-      // awaiting notify()'s own full commit to the DOM first still left no real window for a person
-      // -- or chromedp -- to ever see the toast before the whole page it was on is gone. The
-      // destination itself, the new engagement's own detail page, is the confirmation, the same
-      // "navigates away immediately, nothing left to notify about" reasoning _cloneEngagement,
-      // _purgeEngagement and _discardDuplicate (engagement-detail.js) already apply.
-      window.location.href = `/engagement.html?id=${encodeURIComponent(created.id)}`;
+      created = await api.createEngagement({ client_id: this._clientId, title: this._title });
     } catch (err) {
       this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
-    } finally {
       this._creating = false;
+      return;
     }
+
+    let assetError = "";
+    if (asset.state === "ready") {
+      try {
+        await api.createAsset(created.id, asset.input);
+      } catch (err) {
+        assetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      }
+    }
+
+    let methodologyError = "";
+    if (this._methodologyId) {
+      try {
+        await api.bindEngagementMethodology(created.id, { methodology_id: this._methodologyId });
+      } catch (err) {
+        methodologyError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      }
+    }
+    this._creating = false;
+
+    if (assetError || methodologyError) {
+      this._outcome = {
+        engagementId: created.id,
+        title: created.title,
+        assetCreated: asset.state === "ready" && !assetError,
+        assetError,
+        methodologyBound: !!this._methodologyId && !methodologyError,
+        methodologyError,
+      };
+      return;
+    }
+
+    this._closeCreateDialog();
+    // No notify() here (task BROWSER-SUITE-GREEN): the redirect right after is immediate, and even
+    // awaiting notify()'s own full commit to the DOM first still left no real window for a person
+    // -- or chromedp -- to ever see the toast before the whole page it was on is gone. The
+    // destination itself, the new engagement's own detail page, is the confirmation, the same
+    // "navigates away immediately, nothing left to notify about" reasoning _cloneEngagement,
+    // _purgeEngagement and _discardDuplicate (engagement-detail.js) already apply.
+    window.location.href = `/engagement.html?id=${encodeURIComponent(created.id)}`;
   }
 
   render() {
@@ -480,7 +612,53 @@ export class PeartPortfolioDashboard extends BaseElement {
 
   _renderCreateDialog() {
     return html`
-      <dialog class="peart-finding-publish-dialog peart-portfolio-create-dialog">
+      <dialog
+        class="peart-finding-publish-dialog peart-portfolio-create-dialog"
+        @close=${() => this._onCreateDialogClosed()}
+      >
+        ${this._outcome ? this._renderCreateOutcome(this._outcome) : this._renderCreateForm()}
+      </dialog>
+    `;
+  }
+
+  /**
+   * What the dialog shows once the engagement exists and something after it did not. It is a
+   * report, not a form: there is no submit here at all, which is what keeps a second click from
+   * creating a second engagement, and the way out leads to the engagement that does exist -- where
+   * the empty scope card now offers the asset that failed to be created from here.
+   * @param {NonNullable<PeartPortfolioDashboard["_outcome"]>} outcome
+   */
+  _renderCreateOutcome(outcome) {
+    return html`
+      <div>
+        <h3>${this.t("portfolio.createOutcomeHeading")}</h3>
+        <p>${this.t("portfolio.createOutcomeEngagementCreated")} ${outcome.title}</p>
+        ${outcome.assetCreated ? html`<p>${this.t("portfolio.createOutcomeAssetCreated")}</p>` : ""}
+        ${outcome.assetError
+          ? this.formError(`${this.t("portfolio.createOutcomeAssetFailed")} ${outcome.assetError}`)
+          : ""}
+        ${outcome.methodologyBound
+          ? html`<p>${this.t("portfolio.createOutcomeMethodologyBound")}</p>`
+          : ""}
+        ${outcome.methodologyError
+          ? this.formError(`${this.t("portfolio.createOutcomeMethodologyFailed")} ${outcome.methodologyError}`)
+          : ""}
+        <div class="peart-finding-publish-dialog-actions">
+          <a
+            class="peart-button peart-button--primary peart-portfolio-create-outcome-go"
+            href="/engagement.html?id=${encodeURIComponent(outcome.engagementId)}"
+          >${this.t("portfolio.createOutcomeGoToEngagement")}</a>
+          <button class="peart-button peart-button--secondary" type="button" @click=${this._closeCreateDialog}>
+            ${this.t("common.dismiss")}
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderCreateForm() {
+    const kinds = assetKindLabels();
+    return html`
         <form @submit=${this._submitCreate}>
           <h3>${this.t("portfolio.newEngagementButton")}</h3>
           ${this.formError(this._createError)}
@@ -503,6 +681,72 @@ export class PeartPortfolioDashboard extends BaseElement {
               @input=${(/** @type {InputEvent} */ ev) => { this._title = /** @type {HTMLInputElement} */ (ev.target).value; }}
             >
           </div>
+          <h4 class="peart-portfolio-create-subheading">${this.t("portfolio.createFirstAssetHeading")}</h4>
+          <div class="peart-field">
+            <label for="portfolio-create-asset-name">${this.t("findingCreate.assetNameLabel")}</label>
+            <input
+              id="portfolio-create-asset-name" name="asset_name" type="text"
+              .value=${this._assetName}
+              @input=${(/** @type {InputEvent} */ ev) => {
+                this._assetName = /** @type {HTMLInputElement} */ (ev.target).value;
+              }}
+            >
+          </div>
+          <div class="peart-field">
+            <label for="portfolio-create-asset-kind">${this.t("findingCreate.assetKindLabel")}</label>
+            <select
+              id="portfolio-create-asset-kind" name="asset_kind"
+              @change=${(/** @type {Event} */ ev) => {
+                this._assetKind = /** @type {HTMLSelectElement} */ (ev.target).value;
+              }}
+            >
+              <option value="" ?selected=${this._assetKind === ""}>
+                ${this.t("portfolio.createAssetKindPlaceholder")}
+              </option>
+              ${Object.entries(kinds).map(
+                ([value, label]) => html`
+                  <option value=${value} ?selected=${this._assetKind === value}>${label}</option>
+                `,
+              )}
+            </select>
+          </div>
+          ${this._assetKind === "other"
+            ? html`
+                <div class="peart-field">
+                  <label for="portfolio-create-asset-kind-other">
+                    ${this.t("findingCreate.assetKindOtherLabel")}
+                  </label>
+                  <input
+                    id="portfolio-create-asset-kind-other" name="asset_kind_other" type="text"
+                    .value=${this._assetKindOther}
+                    @input=${(/** @type {InputEvent} */ ev) => {
+                      this._assetKindOther = /** @type {HTMLInputElement} */ (ev.target).value;
+                    }}
+                  >
+                </div>
+              `
+            : ""}
+          <div class="peart-field">
+            <label for="portfolio-create-methodology">${this.t("portfolio.createMethodologyLabel")}</label>
+            <select
+              id="portfolio-create-methodology" name="methodology_id"
+              @change=${(/** @type {Event} */ ev) => {
+                this._methodologyId = /** @type {HTMLSelectElement} */ (ev.target).value;
+              }}
+            >
+              <option value="" ?selected=${this._methodologyId === ""}>
+                ${this.t("portfolio.createMethodologyPlaceholder")}
+              </option>
+              ${this._methodologies.map(
+                (m) => html`
+                  <option value=${m.id} ?selected=${this._methodologyId === m.id}>
+                    ${m.title} (${m.version})
+                  </option>
+                `,
+              )}
+            </select>
+            <p class="peart-field-help">${this.t("portfolio.createMethodologyScopeNote")}</p>
+          </div>
           <div class="peart-finding-publish-dialog-actions">
             <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
               ${this.t("common.save")}
@@ -512,7 +756,6 @@ export class PeartPortfolioDashboard extends BaseElement {
             </button>
           </div>
         </form>
-      </dialog>
     `;
   }
 }

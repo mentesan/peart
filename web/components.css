@@ -1053,6 +1053,27 @@
   font-weight: 600;
 }
 
+/* The create dialog grew a section heading, a helper line under the methodology picker, and a way
+ * out that is a link wearing a button. The first two shapes exist already, but only scoped inside
+ * .peart-drawer, and this dialog is not a drawer -- saying them here costs three rules and loosening
+ * that selector would repaint every drawer in the product to save them (task
+ * THE-NEW-ENGAGEMENT-STARTS-WITH-SOMETHING-IN-SCOPE). */
+.peart-portfolio-create-subheading {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-finding-publish-dialog .peart-field-help {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+  margin: var(--space-1) 0 0;
+}
+
+.peart-portfolio-create-outcome-go {
+  text-decoration: none;
+}
+
 .peart-finding-publish-dialog-actions {
   display: flex;
   gap: var(--space-2);
