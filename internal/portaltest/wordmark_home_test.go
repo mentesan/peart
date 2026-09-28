@@ -37,9 +37,23 @@ func TestWordmarkTakesTheReaderHome(t *testing.T) {
 		// and report only that a context expired, which is the failure that says nothing -- the one
 		// task A-MISSING-NODE-DOES-NOT-THROW spent itself removing from the other browser package.
 		webtest.ClickWhenStill(wordmarkSel),
-		// The engagement list's own heading, not merely the URL: a navigation that landed on the
-		// right path and rendered nothing would pass a location check and help nobody.
-		chromedp.WaitVisible("peart-engagement-list", chromedp.ByQuery),
+		// The engagement list itself, not merely the URL: a navigation that landed on the right path
+		// and rendered nothing would pass a location check and help nobody.
+		//
+		// Named, and carrying the address, because of the two regressions that reach this line. If
+		// the href changes or the destination is renamed, the click works, the browser goes
+		// somewhere else, this never becomes true, and the assertion below -- the one that would
+		// name where it went -- is unreachable behind the wait that hangs first. A bare WaitVisible
+		// here spends the whole deadline to report that a context expired, which sends the reader
+		// looking at the list component instead of at the href.
+		webtest.WaitFor("the engagement list after clicking the wordmark", `(() => ({
+			done: !!document.querySelector("peart-engagement-list"),
+			seen: {
+				at: window.location.href,
+				title: document.title,
+				body: document.body ? document.body.innerHTML.trim().slice(0, 200) : null,
+			},
+		}))()`),
 		chromedp.Location(&landed),
 	); err != nil {
 		t.Fatalf("chromedp.Run (click the wordmark from a finding): %v", err)
