@@ -320,6 +320,19 @@ export class PeartEngagementDashboard extends BaseElement {
     this._drawer(section)?.close();
   }
 
+  /**
+   * Reloads what the cards show once a drawer that could have changed it is closed. Nothing did
+   * this before: the drawers mount their own peart-engagement-detail, which reloads its own data
+   * and tells nobody, so creating an asset and closing the drawer left the scope card still saying
+   * the scope was empty until the page was reloaded by hand.
+   *
+   * Bound to the dialog's own close event rather than to the close button, because Escape and a
+   * click on the backdrop close it too and would otherwise leave the same stale card behind.
+   */
+  _onDrawerClosed() {
+    this._load();
+  }
+
   render() {
     if (this._status === "loading") {
       return html`<peart-list-state state="loading" message=${this.t("dashboard.loading")}></peart-list-state>`;
@@ -514,7 +527,7 @@ export class PeartEngagementDashboard extends BaseElement {
       </button>
     `;
     const body = this._assets.length === 0
-      ? html`<p class="peart-card-empty">${this.t("dashboard.noAssets")}</p>`
+      ? this._renderEmptyScope()
       : this._assets.map((asset) => {
           const coverage = this._assetCoverage(asset);
           return html`
@@ -541,6 +554,60 @@ export class PeartEngagementDashboard extends BaseElement {
           `;
         });
     return this._card(this.t("dashboard.cardAssets"), action, body);
+  }
+
+  /**
+   * The scope card with nothing in it. It used to state the emptiness and stop there, which is what
+   * a person met right after creating their first engagement -- a correct description of a state,
+   * with no door. An engagement with no asset is inert: finding references asset_id and
+   * execution_coverage is keyed by asset, so nothing can be recorded and nothing can be covered.
+   *
+   * The offer lives here rather than only in the card's own "manage assets" link because whoever is
+   * reading "there is nothing here" is exactly who needs the door, and sending them to look
+   * elsewhere is the thing that was reported. It opens the drawer that already creates assets: no
+   * new route, no second form.
+   */
+  _renderEmptyScope() {
+    return html`
+      <div class="peart-card-empty-state">
+        <p class="peart-card-empty">
+          ${this.t("dashboard.noAssets")} ${this.t("dashboard.noAssetsConsequence")}
+        </p>
+        <button
+          class="peart-button peart-button--secondary peart-card-empty-action" type="button"
+          data-drawer="assets" @click=${() => this._openDrawer("assets")}
+        >${this.t("dashboard.addFirstAsset")}</button>
+      </div>
+    `;
+  }
+
+  /**
+   * The methodology card with nothing bound. The binding itself lives in the cockpit, and the
+   * cockpit answers "no asset" before it ever offers the picker (peart-cockpit's own render checks
+   * _status === "no-asset" first), so an invitation to bind shown while the scope is empty would
+   * lead to a dead end -- the same defect this task exists to remove, moved one screen along.
+   *
+   * So the empty methodology card says which of the two is actually next. With an asset in scope it
+   * offers the binding; without one it names the order instead of offering a door that is shut.
+   * The wording says engagement, never asset: one methodology per engagement is a model decision
+   * (engagement_methodology has engagement_id as its primary key).
+   */
+  _renderEmptyMethodology() {
+    const canBind = this._assets.length > 0;
+    return html`
+      <div class="peart-card-empty-state">
+        <p class="peart-card-empty">
+          ${this.t("dashboard.noMethodology")}. ${this.t("dashboard.noMethodologyConsequence")}
+        </p>
+        ${canBind
+          ? html`
+              <a class="peart-button peart-button--secondary peart-card-empty-action"
+                href=${this._cockpitHref()}
+              >${this.t("dashboard.bindMethodology")}</a>
+            `
+          : html`<p class="peart-card-empty">${this.t("dashboard.methodologyNeedsAsset")}</p>`}
+      </div>
+    `;
   }
 
   /**
@@ -585,10 +652,7 @@ export class PeartEngagementDashboard extends BaseElement {
   _renderMethodologyCard() {
     const action = html`<a href=${this._cockpitHref()}>${this.t("dashboard.openCockpit")}</a>`;
     if (!this._methodology) {
-      return this._card(
-        this.t("dashboard.cardMethodology"), action,
-        html`<p class="peart-card-empty">${this.t("dashboard.noMethodology")}</p>`,
-      );
+      return this._card(this.t("dashboard.cardMethodology"), action, this._renderEmptyMethodology());
     }
     const assetCount = this._assets.length;
     const body = this._methodology.steps.map((step) => {
@@ -675,6 +739,7 @@ export class PeartEngagementDashboard extends BaseElement {
       <dialog
         class="peart-drawer ${wide ? "peart-drawer--wide" : ""} peart-drawer--${section}"
         data-section=${section} aria-labelledby=${titleId}
+        @close=${() => this._onDrawerClosed()}
       >
         <header class="peart-drawer-head">
           <h2 id=${titleId}>${title}</h2>

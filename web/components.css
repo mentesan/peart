@@ -2374,6 +2374,21 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   color: var(--color-text-muted);
 }
 
+/* An empty card that offers the next step rather than only describing the emptiness. The action
+ * sits under the sentence and aligned to the start, so it reads as the answer to what was just
+ * said instead of as a control the card always carries. */
+.peart-card-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.peart-card-empty-action {
+  align-self: flex-start;
+  text-decoration: none;
+}
+
 .peart-card-row {
   display: flex;
   align-items: center;
