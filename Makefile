@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -655,6 +655,33 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 		exit 1; \
 	fi
 
+.PHONY: portal-import-guard
+portal-import-guard: ## Fail if internal/portal depends on internal/httpapi, tests included
+	@out=$$(go list -deps -test ./internal/portal/... 2>&1); \
+	if [ $$? -ne 0 ]; then \
+		echo "portal-import-guard could not list the portal's dependencies, so it judged nothing:"; \
+		printf '%s\n' "$$out" | head -5; \
+		echo "a guard that cannot read its own input must not pass. Fix the build first."; \
+		exit 1; \
+	fi; \
+	if printf '%s\n' "$$out" | grep -qx 'github.com/mentesan/peart/internal/httpapi'; then \
+		echo "internal/portal depends on internal/httpapi (see the Makefile's 'portal-import-guard'"; \
+		echo "target). CLAUDE.md states the rule and nothing checked it:"; \
+		echo; \
+		echo "  portal nunca importa httpapi. Se precisar de algo de la, o codigo vai para domain ou store."; \
+		echo; \
+		echo "The portal is the process exposed to the internet, and ADR 0007 keeps it from depending on"; \
+		echo "the internal surface's package at all. If you need something from there, the answer is to"; \
+		echo "move that something down into domain or store, which both surfaces already import."; \
+		echo; \
+		echo "This reads 'go list -deps -test', not 'go list -deps', and the difference is the whole"; \
+		echo "point: the plain form does not see an import that exists only in a _test.go file, and a"; \
+		echo "test file is exactly where this violation was written, compiled and passed before anyone"; \
+		echo "noticed (task THE-GATE-ENFORCES-WHAT-THE-PROJECT-ALREADY-STATES). A test binary that links"; \
+		echo "the internal surface is still internal/portal depending on it."; \
+		exit 1; \
+	fi
+
 .PHONY: portal-isolation-guard
 portal-isolation-guard: ## Fail if the portal unit stops denying itself the evidence directory or the master key
 	@bad=0; \
@@ -1053,6 +1080,18 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red render-isolation-guard "no longer declares PrivateNetwork=yes"; restore $$f; green render-isolation-guard; \
 	fi; \
 	verdict render-isolation-guard "the renderer gets a network back"; \
+	if ready portal-import-guard; then \
+	f=internal/portal/zz_guards_selftest_import.go; track $$f; \
+	printf 'package portal\n\nimport _ "github.com/mentesan/peart/internal/httpapi"\n' > $$f; \
+	red portal-import-guard "depends on internal/httpapi"; rm -f $$f; green portal-import-guard; \
+	fi; \
+	verdict portal-import-guard "the portal importing the internal surface"; \
+	if ready portal-import-guard; then \
+	f=internal/portal/zz_guards_selftest_import_test.go; track $$f; \
+	printf 'package portal\n\nimport _ "github.com/mentesan/peart/internal/httpapi"\n' > $$f; \
+	red portal-import-guard "depends on internal/httpapi"; rm -f $$f; green portal-import-guard; \
+	fi; \
+	verdict portal-import-guard "the same import, reachable only from a test"; \
 	if ready portal-isolation-guard; then \
 		f=deploy/systemd/peart-portal.service; save $$f; \
 		mutate $$f '/^InaccessiblePaths=\/etc\/peart\/master.key$$/d'; \
