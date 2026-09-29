@@ -95,9 +95,32 @@ export class PeartNotifications extends BaseElement {
   }
 
   /** Closing the panel is what marks everything currently in it as seen -- opening it without ever
-   * closing it (a reader who navigates away) intentionally leaves the badge as it was. */
+   * closing it (a reader who navigates away through the site's own navigation) intentionally leaves
+   * the badge as it was. Acting on an item is not that case: see _markSeen. */
   _close() {
     this._open = false;
+    this._markSeen();
+  }
+
+  /**
+   * Records everything currently listed as seen. Called when the panel closes, and when a reader
+   * activates an item -- which is the gesture that proves reading better than any other and was the
+   * only one that did not record it: the item is an <a> inside this element, so clicking it fails
+   * _onDocumentClick's own "outside" test, the browser navigates, and nothing was written. The bell
+   * came back showing 1 after someone had opened the notification and read the report
+   * (task ACTING-ON-A-NOTIFICATION-COUNTS-AS-READING-IT).
+   *
+   * Written from a click handler on the list rather than on each link, and before the navigation
+   * rather than after: localStorage.setItem is synchronous and a click handler runs before the
+   * default action, so this is ordering and not a race. On the list, so it keeps holding if the item
+   * ever stops being a link.
+   *
+   * It marks the newest of what is listed even when an older item was the one activated, which is
+   * what a "seen until" model means and not an oversight -- the whole list was on screen. The reason
+   * that model has no per-item state is in notification-state.js, and it is architectural: the
+   * portal's only write route is DELETE /auth/session, so per-item state would need a new one.
+   */
+  _markSeen() {
     if (this._notifications.length === 0) return;
     // GET /notifications' own contract is newest first, so the first row is the newest.
     const newest = this._notifications[0].occurred_at;
@@ -135,7 +158,7 @@ export class PeartNotifications extends BaseElement {
             ${this._notifications.length === 0
               ? html`<p class="peart-notifications-empty">${this.t("notifications.empty")}</p>`
               : html`
-                <ul class="peart-notifications-list">
+                <ul class="peart-notifications-list" @click=${this._markSeen}>
                   ${this._notifications.map((n) => html`
                     <li class="peart-notifications-item">
                       <a href=${this._href(n)}>
