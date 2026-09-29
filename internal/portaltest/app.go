@@ -51,6 +51,10 @@ type App struct {
 	// any production code creates through internal/store today (internal/portal's own
 	// isolation_test.go carries the identical note). Reach for Store first.
 	DB *sql.DB
+	// RenditionRoot is the directory the seeded rendition files were written to, exposed for the
+	// same reason DB is: a fixture that needs more evidence than the seed carries has to put real
+	// bytes where the download route will look for them, and no exported method does that.
+	RenditionRoot string
 }
 
 func importMapScriptHash(content string) string {
@@ -129,7 +133,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("portaltest: seed demo data: %v", err)
 	}
 
-	return &App{Server: srv, Demo: demo, Store: st, DB: db}
+	return &App{Server: srv, Demo: demo, Store: st, DB: db, RenditionRoot: renditionRoot}
 }
 
 // BaseURL returns the origin a test navigates chromedp to, and the origin LoginAs installs a

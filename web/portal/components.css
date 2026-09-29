@@ -576,6 +576,25 @@
   margin-bottom: var(--space-3);
 }
 
+/* The walk controls sit at the opposite end of the toolbar from the zoom and the close button: the
+   toolbar justifies to flex-end, so margin-right:auto is what keeps stepping through the evidence
+   from being crowded against the two controls that do something else entirely. The counter reserves
+   its width so that going from "9 of 12" to "10 of 12" does not shift the buttons under the cursor
+   of someone clicking through a series. */
+.peart-evidence-walk {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: auto;
+}
+
+.peart-evidence-position {
+  min-width: 4rem;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 /* Fase 19's own annotator comment (.peart-evidence-canvas-viewport) explains this shape: an image
    scaled up by one of the --zoom-N classes below paints outside its own pre-transform layout box,
    which pushes nothing else out of the way on its own -- a bounded, scrollable viewport around the

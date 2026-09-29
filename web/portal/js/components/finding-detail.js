@@ -192,7 +192,7 @@ export class PeartFindingDetail extends BaseElement {
                       type="button"
                       class="peart-evidence-zoom-trigger"
                       aria-label="${this.t("findingDetail.evidenceZoomTrigger")}: ${label}"
-                      @click=${() => this._openLightbox(e, label)}
+                      @click=${() => this._openLightbox(evidence, e)}
                     >
                       <img src=${api.renditionURL(e.rendition_id)} alt=${label}>
                     </button>
@@ -207,13 +207,24 @@ export class PeartFindingDetail extends BaseElement {
   }
 
   /**
-   * @param {import("/js/api.js").PortalEvidenceRef} evidence
-   * @param {string} label
+   * Opens the lightbox on one piece of evidence, handing it the whole image collection of the block
+   * that was clicked so the reader can walk it without closing the dialog. The screen owns the list
+   * and the position; the lightbox is a viewer and looks nothing up.
+   *
+   * Only image evidence travels: the non-image branch above renders a plain link and never opens
+   * this dialog, so including those would make "3 of 5" count things the reader cannot step to.
+   * @param {import("/js/api.js").PortalEvidenceRef[]} evidence
+   * @param {import("/js/api.js").PortalEvidenceRef} activated
    */
-  _openLightbox(evidence, label) {
+  _openLightbox(evidence, activated) {
+    const images = evidence.filter((e) => e.kind === "image");
+    const items = images.map((e) => {
+      const label = e.caption || this.t("findingDetail.evidenceAlt");
+      return { src: api.renditionURL(e.rendition_id), alt: label, label };
+    });
     /** @type {import("./evidence-lightbox.js").PeartEvidenceLightbox | null} */
     const lightbox = this.querySelector("peart-evidence-lightbox");
-    lightbox?.open({ src: api.renditionURL(evidence.rendition_id), alt: label, label });
+    lightbox?.open({ items, index: images.indexOf(activated) });
   }
 
   /** @param {import("/js/api.js").PortalRetest[]} retests */
