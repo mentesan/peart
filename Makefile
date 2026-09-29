@@ -990,11 +990,11 @@ wait-guard: ## Fail on a private poll deadline in internal/webtest; waits use th
 # the legitimate logout was a permanent false positive (task CI-GREEN). This awk tracks the current
 # path (the last `^  /...` line seen) so the exclusion is judged against the path a write operation
 # actually belongs to, not the text of the operation line alone.
-portal-guard: ## Portal contract fields come from a reviewed allowlist, and writes only under /auth
+portal-guard: ## Portal contract fields come from a reviewed allowlist, and post/put/patch/delete only under /auth
 	@$(GO) run ./cmd/peart portal-fieldcheck
 	@awk ' \
 		/^  \//        { p=$$1; sub(/:$$/,"",p) } \
-		/^    (put|patch|delete):/ { if (p !~ /^\/auth/) { print "write on non-auth portal path: " $$1 " " p; bad=1 } } \
+		/^    (post|put|patch|delete):/ { if (p !~ /^\/auth/) { print "write on non-auth portal path (post, put, patch and delete are all writes): " $$1 " " p; bad=1 } } \
 		END { exit bad } \
 	' api/openapi-portal.yaml
 
@@ -1271,6 +1271,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red portal-guard "write on non-auth portal path"; restore $$f; green portal-guard; \
 	fi; \
 	verdict portal-guard "a write on a portal path outside /auth"; \
+	if ready portal-guard; then \
+	f=api/openapi-portal.yaml; save $$f; \
+	printf '  /zz-guards-selftest:\n    post:\n      summary: selftest\n' >> $$f; \
+	red portal-guard "write on non-auth portal path"; restore $$f; green portal-guard; \
+	fi; \
+	verdict portal-guard "a POST on a portal path outside /auth"; \
 	if ready vendor-guard; then \
 	f=web/vendor/zz-guards-selftest.js; track $$f; \
 	printf 'export const zz = 1;\n' > $$f; \
