@@ -4,6 +4,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -72,6 +73,14 @@ func openCreateDialog(app *App) chromedp.Tasks {
 		// re-render is still pending and the <select> is still empty: an earlier triage read that
 		// state, found it populated, and concluded there was no race. The state was right and the
 		// DOM was behind it. Only the DOM can answer whether this form can be submitted.
+		//
+		// It waits for the client picker and for no other. The methodology picker has the same race
+		// and is deliberately not waited for here: this helper opens the dialog for five tests, and
+		// one of them creates an engagement with nothing but a title and a client. On a database with
+		// no methodology seeded that wait would never finish, so a shared wait demanding what a single
+		// caller needs is how a helper becomes slow and brittle for everybody. The place that knows a
+		// value must exist is the place that writes it, which is why selectValue waits instead
+		// (task THE-PICKER-IS-SET-ONLY-WHEN-IT-HAS-THE-OPTION).
 		WaitFor("the create dialog's own title field and a client picker with options", `(() => {
 			const dlg = document.querySelector("dialog.peart-portfolio-create-dialog[open]");
 			const client = dlg && dlg.querySelector("#portfolio-create-client");
@@ -97,15 +106,51 @@ func submitCreateDialog() chromedp.Action {
 			.map((b) => b.textContent.trim()).join(" | ")`)
 }
 
-// selectValue sets a <select> and fires change, which is what the component listens for. Setting
-// .value alone leaves the element looking right and the component's own state untouched, which is
-// the shape that makes a test pass while proving nothing.
+// selectValue picks value in a <select>, waiting for that option to exist before writing it.
+//
+// The wait is the point. These pickers are filled from fetches the component fires in its own
+// connectedCallback, and the dialog renders before those answer, so a <select> can be on the screen
+// with zero options in it. Writing to it then does not throw: the assignment is dropped, value stays
+// empty, the change event fires anyway, and the component records nothing. The test carries on and
+// fails much later comparing what the database stored, reporting a wrong link and saying nothing
+// about a picker that was empty four steps earlier (task THE-PICKER-IS-SET-ONLY-WHEN-IT-HAS-THE-OPTION).
+//
+// That is the exact shape docs/mutation-testing-conventions.md calls an assertion satisfied by the
+// wrong state: writing to an empty picker used to be indistinguishable from writing to a full one.
+//
+// The change event is dispatched because that is what the component listens for; setting .value
+// alone leaves the element looking right and the component's own state untouched. And the assignment
+// is read back, because an assignment that did not take is not a success worth passing silently.
 func selectValue(selector, value string) chromedp.Action {
-	return chromedp.Evaluate(`(() => {
-		const el = document.querySelector(`+jsString(selector)+`);
-		el.value = `+jsString(value)+`;
+	return WaitFor(fmt.Sprintf("the option %q to exist in %s", value, selector), fmt.Sprintf(`(() => {
+		const el = document.querySelector(%s);
+		if (!el) { return {done: false, seen: "no element matches " + %s}; }
+		const values = Array.from(el.options).map((o) => o.value);
+		if (!values.includes(%s)) { return {done: false, seen: {options: values.length, values: values}}; }
+		el.value = %s;
 		el.dispatchEvent(new Event("change", { bubbles: true }));
-	})()`, nil)
+		return {done: el.value === %s, seen: {assigned: el.value, options: values.length, values: values}};
+	})()`, jsString(selector), jsString(selector), jsString(value), jsString(value), jsString(value)))
+}
+
+// selectValueTheServerRefuses offers a value the picker never would, then picks it: the way to drive
+// a form into a server-side refusal from a browser that would not otherwise let you.
+//
+// A separate helper with its own name rather than a flag on selectValue, because the name at the
+// call site is what tells the next reader that the odd value is the point of the test and not a
+// mistake in it. It also carries the option injection that both callers used to spell out inline,
+// six lines of JS duplicated in two places, where a copy could drift from its twin unnoticed.
+func selectValueTheServerRefuses(selector, value string) chromedp.Action {
+	return chromedp.Tasks{
+		chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const sel = document.querySelector(%s);
+			const opt = document.createElement("option");
+			opt.value = %s;
+			opt.textContent = %s;
+			sel.appendChild(opt);
+		})()`, jsString(selector), jsString(value), jsString(value)), nil),
+		selectValue(selector, value),
+	}
 }
 
 // TestCreateEngagementWithFirstAssetAndMethodologyOverBrowser is criterion 1, plus criterion 4a: a
@@ -316,15 +361,7 @@ func TestCreateEngagementPartialFailureStaysAndReportsOverBrowser(t *testing.T) 
 		openCreateDialog(app),
 		setInputValue(`#portfolio-create-title`, "Engajamento com ativo recusado"),
 		setInputValue(`#portfolio-create-asset-name`, "alvo.exemplo.test"),
-		// A kind the server will refuse, put where a kind goes.
-		chromedp.Evaluate(`(() => {
-			const sel = document.querySelector("#portfolio-create-asset-kind");
-			const opt = document.createElement("option");
-			opt.value = "nao_e_um_tipo";
-			opt.textContent = "nao e um tipo";
-			sel.appendChild(opt);
-		})()`, nil),
-		selectValue(`#portfolio-create-asset-kind`, "nao_e_um_tipo"),
+		selectValueTheServerRefuses(`#portfolio-create-asset-kind`, "nao_e_um_tipo"),
 		submitCreateDialog(),
 		WaitFor("the outcome panel, with the browser still on the portfolio", `(() => {
 			const go = document.querySelector(".peart-portfolio-create-outcome-go");
@@ -420,14 +457,7 @@ func TestCreateEngagementDismissedAfterPartialFailureShowsItOverBrowser(t *testi
 		openCreateDialog(app),
 		setInputValue(`#portfolio-create-title`, title),
 		setInputValue(`#portfolio-create-asset-name`, "alvo.exemplo.test"),
-		chromedp.Evaluate(`(() => {
-			const sel = document.querySelector("#portfolio-create-asset-kind");
-			const opt = document.createElement("option");
-			opt.value = "nao_e_um_tipo";
-			opt.textContent = "nao e um tipo";
-			sel.appendChild(opt);
-		})()`, nil),
-		selectValue(`#portfolio-create-asset-kind`, "nao_e_um_tipo"),
+		selectValueTheServerRefuses(`#portfolio-create-asset-kind`, "nao_e_um_tipo"),
 		submitCreateDialog(),
 		WaitFor("the outcome panel", `(() => ({
 			done: !!document.querySelector(".peart-portfolio-create-outcome-go"),
