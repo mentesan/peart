@@ -151,6 +151,18 @@ como reprovada quando ela reprova de forma consistente. Foi assim que um `POST` 
 ocorrências em seis execuções, ficou coberto: o corpo do teste repete seis vezes, e com a correção
 revertida o defeito reaparecia na execução 4 de uma rodada e na 0 da seguinte (`5bee49d`).
 
+**A repetição é simétrica, e o lado verde é o que engana.** A regra acima trata do vermelho: uma
+reprovação isolada não prova o mecanismo. O inverso também vale, e é mais perigoso, porque a
+conclusão que ele convida é apagar código. Quando a mutação remove um comportamento que depende de
+tempo, uma rodada verde não autoriza chamá-lo de especulativo. Medido na task da navegação da
+lightbox do portal: a mutação que removia o conserto de foco passou numa execução, o código foi
+removido como especulativo, e cinco execuções sem ele deram três vermelhas.
+
+A saída boa não é repetir mais. É parar de afirmar o comportamento, que é instável, e afirmar o
+**estado de que ele depende**, que não é. Ali, em vez de tentar provar que a tecla seguinte ainda
+funciona, o teste passou a ler se o foco está sobre um elemento desabilitado, e a mutação saiu de duas
+reprovações em cinco para cinco em cinco.
+
 ## Duas mecânicas que cumprem a mesma regra tornam a mutação de uma delas inalcançável
 
 Quando duas construções diferentes garantem o mesmo comportamento, mutar uma não reprova nada: a
