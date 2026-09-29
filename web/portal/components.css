@@ -556,12 +556,29 @@
 .peart-evidence-lightbox {
   box-sizing: border-box;
   width: min(90vw, 60rem);
-  max-height: 90vh;
+  height: 90vh;
   padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface-raised);
   color: var(--color-text);
+}
+
+/* A fixed frame, not one that follows the image (task NOTHING-MOVES-THAT-THE-READER-DID-NOT-MOVE).
+   The height above is a height and no longer a maximum, and the viewport below takes whatever the
+   toolbar leaves, so every piece of evidence in a series opens in a box of the same size. Walking a
+   collection used to resize the dialog on each step, which is the frame moving rather than the
+   reader moving it. A small image now sits in empty space, which was asked for knowingly: a box that
+   jumps on every image is worse than a border around a small one.
+
+   Scoped to [open] on purpose. The user-agent stylesheet hides a closed dialog with display: none,
+   and an author display: flex outside this selector would beat it and leave the lightbox on screen
+   for good. min-height: 0 on the viewport is the other half: a flex item defaults to min-height:
+   auto and refuses to shrink under its content, which would push the box back to following the
+   image and undo the whole rule. */
+.peart-evidence-lightbox[open] {
+  display: flex;
+  flex-direction: column;
 }
 
 .peart-evidence-lightbox::backdrop {
@@ -601,7 +618,8 @@
    image alone is what keeps a zoomed-in view scrollable to the actual detail instead of just
    clipped or overlapping the toolbar above it. */
 .peart-evidence-lightbox-viewport {
-  max-height: 75vh;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 
@@ -808,10 +826,6 @@
     max-height: none;
     margin: 0;
     border-radius: 0;
-  }
-
-  .peart-evidence-lightbox-viewport {
-    max-height: calc(100vh - 6rem);
   }
 
   /* 20rem (320px) plus .app-header's own padding already exceeds a 360px viewport; capping width
