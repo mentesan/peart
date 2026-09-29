@@ -32,6 +32,7 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 }
 
 const (
+	problemTypeBadRequest      = "urn:peart:problem:bad-request"
 	problemTypeUnauthorized    = "urn:peart:problem:unauthorized"
 	problemTypeForbidden       = "urn:peart:problem:forbidden"
 	problemTypeNotFound        = "urn:peart:problem:not-found"
@@ -39,9 +40,18 @@ const (
 	problemTypeInternal        = "urn:peart:problem:internal"
 )
 
-// Unauthorized, Forbidden, NotFound and TooManyRequests each build the named Problem. detail is a
-// short, developer-authored, safe-by-construction string, never raw error text: the same trust
-// boundary CLAUDE.md draws around every hand-written message elsewhere in this codebase.
+// BadRequest, Unauthorized, Forbidden, NotFound and TooManyRequests each build the named Problem.
+// detail is a short, developer-authored, safe-by-construction string, never raw error text: the
+// same trust boundary CLAUDE.md draws around every hand-written message elsewhere in this codebase.
+
+// BadRequest builds the 400 Problem, for a request this surface can read but cannot honour as
+// written. It exists because refusing loudly is the only alternative to answering something
+// plausible and wrong: a continuation token that does not belong to the request it arrived with
+// has no correct page to return, and starting the list over in silence would hand the caller a
+// well-formed answer to a question they did not ask.
+func BadRequest(detail string) Problem {
+	return Problem{Type: problemTypeBadRequest, Title: "Bad Request", Status: http.StatusBadRequest, Detail: detail}
+}
 
 func Unauthorized(detail string) Problem {
 	return Problem{Type: problemTypeUnauthorized, Title: "Unauthorized", Status: http.StatusUnauthorized, Detail: detail}

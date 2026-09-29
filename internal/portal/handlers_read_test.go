@@ -114,7 +114,14 @@ func TestListFindingsFiltersBySeverity(t *testing.T) {
 	}
 }
 
-func TestListFindingsHonoursLimit(t *testing.T) {
+// TestListFindingsHonoursLimitAndSaysThereIsMore replaces the test that used to assert the defect
+// this route carried: the route cut the page and answered next_cursor: null, and the old assertion
+// required that null, explaining in its own message that paging past the cut did not exist.
+//
+// The assertion that matters is about the pair. "The response has one item" is satisfied by the old
+// behaviour and the new one alike, so on its own it proves nothing; what separates them is whether
+// the response admits that something was left out.
+func TestListFindingsHonoursLimitAndSaysThereIsMore(t *testing.T) {
 	h := newPortalTestHarness(t)
 	fx := h.newFixture(t, "acme")
 	for i := 0; i < 3; i++ {
@@ -130,8 +137,10 @@ func TestListFindingsHonoursLimit(t *testing.T) {
 	if len(out.Items) != 1 {
 		t.Fatalf("items = %d, want exactly 1 (limit=1)", len(out.Items))
 	}
-	if out.NextCursor != nil {
-		t.Errorf("next_cursor = %v, want nil (pagination is not implemented past truncation)", *out.NextCursor)
+	if out.NextCursor == nil {
+		t.Error("next_cursor is null with two more findings past this page: null means \"that was" +
+			" all\" in this contract, and a client that believes it stops reading with the list" +
+			" two thirds unread and no way to tell")
 	}
 }
 

@@ -294,10 +294,18 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
         - name: cursor
           in: query
+          description: |
+            Continuation token from a previous response's `next_cursor`. Opaque: return it exactly
+            as received. It is only valid for the same `severity`, `class`, `verification_status`
+            and `limit` that produced it; sent with any other combination, or altered, the request
+            is refused with 400 rather than answered with a page from a different list.
           schema: { type: string }
       responses:
         "200":
-          description: Page of published findings
+          description: |
+            Page of published findings. `next_cursor` is non-null exactly when there are findings
+            beyond the last item of this page, and null when there are none, so a client that
+            follows it until null has read the whole list.
           content:
             application/json:
               schema:
@@ -308,6 +316,11 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/PortalFindingSummary" }
                   next_cursor: { type: [string, "null"] }
+        "400":
+          description: The cursor is unreadable, or does not belong to this request's filters
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
 
   /findings/{findingId}:
     parameters:

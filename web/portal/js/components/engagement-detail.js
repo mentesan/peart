@@ -45,6 +45,7 @@ export class PeartEngagementDetail extends BaseElement {
     _tab: { state: true },
     _findings: { state: true },
     _findingsState: { state: true },
+    _findingsError: { state: true },
     _severityFilter: { state: true },
     _classFilter: { state: true },
     _verificationFilter: { state: true },
@@ -66,6 +67,8 @@ export class PeartEngagementDetail extends BaseElement {
     this._findings = [];
     /** @type {"loading"|"loaded"|"error"} */
     this._findingsState = "loading";
+    /** Catalogue key of whichever failure the findings list hit, empty until one does. */
+    this._findingsError = "";
     this._severityFilter = "";
     this._classFilter = "";
     this._verificationFilter = "";
@@ -107,6 +110,7 @@ export class PeartEngagementDetail extends BaseElement {
 
   async _loadFindings() {
     this._findingsState = "loading";
+    this._findingsError = "";
     try {
       const pager = api.listFindings(this._engagementId, {
         severity: this._severityFilter ? [this._severityFilter] : undefined,
@@ -115,11 +119,22 @@ export class PeartEngagementDetail extends BaseElement {
       });
       // The whole list, every page of it, before anything is rendered. Sorting in the browser is
       // only honest because of this line: it sorts everything the reader can see, not the page that
-      // happened to arrive. If pagination ever becomes real here, client-side sorting starts lying
-      // and has to go with it (task THE-CLIENT-SEES-THE-WORST-FIRST-AND-CAN-REORDER).
+      // happened to arrive (task THE-CLIENT-SEES-THE-WORST-FIRST-AND-CAN-REORDER).
+      //
+      // The server pages for real now (task WHAT-THE-LIST-LEAVES-OUT-IT-ANNOUNCES), which is what
+      // makes this line load-bearing rather than decorative: it used to fetch one page from a
+      // server that always said there were no more, and it now follows the cursor to the end. If a
+      // screen ever renders incrementally instead of collecting first, the client-side sort starts
+      // lying about a list it has only part of, and has to go with it.
       this._findings = await api.collectAllPages(pager);
       this._findingsState = "loaded";
-    } catch {
+    } catch (err) {
+      // A 400 from this route is the server refusing a continuation token: the list moved while it
+      // was being read. It gets its own sentence because the generic failure sends the reader
+      // looking for an outage, when what this needs is loading the list again.
+      this._findingsError = err instanceof api.ApiError && err.status === 400
+        ? "engagementDetail.findingsListChanged"
+        : "engagementDetail.findingsLoadError";
       this._findingsState = "error";
     }
   }
@@ -261,7 +276,9 @@ export class PeartEngagementDetail extends BaseElement {
       ${this._findingsState === "loading"
         ? html`<div class="peart-list-state">${this.t("engagementDetail.loadingFindings")}</div>`
         : this._findingsState === "error"
-          ? html`<div class="peart-list-state peart-list-state--error">${this.t("engagementDetail.findingsLoadError")}</div>`
+          ? html`<div class="peart-list-state peart-list-state--error">
+              ${this.t(this._findingsError || "engagementDetail.findingsLoadError")}
+            </div>`
           : this._findings.length === 0
             ? html`<div class="peart-list-state">${this.t("engagementDetail.findingsEmpty")}</div>`
             : html`

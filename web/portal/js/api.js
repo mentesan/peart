@@ -215,9 +215,17 @@ async function requestBlob(method, path) {
 
 /**
  * paginate is the one place this module ever follows next_cursor. Not exported: listFindings is
- * the only sanctioned way to reach it. The server does not yet page past the first `limit` items
- * (internal/portal/handlers_read.go's own doc comment on this), so this yields at most one page
- * today; it stays a real generator so a caller never has to change once server-side paging exists.
+ * the only sanctioned way to reach it.
+ *
+ * The loop below was written against a server that always answered next_cursor: null, so it ran
+ * once and stopped, and every caller believed the first page was the whole list. The server now
+ * sends a cursor exactly when there is more (task WHAT-THE-LIST-LEAVES-OUT-IT-ANNOUNCES), and this
+ * generator needed no change to start telling the truth -- which is the argument for having written
+ * it as a real generator in the first place.
+ *
+ * A cursor is opaque and is sent back exactly as it arrived. Nothing here inspects or builds one:
+ * the server refuses a token it did not issue for this request with a 400, and that refusal is
+ * meant to surface, not to be retried without the cursor.
  * @param {string} path
  * @param {Record<string, unknown>} [params]
  * @returns {AsyncGenerator<any[], void, void>}

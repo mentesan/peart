@@ -3,9 +3,16 @@
 package portal
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/mentesan/peart/internal/store"
 )
@@ -190,12 +197,100 @@ func parseLimit(r *http.Request) int {
 	return n
 }
 
-// listFindingsHandler is GET /engagements/{engagementId}/findings. ReadService.ListFindings does
-// not paginate at the query layer yet (its own doc comment: "a deliberate, reported
-// simplification"), so limit is honoured by truncating the full, already-scoped result in Go, and
-// next_cursor is always null -- a caller cannot page past the first `limit` items today. This
-// carries the existing, already-reported gap into the HTTP layer rather than silently resolving or
-// hiding it; building real cursor pagination for this route is future work, not this task's.
+// findingsCursor is the position a continuation token carries, plus the fingerprint of the request
+// that issued it.
+//
+// The position is an offset into the total order ReadService.ListFindings already produces
+// (severity, then display identifier -- sortBySeverityThenDisplayID). It is an offset because that
+// is what the service's shape allows today: severity lives inside fr.snapshot's JSON, so the order
+// is decided in Go over a slice the service materialises whole, and there is no column to key off.
+//
+// The token is opaque to the client, and that is the decision, not the encoding. On the day this
+// ordering descends into SQL -- severity in a column, a real keyset -- the inside of this struct
+// changes and no client notices. A page number or a visible offset would make that same change a
+// breaking one.
+type findingsCursor struct {
+	Offset      int    `json:"offset"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// cursorChecksumBytes is how much of the payload's SHA-256 is framed in front of it.
+//
+// A checksum, deliberately, and not a keyed MAC. A cursor here is not a capability: it names a
+// position inside a list this caller is already entitled to read in full, the scope comes from the
+// session on every request, and forging one buys nothing that `limit` and a second request do not
+// already give. What the checksum is for is catching a token that arrived corrupted or edited, so
+// the answer is a refusal instead of a page from somewhere nobody asked about. Signing it would
+// say, wrongly, that holding the token means something.
+const cursorChecksumBytes = 8
+
+var errInvalidCursor = errors.New("portal: cursor is not readable")
+
+func encodeFindingsCursor(c findingsCursor) string {
+	// Marshalling two exported fields of basic type cannot fail, and there is no half-written
+	// cursor to propagate if the impossible happened.
+	payload, _ := json.Marshal(c)
+	sum := sha256.Sum256(payload)
+	return base64.RawURLEncoding.EncodeToString(append(sum[:cursorChecksumBytes], payload...))
+}
+
+func decodeFindingsCursor(raw string) (findingsCursor, error) {
+	framed, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || len(framed) <= cursorChecksumBytes {
+		return findingsCursor{}, errInvalidCursor
+	}
+	payload := framed[cursorChecksumBytes:]
+	sum := sha256.Sum256(payload)
+	if !bytes.Equal(sum[:cursorChecksumBytes], framed[:cursorChecksumBytes]) {
+		return findingsCursor{}, errInvalidCursor
+	}
+	var c findingsCursor
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return findingsCursor{}, errInvalidCursor
+	}
+	if c.Offset < 0 {
+		return findingsCursor{}, errInvalidCursor
+	}
+	return c, nil
+}
+
+// findingsFilterFingerprint identifies the result set a cursor was cut from: every filter that
+// changes which findings are in the list, plus the limit that decided where the cuts fall.
+//
+// The severities are sorted first because ?severity=high&severity=low and ?severity=low&severity=high
+// select the same findings in the same order, and two requests that mean the same thing must not
+// disagree about whether a cursor belongs to them. The limit is included because the offset only
+// means something against the page size that produced it.
+func findingsFilterFingerprint(filter FindingFilter, limit int) string {
+	severities := append([]string(nil), filter.Severity...)
+	sort.Strings(severities)
+	raw := strings.Join([]string{
+		strings.Join(severities, ","),
+		filter.Class,
+		filter.VerificationStatus,
+		strconv.Itoa(limit),
+	}, "\x00")
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:cursorChecksumBytes])
+}
+
+// listFindingsHandler is GET /engagements/{engagementId}/findings.
+//
+// ReadService.ListFindings returns every published finding that matches the filter, and this
+// handler is what cuts the page and says whether anything was left behind. It used to cut the same
+// page and answer next_cursor: null regardless, which in this contract's language means "that was
+// all" -- so an engagement with more than fifty published findings showed the client a short list
+// that looked complete, and the front end's own collectAllPages, which follows next_cursor until it
+// comes back null, stopped after one page believing it had everything.
+//
+// A response from here now carries a cursor exactly when there is something past its last item, and
+// following that cursor returns the rest, in order, without repeating or skipping. A last page that
+// exactly fills the limit carries no cursor: there is nothing beyond it, and a token that leads only
+// to an empty page would be a second way of saying "the end" that every caller would have to learn.
+//
+// Cost, unchanged and worth naming: each page still reads the whole engagement, because the service
+// materialises everything before it can order it. That is what already happened; what is different
+// is that the answer is now true.
 func listFindingsHandler(readSvc *ReadService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, _ := ActorFromContext(r.Context())
@@ -204,21 +299,49 @@ func listFindingsHandler(readSvc *ReadService) http.HandlerFunc {
 			Class:              r.URL.Query().Get("class"),
 			VerificationStatus: r.URL.Query().Get("verification_status"),
 		}
+		limit := parseLimit(r)
+		fingerprint := findingsFilterFingerprint(filter, limit)
+
+		offset := 0
+		if raw := r.URL.Query().Get("cursor"); raw != "" {
+			c, err := decodeFindingsCursor(raw)
+			if err != nil || c.Fingerprint != fingerprint {
+				// Both halves refuse rather than restart. A cursor that does not decode and a cursor
+				// cut from a different filter have the same correct answer: there is no page this
+				// request can return, and silently serving the first one would be this task's own
+				// defect wearing different clothes.
+				WriteProblem(w, BadRequest(
+					"The cursor does not belong to this request. List again without a cursor."))
+				return
+			}
+			offset = c.Offset
+		}
+
 		summaries, err := readSvc.ListFindings(r.Context(), actor, r.PathValue("engagementId"), filter)
 		if err != nil {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}
 
-		limit := parseLimit(r)
-		if len(summaries) > limit {
-			summaries = summaries[:limit]
+		// The list can shrink between two pages, when a finding stops being published. An offset
+		// past the end is then the truth about a list that got shorter, not a broken token, and the
+		// honest answer is an empty last page: no items, and nothing beyond them.
+		if offset > len(summaries) {
+			offset = len(summaries)
 		}
-		items := make([]portalFindingSummaryResponse, len(summaries))
-		for i, s := range summaries {
+		page := summaries[offset:]
+		var next *string
+		if len(page) > limit {
+			page = page[:limit]
+			token := encodeFindingsCursor(findingsCursor{Offset: offset + limit, Fingerprint: fingerprint})
+			next = &token
+		}
+
+		items := make([]portalFindingSummaryResponse, len(page))
+		for i, s := range page {
 			items[i] = newPortalFindingSummaryResponse(s)
 		}
-		writeJSON(w, http.StatusOK, listFindingsResponse{Items: items, NextCursor: nil})
+		writeJSON(w, http.StatusOK, listFindingsResponse{Items: items, NextCursor: next})
 	}
 }
 
