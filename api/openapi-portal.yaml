@@ -679,6 +679,18 @@ components:
                         caption: { type: string }
                         position: { type: integer }
             revision_number: { type: integer }
+            client_fix_declaration:
+              readOnly: true
+              description: |
+                This client's own latest statement about the finding, absent when they have said
+                nothing (ADR 0021). It is not verification_status and not disposition.
+              type: [object, "null"]
+              required: [state, declared_at]
+              properties:
+                state: { $ref: "#/components/schemas/ClientFixState" }
+                note: { type: string }
+                declared_at: { type: string, format: date-time }
+                declared_by_label: { type: string }
 
     PortalReport:
       type: object

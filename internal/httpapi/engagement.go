@@ -505,6 +505,11 @@ type engagementResponse struct {
 	RetentionUntil  *string  `json:"retention_until"`
 	RetentionOwner  string   `json:"retention_owner"`
 
+	// ClientFixDeclaredFindings is how many of this engagement's findings the client has declared
+	// fixed or mitigated and not withdrawn (ADR 0021). It is the pentester's cue for what to
+	// reverify, and it changes nothing the report asserts.
+	ClientFixDeclaredFindings int `json:"client_fix_declared_findings"`
+
 	ReportOpeningTitle   string `json:"report_opening_title"`
 	ReportOpeningText    string `json:"report_opening_text"`
 	ConfidentialityText  string `json:"confidentiality_text"`
@@ -922,7 +927,16 @@ func getEngagementHandler(st *store.Store) http.HandlerFunc {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
-		writeJSON(w, http.StatusOK, newEngagementResponse(e))
+		out := newEngagementResponse(e)
+		// Read here rather than inside newEngagementResponse: that constructor is pure over
+		// store.Engagement and shared by several callers, and this needs the database.
+		declared, err := st.CountClientFixDeclaredFindings(r.Context(), e.ID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		out.ClientFixDeclaredFindings = declared
+		writeJSON(w, http.StatusOK, out)
 	}
 }
 

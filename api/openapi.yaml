@@ -3976,6 +3976,13 @@ components:
         methodology_text: { $ref: "#/components/schemas/Markdown" }
         retention_until: { type: [string, "null"], format: date }
         retention_owner: { type: string }
+        client_fix_declared_findings:
+          type: integer
+          readOnly: true
+          description: |
+            How many of this engagement's findings the client has declared fixed or mitigated and not
+            withdrawn (ADR 0021). Input for deciding what to reverify; it changes nothing the report
+            asserts.
         report_opening_title:
           type: string
           description: Report cover/opening heading, e.g. "Relatório de Pentest em aplicação Web". Empty omits the section.
@@ -4653,6 +4660,21 @@ components:
             mappings:
               type: array
               items: { $ref: "#/components/schemas/Mapping" }
+            client_fix_declaration:
+              readOnly: true
+              description: |
+                The client's own latest statement about this finding, absent when they have said
+                nothing (ADR 0021). Not verification_status and not disposition: those two are the
+                consultancy's axes, and nothing about this writes to either.
+              type: [object, "null"]
+              required: [state, declared_at]
+              properties:
+                state:
+                  type: string
+                  enum: [fixed, mitigated, withdrawn]
+                note: { type: string }
+                declared_at: { type: string, format: date-time }
+                declared_by_label: { type: string }
             published_revision:
               allOf: [{ $ref: "#/components/schemas/FindingRevision" }]
               readOnly: true

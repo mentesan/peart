@@ -46,6 +46,20 @@ export function publicationLabels() {
   };
 }
 
+/**
+ * clientFixStateLabels is the client's own vocabulary (ADR 0021), kept apart from
+ * verificationLabels and dispositionLabels on purpose: those two are the consultancy's axes, and a
+ * shared label is how a reader would start reading one statement as the other.
+ * @returns {Record<string, string>}
+ */
+export function clientFixStateLabels() {
+  return {
+    fixed: t("clientFixState.fixed"),
+    mitigated: t("clientFixState.mitigated"),
+    withdrawn: t("clientFixState.withdrawn"),
+  };
+}
+
 /** @returns {Record<string, string>} */
 export function verificationLabels() {
   return {

@@ -956,6 +956,12 @@ export class PeartEngagementDetail extends BaseElement {
             ${e.test_window_start ?? "—"} – ${e.test_window_end ?? "—"} (${e.timezone})
           </p>`
         : ""}
+      ${e.client_fix_declared_findings > 0
+        ? html`<p class="peart-client-declared-count">
+            <strong>${this.t("engagementDetail.clientDeclaredCount")}:</strong>
+            ${e.client_fix_declared_findings}
+          </p>`
+        : ""}
       ${e.scope_text ? html`<p><strong>${this.t("field.scopeText")}:</strong> ${e.scope_text}</p>` : ""}
       ${e.methodology_text ? html`<p><strong>${this.t("field.methodologyText")}:</strong> ${e.methodology_text}</p>` : ""}
       ${this._isAdmin

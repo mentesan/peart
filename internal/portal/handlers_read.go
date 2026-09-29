@@ -398,9 +398,18 @@ type portalFindingResponse struct {
 	Evidence             []portalEvidenceRefResponse `json:"evidence"`
 	Retests              []portalRetestResponse      `json:"retests"`
 	RevisionNumber       int                         `json:"revision_number"`
+	// ClientFixDeclaration is this client's own latest statement, absent when they have said
+	// nothing, so their screen can read back what it last sent (ADR 0021).
+	ClientFixDeclaration *declareFixResponse `json:"client_fix_declaration,omitempty"`
 }
 
 func newPortalFindingResponse(f PortalFinding) portalFindingResponse {
+	var declaration *declareFixResponse
+	if d := f.ClientFixDeclaration; d != nil {
+		declaration = &declareFixResponse{
+			State: d.State, Note: d.Note, DeclaredAt: d.DeclaredAt, DeclaredByLabel: d.DeclaredByLabel,
+		}
+	}
 	mappings := make([]portalMappingResponse, len(f.Mappings))
 	for i, m := range f.Mappings {
 		mappings[i] = portalMappingResponse(m)
@@ -430,6 +439,7 @@ func newPortalFindingResponse(f PortalFinding) portalFindingResponse {
 		Evidence:                     newPortalEvidenceRefResponses(f.Evidence),
 		Retests:                      retests,
 		RevisionNumber:               f.RevisionNumber,
+		ClientFixDeclaration:         declaration,
 	}
 }
 

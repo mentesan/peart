@@ -512,6 +512,21 @@ export function getFinding(findingId) {
   return request("GET", `/findings/${seg(findingId)}`);
 }
 
+/**
+ * declareFix records what this client says they did about a finding: the one write of content this
+ * surface has (ADR 0021). Append-only on the server, so calling it again adds a statement and
+ * replaces nothing, and "withdrawn" is how a claim is taken back.
+ *
+ * It changes nothing the report asserts. verification_status comes from a retest and disposition is
+ * the consultancy's own; neither moves because of this call.
+ * @param {string} findingId
+ * @param {{state: "fixed"|"mitigated"|"withdrawn", note?: string}} declaration
+ * @returns {Promise<{state: string, note: string, declared_at: string, declared_by_label: string}>}
+ */
+export function declareFix(findingId, declaration) {
+  return request("POST", `/findings/${seg(findingId)}/fix-declaration`, { body: declaration });
+}
+
 // ---------------------------------------------------------------------------------------------
 // evidence
 // ---------------------------------------------------------------------------------------------

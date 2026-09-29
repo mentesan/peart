@@ -6389,3 +6389,18 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
+
+/* The client's declaration where the pentester reads it: a chip in the finding's own meta row, next
+   to what the consultancy verified rather than instead of it (ADR 0021). Its own colour, because a
+   statement by the client must not look like one of ours. */
+.peart-client-declaration-chip {
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-client-declared-count {
+  color: var(--color-text-muted);
+}

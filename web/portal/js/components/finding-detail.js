@@ -3,7 +3,10 @@
 import { html } from "lit";
 import { BaseElement } from "/js/base.js";
 import * as api from "/js/api.js";
-import { severityLabels, classLabels, verificationLabels, dispositionLabels, retestResultLabels } from "/js/labels.js";
+import {
+  severityLabels, classLabels, verificationLabels, dispositionLabels, retestResultLabels,
+  clientFixStateLabels,
+} from "/js/labels.js";
 import "./evidence-lightbox.js";
 
 /**
@@ -16,6 +19,18 @@ import "./evidence-lightbox.js";
  * own "o que não acontece"). under_revision is the only signal shown while an edit is in progress,
  * with no further detail -- the neutral indicator step 5 asks for.
  */
+/** The declaration's own timestamp is format: date-time, so it needs the same treatment the
+ * engagement's generated_at gets: the browser's locale and time zone, falling back to the raw string
+ * when the value is not a date this browser can read.
+ * @param {string} iso @returns {string} */
+function formatDeclaredAt(iso) {
+  try {
+    return new Intl.DateTimeFormat(navigator.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
 export class PeartFindingDetail extends BaseElement {
   static properties = {
     _state: { state: true },
@@ -24,6 +39,8 @@ export class PeartFindingDetail extends BaseElement {
     _siblingCount: { state: true },
     _prevId: { state: true },
     _nextId: { state: true },
+    _declaring: { state: true },
+    _declareError: { state: true },
   };
 
   constructor() {
@@ -173,6 +190,7 @@ export class PeartFindingDetail extends BaseElement {
 
       ${f.evidence.length > 0 ? this._renderEvidence(f.evidence) : ""}
       ${f.retests.length > 0 ? this._renderRetests(f.retests) : ""}
+      ${this._renderDeclaration(f)}
       <peart-evidence-lightbox></peart-evidence-lightbox>
     `;
   }
@@ -225,6 +243,80 @@ export class PeartFindingDetail extends BaseElement {
     /** @type {import("./evidence-lightbox.js").PeartEvidenceLightbox | null} */
     const lightbox = this.querySelector("peart-evidence-lightbox");
     lightbox?.open({ items, index: images.indexOf(activated) });
+  }
+
+  /**
+   * The client's own declaration: what they last said, and the form to say something new.
+   *
+   * Deliberately below the retest history and visually separate from it, because the two are
+   * different kinds of statement and the whole point of ADR 0021 is that a reader never mistakes one
+   * for the other. What the consultancy verified is above; what this client says is here.
+   * @param {import("/js/api.js").PortalFinding} f
+   */
+  _renderDeclaration(f) {
+    const current = f.client_fix_declaration;
+    const states = clientFixStateLabels();
+    return html`
+      <section class="peart-declaration">
+        <h3>${this.t("declaration.heading")}</h3>
+        <p class="peart-declaration-scope">${this.t("declaration.scopeNote")}</p>
+
+        ${current
+          ? html`<dl class="peart-finding-content">
+              <dt>${this.t("declaration.currentLabel")}</dt>
+              <dd>${states[current.state] ?? current.state}</dd>
+              ${current.note ? html`<dt>${this.t("declaration.noteLabel")}</dt><dd>${current.note}</dd>` : ""}
+              <dt>${this.t("declaration.declaredAtLabel")}</dt>
+              <dd>${formatDeclaredAt(current.declared_at)}${
+                current.declared_by_label ? ` \u2014 ${current.declared_by_label}` : ""}</dd>
+            </dl>`
+          : html`<p class="peart-declaration-empty">${this.t("declaration.none")}</p>`}
+
+        ${this._declareError ? this.formError(this.t(this._declareError)) : ""}
+        <form @submit=${this._submitDeclaration}>
+          <div class="peart-field">
+            <label for="declaration-state">${this.t("declaration.stateLabel")}</label>
+            <select id="declaration-state" required>
+              ${Object.entries(states).map(
+                ([value, label]) => html`<option value=${value}>${label}</option>`,
+              )}
+            </select>
+          </div>
+          <div class="peart-field">
+            <label for="declaration-note">${this.t("declaration.noteLabel")}</label>
+            <textarea id="declaration-note" rows="3" maxlength="4000"></textarea>
+          </div>
+          <button type="submit" class="peart-button" ?disabled=${this._declaring}>
+            ${this._declaring ? this.t("declaration.submitting") : this.t("declaration.submit")}
+          </button>
+        </form>
+      </section>
+    `;
+  }
+
+  /**
+   * Sends one declaration and reloads the finding, so what the screen shows afterwards is what the
+   * server stored rather than what this form happened to send. A failure keeps the form as it is,
+   * with a message: silently swallowing it would make the client believe they told us something.
+   * @param {Event} event
+   */
+  async _submitDeclaration(event) {
+    event.preventDefault();
+    if (this._declaring) return;
+    const form = /** @type {HTMLFormElement} */ (event.target);
+    const state = /** @type {HTMLSelectElement} */ (form.querySelector("#declaration-state")).value;
+    const note = /** @type {HTMLTextAreaElement} */ (form.querySelector("#declaration-note")).value;
+
+    this._declaring = true;
+    this._declareError = "";
+    try {
+      await api.declareFix(this._findingId, { state, note });
+      await this._load();
+    } catch {
+      this._declareError = "declaration.failed";
+    } finally {
+      this._declaring = false;
+    }
   }
 
   /** @param {import("/js/api.js").PortalRetest[]} retests */

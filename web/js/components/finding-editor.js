@@ -5,7 +5,10 @@ import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { CWE_SUGGESTIONS } from "../cwe-suggestions.js";
 import { registerUnsavedProvider } from "../unsaved-guard.js";
-import { classLabels, severityLabels, publicationLabels, verificationLabels, fieldLabels } from "../labels.js";
+import {
+  classLabels, severityLabels, publicationLabels, verificationLabels, fieldLabels,
+  clientFixStateLabels,
+} from "../labels.js";
 import {
   CVSS_V31_METRICS,
   buildCvssV31Vector,
@@ -1440,6 +1443,13 @@ export class PeartFindingEditor extends BaseElement {
         <span>${classes[live.cls] ?? live.cls}</span>
         <span>${publications[f.publication_state] ?? f.publication_state}</span>
         <span>${verifications[f.verification_status] ?? f.verification_status}</span>
+        ${f.client_fix_declaration
+          ? html`<span class="peart-client-declaration-chip"
+              title=${f.client_fix_declaration.note || ""}>
+              ${this.t("findingDetail.clientDeclarationHeading")}:
+              ${clientFixStateLabels()[f.client_fix_declaration.state] ?? f.client_fix_declaration.state}
+            </span>`
+          : ""}
         ${f.remediation_due_on
           ? html`<span class=${f.is_overdue ? "peart-finding-overdue-notice" : ""}>
               ${this.t("findingEditor.remediationDuePrefix")} ${f.remediation_due_on}

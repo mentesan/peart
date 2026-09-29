@@ -148,6 +148,12 @@ type findingResponse struct {
 	// nil); populated in newFindingResponse via store.GetFindingRevisionByID once task 5.7 (Publish)
 	// gives that a real row to read.
 	PublishedRevision *findingRevisionResponse `json:"published_revision,omitempty"`
+
+	// ClientFixDeclaration is the client's own latest statement about this finding, or absent when
+	// they have said nothing (ADR 0021). It is shown to the pentester as input for deciding what to
+	// reverify, and it is neither verification_status nor disposition: those two are the
+	// consultancy's, and nothing here writes to either.
+	ClientFixDeclaration *clientFixDeclarationResponse `json:"client_fix_declaration,omitempty"`
 }
 
 // findingRevisionResponse is api/openapi.yaml's FindingRevision schema, shared by the Finding
@@ -228,6 +234,16 @@ func newFindingSummaryResponse(ctx context.Context, st *store.Store, f store.Fin
 	}, nil
 }
 
+// clientFixDeclarationResponse is one client statement as the internal surface reports it. The note
+// travels raw, like every other piece of content in this product: it is escaped on output, and the
+// fact that a client wrote it changes nothing about the rule, only about where it came from.
+type clientFixDeclarationResponse struct {
+	State           string `json:"state"`
+	Note            string `json:"note"`
+	DeclaredAt      string `json:"declared_at"`
+	DeclaredByLabel string `json:"declared_by_label"`
+}
+
 func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (findingResponse, error) {
 	summary, err := newFindingSummaryResponse(ctx, st, f)
 	if err != nil {
@@ -246,6 +262,21 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 		}
 		resp := newFindingRevisionResponse(rev)
 		publishedRevision = &resp
+	}
+
+	// Silence is absence, not a state: a client who has said nothing leaves this off the response
+	// entirely, so the screen can tell "nothing said" from "said and withdrawn".
+	var declaration *clientFixDeclarationResponse
+	switch latest, err := st.LatestClientFixDeclaration(ctx, f.ID); {
+	case err == nil:
+		declaration = &clientFixDeclarationResponse{
+			State: string(latest.State), Note: latest.Note,
+			DeclaredAt:      latest.DeclaredAt.Format(time.RFC3339),
+			DeclaredByLabel: latest.DeclaredByLabel,
+		}
+	case errors.Is(err, store.ErrNotFound):
+	default:
+		return findingResponse{}, err
 	}
 
 	return findingResponse{
@@ -273,6 +304,7 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 		LibraryItemVersion:     f.LibraryItemVersion,
 		Mappings:               mappings,
 		PublishedRevision:      publishedRevision,
+		ClientFixDeclaration:   declaration,
 	}, nil
 }
 

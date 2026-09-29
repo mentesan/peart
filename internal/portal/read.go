@@ -322,6 +322,20 @@ type PortalFinding struct {
 	Evidence                                               []PortalEvidenceRef
 	Retests                                                []PortalRetest
 	RevisionNumber                                         int
+	// ClientFixDeclaration is this client's own latest statement about the finding, or nil when
+	// they have said nothing. Read here so the screen can show what was last declared rather than
+	// making a client guess whether their own statement landed (ADR 0021).
+	ClientFixDeclaration *PortalClientFixDeclaration
+}
+
+// PortalClientFixDeclaration is the client's own statement, as their own screen reads it back. No
+// author id: the client is looking at their own client's declaration, and the label is what a reader
+// needs.
+type PortalClientFixDeclaration struct {
+	State           string
+	Note            string
+	DeclaredAt      string
+	DeclaredByLabel string
 }
 
 // findingListColumns and findingListJoin are shared by ListFindings and GetFinding: both start
@@ -533,8 +547,20 @@ func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID str
 		return PortalFinding{}, fmt.Errorf("portal: get finding %s: %w", findingID, err)
 	}
 
+	// The client's own statement, read through the writable store's own read method. Silence leaves
+	// it nil, so the screen can tell "never said anything" from "said and withdrew".
+	var declaration *PortalClientFixDeclaration
+	switch latest, dErr := r.declarations(ctx, findingID); {
+	case dErr == nil:
+		declaration = latest
+	case errors.Is(dErr, store.ErrNotFound):
+	default:
+		return PortalFinding{}, fmt.Errorf("portal: get finding %s: %w", findingID, dErr)
+	}
+
 	pf := PortalFinding{
 		PortalFindingSummary: newPortalFindingSummary(fr, snap),
+		ClientFixDeclaration: declaration,
 		DispositionReason:    dispositionReason,
 		ExecutiveSummary:     snap.ExecutiveSummary,
 		TechnicalDescription: snap.TechnicalDescription,
@@ -909,4 +935,21 @@ func (r *ReadService) ListNotifications(ctx context.Context, actor Actor) ([]Por
 		return nil, fmt.Errorf("portal: list notifications: %w", err)
 	}
 	return out, nil
+}
+
+// declarations reads the newest client declaration about findingID straight off the read-only
+// connection. It is a read, so it belongs on the read connection; the write path is elsewhere and
+// deliberately narrow (declare.go).
+func (r *ReadService) declarations(ctx context.Context, findingID string) (*PortalClientFixDeclaration, error) {
+	var state, note, declaredAt, label string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT state, note, declared_at, declared_by_label FROM client_fix_declaration
+		WHERE finding_id = ? ORDER BY declared_at DESC, id DESC LIMIT 1`, findingID,
+	).Scan(&state, &note, &declaredAt, &label)
+	if err != nil {
+		return nil, wrapNotFound(err)
+	}
+	return &PortalClientFixDeclaration{
+		State: state, Note: note, DeclaredAt: declaredAt, DeclaredByLabel: label,
+	}, nil
 }

@@ -21,6 +21,7 @@ caption
 chain_note
 challenge_id
 class
+client_fix_declaration
 client_name
 code
 cvss_score

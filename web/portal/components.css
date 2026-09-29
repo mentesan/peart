@@ -835,3 +835,21 @@
     width: calc(100vw - 2 * var(--space-4));
   }
 }
+
+/* The client's own declaration, set apart from the retest history above it on purpose: the two are
+   different kinds of statement, and ADR 0021 exists so that a reader never takes one for the other.
+   A rule of its own, not a shared card class, so the separation survives a restyle of the cards. */
+.peart-declaration {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-declaration-scope {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-declaration-empty {
+  color: var(--color-text-muted);
+}
