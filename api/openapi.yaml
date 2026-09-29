@@ -873,6 +873,19 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+    delete:
+      tags: [clients]
+      summary: Remove a client's portal access for good
+      description: >-
+        Removes the account row. Deactivating (PATCH is_active) is the everyday operation and keeps
+        the account listed; this one is the rare, explicit and irreversible one, and it is what makes
+        a client that once had portal access deletable again. The audit trail survives it:
+        audit_event.actor_user_id carries no foreign key and actor_label keeps the readable name.
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /clients/{clientId}/portal-accounts/{userId}/invite:
     parameters:
       - $ref: "#/components/parameters/ClientId"

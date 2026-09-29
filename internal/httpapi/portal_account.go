@@ -36,6 +36,8 @@ func RegisterPortalAccountRoutes(r *Router, st *store.Store, portalPublicURL str
 		patchPortalAccountHandler(st))
 	r.HandleFunc("POST /clients/{clientId}/portal-accounts/{userId}/invite", AdminOnly(),
 		reissuePortalInviteHandler(st, portalPublicURL))
+	r.HandleFunc("DELETE /clients/{clientId}/portal-accounts/{userId}", AdminOnly(),
+		deletePortalAccountHandler(st))
 }
 
 // portalAccountResponse is api/openapi.yaml's PortalAccount schema, and its field list is the
@@ -256,5 +258,33 @@ func reissuePortalInviteHandler(st *store.Store, portalPublicURL string) http.Ha
 			EnrolmentToken: token,
 			EnrolmentURL:   enrollURLPtr(portalPublicURL, token),
 		})
+	}
+}
+
+// deletePortalAccountHandler removes a client's portal account for good, which is the operation the
+// interface was missing: before it, a client that had ever been given portal access could not be
+// deleted at all, because nothing could clear what was holding it
+// (task A-PORTAL-ACCOUNT-CAN-BE-REMOVED-NOT-ONLY-SILENCED).
+//
+// Read before write, scoped by client, exactly as the patch handler does: an id belonging to
+// another client, or to an internal account, is a 404 here rather than something this route acts on.
+func deletePortalAccountHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		clientID, userID := r.PathValue("clientId"), r.PathValue("userId")
+
+		if _, err := st.GetPortalAccount(r.Context(), clientID, userID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		if err := st.DeletePortalAccount(r.Context(), store.AdminActor(actor.UserID), clientID, userID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

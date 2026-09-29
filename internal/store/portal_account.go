@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // PortalAccount is one client's portal account as the client screen needs to see it, and nothing
@@ -147,6 +149,68 @@ func (s *Store) SetPortalAccountActive(ctx context.Context, clientID, userID, ac
 	})
 	if err != nil {
 		return fmt.Errorf("store: set portal account %s active=%t: %w", userID, active, err)
+	}
+	return nil
+}
+
+// ErrPortalAccountHasHistory means DeletePortalAccount was refused because something declared ON
+// DELETE RESTRICT still points at the account.
+//
+// By construction nothing should: every RESTRICT reference to user_account is an artefact of the
+// internal surface (engagement, finding, evidence, retest, generated_report and the rest), and the
+// portal writes only sessions, audit rows, its own credential and its enrolment -- none of which
+// restricts. The refusal exists anyway because the alternative is trusting that survey to stay true
+// for every table anyone adds later, and trusting a survey is exactly how DeleteClient came to tell
+// operators that a client with no engagements had engagements
+// (task THE-REFUSAL-NAMES-WHAT-IS-HOLDING-THE-CLIENT).
+var ErrPortalAccountHasHistory = errors.New("store: portal account still has history and cannot be removed")
+
+// DeletePortalAccount hard-deletes the client account identified by userID under clientID.
+//
+// Removing is the rare and explicit operation; deactivating stays the everyday one. Revoking access
+// at the end of an engagement should not erase who had it, and a client cadastre created by mistake
+// should be able to leave (task A-PORTAL-ACCOUNT-CAN-BE-REMOVED-NOT-ONLY-SILENCED).
+//
+// The audit trail survives it, and that is a property of the schema rather than a hope:
+// audit_event.actor_user_id is a plain TEXT column with no foreign key, and actor_label carries the
+// readable name beside it -- the same design that lets an engagement purge leave its trail standing.
+// A removed account therefore stays legible in the trail as an id and a label that no longer name a
+// row, which is intended and is what internal/store/purge.go already does for its own siblings.
+//
+// The clause carries kind = 'client' for the same reason DeleteAccount carries kind = 'internal':
+// the two populations are administered on different screens, and a route that could reach across
+// would undo that separation silently.
+func (s *Store) DeletePortalAccount(ctx context.Context, actor domain.AuditActor, clientID, userID string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`DELETE FROM user_account WHERE id = ? AND client_id = ? AND kind = 'client'`,
+			userID, clientID,
+		)
+		if err != nil {
+			if isConstraintViolation(err) {
+				return ErrPortalAccountHasHistory
+			}
+			return fmt.Errorf("delete user_account: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
+			Action:      "account.portal_removed",
+			SubjectType: "user_account",
+			SubjectID:   userID,
+			Detail:      map[string]any{"client_id": clientID},
+		}))
+		return err
+	})
+	if err != nil {
+		for _, sentinel := range []error{ErrPortalAccountHasHistory, ErrNotFound} {
+			if errors.Is(err, sentinel) {
+				return sentinel
+			}
+		}
+		return fmt.Errorf("store: delete portal account %s: %w", userID, err)
 	}
 	return nil
 }

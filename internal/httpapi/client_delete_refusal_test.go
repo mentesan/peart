@@ -53,7 +53,7 @@ func TestDeleteClientRefusalsReachTheInterfaceApart(t *testing.T) {
 		wantDetail string
 	}{
 		{"an engagement holds it", withEngagement.ID, "client still has engagements"},
-		{"a portal account holds it", withPortalAccount.ID, "client still has portal accounts"},
+		{"a portal account holds it", withPortalAccount.ID, "client still has portal accounts; remove them first"},
 	}
 
 	for _, tt := range tests {

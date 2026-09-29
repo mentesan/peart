@@ -77,7 +77,9 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")
 	case errors.Is(err, store.ErrClientHasPortalAccounts):
-		return Conflict("client still has portal accounts")
+		return Conflict("client still has portal accounts; remove them first")
+	case errors.Is(err, store.ErrPortalAccountHasHistory):
+		return Conflict("portal account still has history and cannot be removed")
 	case errors.Is(err, store.ErrAssetHasPublishedFindings):
 		return ValidationFailed("validation failed", []FieldError{
 			{Field: "assetId", Code: "has_published_findings", Message: "asset has published findings and cannot be deleted"},
