@@ -31,3 +31,8 @@ The trail records identifiers and never content values. An audit record that cop
 would turn the audit table into a second, unencrypted copy of the most sensitive asset, so it records
 which record changed and by whom, not what the text said. When an engagement is purged, the destruction
 of its key is itself recorded, so the erasure leaves a trace even though the data it erased does not.
+
+An actor can outlive the account that names it. The actor's id and a readable label are written
+into the line itself, and neither is a foreign key, so removing a portal account, or purging an
+engagement, leaves those lines legible and attributed. A reader who looks up an actor and finds no
+matching account in the roster is seeing the design, not an inconsistency.

@@ -32,3 +32,8 @@ texto de um achado transformaria a tabela de auditoria numa segunda cópia não 
 sensível, então ela registra qual registro mudou e por quem, não o que o texto dizia. Quando um
 engajamento é expurgado, a destruição da chave dele é ela mesma registrada, então o apagamento deixa
 rastro mesmo que o dado que ele apagou não deixe.
+
+Um ator pode sobreviver à conta que o nomeia. O id do ator e um rótulo legível são escritos na
+própria linha, e nenhum dos dois é chave estrangeira, então remover uma conta de portal, ou
+expurgar um engajamento, deixa essas linhas legíveis e atribuídas. Quem procurar um ator e não
+encontrar conta correspondente no cadastro está vendo o desenho, e não uma inconsistência.
