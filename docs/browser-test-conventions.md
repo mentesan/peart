@@ -237,6 +237,22 @@ Antes do commit que muda caminho, parâmetro ou método de uma requisição do f
 os padrões sobre aquela URL (`grep -rn "URLPattern" internal/webtest | grep <trecho do caminho>`) e
 rode isolados os testes que os usam. Custa um minuto; esperar a rodada completa achar custa vinte.
 
+## Em componente Lit, estado e tela são momentos diferentes
+
+Atribuir uma propriedade reativa não atualiza o DOM na mesma hora: o Lit agenda a atualização, e ela
+acontece depois. Então ler o estado do componente e concluir alguma coisa sobre o que já dá para
+clicar é ler o relógio errado.
+
+Isso custou duas triagens nesta árvore. Numa delas, a suspeita era corrida entre a busca de clientes e
+a abertura da caixa de criação; a instrumentação leu `_clientId` no componente, achou definido em vinte
+de vinte, e a corrida foi declarada inexistente. `_clients` e `_clientId` são atribuídos no mesmo
+tick, e o que estava atrasado era o DOM. O conserto certo foi revertido por causa dessa leitura, e a
+intermitência continuou.
+
+Regra: toda pergunta da forma "isto já pode ser clicado, submetido, focado" se responde **no DOM**, e
+não no estado do componente. O que o estado responde é outra pergunta, "o dado já chegou", e as duas
+só coincidem depois que a atualização agendada rodou.
+
 ## Desfechos registrados (task TRIAGE-BROWSER-FLAKES, 2026-09-08)
 
 Dois vermelhos observados numa baseline limpa durante o trabalho da task NOTIFICATIONS-2, nenhum
