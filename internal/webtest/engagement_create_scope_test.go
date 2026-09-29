@@ -54,11 +54,35 @@ func openCreateDialog(app *App) chromedp.Tasks {
 			`Array.from(document.querySelectorAll("button"))
 				.find((b) => b.textContent.trim().toLowerCase().includes("engagement"))`,
 			`Array.from(document.querySelectorAll("button")).map((b) => b.textContent.trim()).join(" | ")`),
-		WaitFor("the create dialog's own title field", `(() => {
+		// The wait is for a dialog that can actually be submitted, not merely for one that is on
+		// screen, and the client picker is what separates the two (task
+		// THE-CREATE-DIALOG-FLAKE-GETS-A-MECHANISM).
+		//
+		// The picker is `required` and its options come from a fetch in the component's own
+		// connectedCallback. The dialog's markup, title field included, renders before that fetch
+		// lands, so waiting for the title field is satisfied while the picker still holds zero
+		// options. Clicking submit there does not submit: constraint validation refuses the form,
+		// no submit event is dispatched, no request leaves, and nothing is written anywhere the
+		// test can read -- an `invalid` event is not an application error, so the dialog shows no
+		// message and the page stays exactly where it was. That is the whole of the intermittent
+		// failure this helper used to produce about once in thirty runs.
+		//
+		// The option count is read from the DOM on purpose. The component's own _clients and
+		// _clientId are assigned in the same tick, so _clientId is already set while Lit's own
+		// re-render is still pending and the <select> is still empty: an earlier triage read that
+		// state, found it populated, and concluded there was no race. The state was right and the
+		// DOM was behind it. Only the DOM can answer whether this form can be submitted.
+		WaitFor("the create dialog's own title field and a client picker with options", `(() => {
 			const dlg = document.querySelector("dialog.peart-portfolio-create-dialog[open]");
+			const client = dlg && dlg.querySelector("#portfolio-create-client");
 			return {
-				done: !!dlg && !!dlg.querySelector("#portfolio-create-title"),
-				seen: dlg ? dlg.textContent.replace(/\s+/g, " ").trim().slice(0, 200) : "no dialog open",
+				done: !!dlg && !!dlg.querySelector("#portfolio-create-title") && !!client && client.options.length > 0,
+				seen: dlg
+					? {
+						clientOptions: client ? client.options.length : "no client picker",
+						text: dlg.textContent.replace(/\s+/g, " ").trim().slice(0, 160),
+					}
+					: "no dialog open",
 			};
 		})()`),
 	}
