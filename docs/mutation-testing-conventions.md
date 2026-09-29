@@ -137,6 +137,33 @@ revisão do teste que encontrou a fraqueza: em três foi uma mutação que passo
 (miniaturas, containment e controle confundido), e nos outros dois foi a suíte reprovando uma
 implementação correta (o rodapé recolhido e o `GET` novo).
 
+## O teste escrito em volta do defeito passa a defendê-lo
+
+Um teste escrito enquanto um defeito estava presente costuma gravar o defeito como expectativa, e a
+partir daí é ele que impede a correção. A cor não avisa: o teste fica verde, e continua verde
+enquanto o defeito existir.
+
+Dois casos medidos em 29/09/2026, os dois na mesma rota do portal:
+
+- Uma espera de navegador exigia exatamente 50 linhas na tabela de achados. 50 era o limite da rota,
+  e o limite era o fim da lista porque a rota cortava e respondia que não havia mais nada. Quando a
+  paginação passou a funcionar, a tabela mostrou as 56 publicadas e a espera reprovou a correção
+  (`a82089c`).
+- Uma asserção de unidade exigia `next_cursor` nulo, com o comentário explicando que paginar além do
+  corte não existia. Era a declaração do defeito em forma de teste (`d4d448c`).
+
+A pergunta que encontra os dois, e que é a primeira a fazer quando uma correção deixa um teste
+vermelho: **este teste afirma o comportamento desejado, ou o comportamento que havia?** Vermelho
+depois de uma correção tem duas explicações, e "a correção quebrou alguma coisa" é só uma delas.
+
+Na escrita, o que previne é declarar a origem de toda constante que vem de um limite, de um corte
+ou de um contorno, em vez de escrever só o número. "Quero 50 linhas" não se distingue de "cabem
+50 linhas"; "quero as 56 publicadas" se distingue sozinho.
+
+O reparo é reescrever o raciocínio, não trocar o número. Nos dois casos acima o comentário
+argumentava algo que tinha deixado de ser verdade, e um teste com constante nova e raciocínio velho
+volta a enganar quem ler.
+
 ## A mensagem importa tanto quanto a cor
 
 Mutação que reprova por timeout genérico é meia prova: no dia em que o defeito for real, quem depura
