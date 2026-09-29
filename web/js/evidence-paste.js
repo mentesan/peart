@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * extractPastedImageFile pulls a File out of a paste event's own clipboard data, however the source

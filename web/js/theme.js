@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * Theme preference, task REDESIGN-LOGIN.

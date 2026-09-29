@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // CONTENT_FIELD_KEYS are FindingInput's plain string fields (api/openapi.yaml); always sendable as
 // an empty string with no ambiguity, per this codebase's own convention that "empty" and "not

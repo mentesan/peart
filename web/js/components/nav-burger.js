@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 import { html, svg } from "lit";
 import { BaseElement } from "../base.js";
 import { OPEN_CLASS } from "../nav-state.js";

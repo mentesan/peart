@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * PEART internal API client (api/openapi.yaml). Every page under web/ that needs server data goes

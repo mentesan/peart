@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Registers <peart-severity-badge> and <peart-list-state>: both are used purely declaratively below,
 // so importing them for their customElements.define side effect is all this page needs from them.

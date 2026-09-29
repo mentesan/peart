@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * The browser's own "leave site?" prompt, driven by whoever has unsaved work.

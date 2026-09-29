@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * The internal surface's own interface string catalogue runtime (docs/prd.md section 16). This is

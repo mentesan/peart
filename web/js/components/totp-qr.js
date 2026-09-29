@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 import { qrcode } from "/vendor/qrcode-generator/qrcode.mjs";
 
 /** cellPixels is the on-screen size of one QR module, chosen so a typical TOTP otpauth:// URI (well

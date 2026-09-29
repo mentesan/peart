@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * The navigation rail's own browser-remembered state (task REDESIGN-NAV, extended by task NAV-2):

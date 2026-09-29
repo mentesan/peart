@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * The notification centre's own browser-remembered read state (task NOTIFICATIONS-2): a single

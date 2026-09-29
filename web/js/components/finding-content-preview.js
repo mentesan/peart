@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 import { html } from "lit";
 import { t } from "../i18n.js";
 import { fieldLabels } from "../labels.js";

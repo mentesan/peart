@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * Task SIZE-MEM-1's own pixel-exact, per-key textarea size memory, replacing Fase 22's own

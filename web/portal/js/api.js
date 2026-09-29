@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * PEART client portal API client (api/openapi-portal.yaml). Every portal page that needs server

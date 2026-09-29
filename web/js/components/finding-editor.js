@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 import { html, nothing } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";

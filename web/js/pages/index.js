@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 import * as api from "/js/api.js";
 
 // docs/ux-flows.md section 3: "qualquer rota redireciona para a configuração inicial" while no

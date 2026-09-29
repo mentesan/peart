@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 import { html, LitElement } from "lit";
 import { ensureCatalogLoaded, t } from "./i18n.js";
 import { applyStoredTheme } from "./theme.js";

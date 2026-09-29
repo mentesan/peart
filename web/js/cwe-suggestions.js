@@ -1,4 +1,5 @@
 // @ts-check
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * CWE entries offered as suggestions when curating a finding's own mappings: the cause-and-defence
