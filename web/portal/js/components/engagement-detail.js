@@ -48,6 +48,8 @@ export class PeartEngagementDetail extends BaseElement {
     _severityFilter: { state: true },
     _classFilter: { state: true },
     _verificationFilter: { state: true },
+    _sortColumn: { state: true },
+    _sortDescending: { state: true },
     _reports: { state: true },
     _reportsState: { state: true },
   };
@@ -67,6 +69,13 @@ export class PeartEngagementDetail extends BaseElement {
     this._severityFilter = "";
     this._classFilter = "";
     this._verificationFilter = "";
+    /**
+     * Which column the reader asked to sort by, and in which direction. Empty means the order the
+     * server sent, which is severity worst-first.
+     * @type {""|"display_id"|"title"|"severity"|"class"|"verification_status"}
+     */
+    this._sortColumn = "";
+    this._sortDescending = false;
     /** @type {import("/js/api.js").PortalReport[]} */
     this._reports = [];
     /** @type {"loading"|"loaded"|"error"} */
@@ -104,6 +113,10 @@ export class PeartEngagementDetail extends BaseElement {
         class: this._classFilter || undefined,
         verification_status: this._verificationFilter || undefined,
       });
+      // The whole list, every page of it, before anything is rendered. Sorting in the browser is
+      // only honest because of this line: it sorts everything the reader can see, not the page that
+      // happened to arrive. If pagination ever becomes real here, client-side sorting starts lying
+      // and has to go with it (task THE-CLIENT-SEES-THE-WORST-FIRST-AND-CAN-REORDER).
       this._findings = await api.collectAllPages(pager);
       this._findingsState = "loaded";
     } catch {
@@ -256,12 +269,16 @@ export class PeartEngagementDetail extends BaseElement {
               <table class="peart-table">
                 <thead>
                   <tr>
-                    <th>${this.t("common.id")}</th><th>${this.t("field.title")}</th><th>${this.t("field.severity")}</th>
-                    <th>${this.t("field.class")}</th><th>${this.t("common.verificationLabel")}</th><th></th>
+                    ${this._sortableHeader("display_id", this.t("common.id"))}
+                    ${this._sortableHeader("title", this.t("field.title"))}
+                    ${this._sortableHeader("severity", this.t("field.severity"))}
+                    ${this._sortableHeader("class", this.t("field.class"))}
+                    ${this._sortableHeader("verification_status", this.t("common.verificationLabel"))}
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  ${this._findings.map((f) => html`
+                  ${this._sortedFindings().map((f) => html`
                     <tr>
                       <td>${f.display_id}</td>
                       <td>
@@ -284,6 +301,89 @@ export class PeartEngagementDetail extends BaseElement {
               </table>
               </div>
             `}
+    `;
+  }
+
+  /**
+   * How bad each severity is, which is the order a reader needs and is not the order the labels sort
+   * in. Built from the values the API sends, and kept next to the sort that uses it: sorting the
+   * visible label as text would put "info" between "high" and "low" and read plausibly enough in a
+   * quick visual check to survive one.
+   */
+  static SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+
+  /**
+   * Sorts on the column the reader asked for, over the whole list. Untouched, it returns what the
+   * server sent, which is already severity worst-first -- the default matters more than this does,
+   * because most people never click a header at all.
+   *
+   * Severity compares by rank and everything else by its visible text, because what a reader sorting
+   * "Class" means is the words they can see. The comparison is locale-aware for the same reason.
+   *
+   * Sorted on a copy: _findings is what the loader owns, and sorting it in place would make the
+   * order depend on how many times this has run.
+   * @returns {import("/js/api.js").PortalFindingSummary[]}
+   */
+  _sortedFindings() {
+    if (!this._sortColumn) return this._findings;
+    const severities = severityLabels();
+    const classes = classLabels();
+    const verifications = verificationLabels();
+    const rank = (/** @type {import("/js/api.js").PortalFindingSummary} */ f) => {
+      const sev = f.severity_adjusted ?? f.severity;
+      const r = PeartPortalEngagementDetail.SEVERITY_RANK[sev];
+      return r === undefined ? Object.keys(PeartPortalEngagementDetail.SEVERITY_RANK).length : r;
+    };
+    const text = (/** @type {import("/js/api.js").PortalFindingSummary} */ f) => {
+      switch (this._sortColumn) {
+        case "display_id": return f.display_id ?? "";
+        case "title": return f.title ?? "";
+        case "class": return classes[f.class] ?? f.class ?? "";
+        case "verification_status":
+          return verifications[f.verification_status] ?? f.verification_status ?? "";
+        default: return severities[f.severity_adjusted ?? f.severity] ?? "";
+      }
+    };
+    const sorted = [...this._findings].sort((a, b) => {
+      const cmp = this._sortColumn === "severity"
+        ? rank(a) - rank(b)
+        : text(a).localeCompare(text(b));
+      // display_id breaks every tie, so two sorts of the same list agree with each other.
+      return cmp !== 0 ? cmp : (a.display_id ?? "").localeCompare(b.display_id ?? "");
+    });
+    return this._sortDescending ? sorted.reverse() : sorted;
+  }
+
+  /** @param {"display_id"|"title"|"severity"|"class"|"verification_status"} column */
+  _sortBy(column) {
+    if (this._sortColumn === column) {
+      this._sortDescending = !this._sortDescending;
+      return;
+    }
+    this._sortColumn = column;
+    this._sortDescending = false;
+  }
+
+  /**
+   * One sortable column header. The header is a button rather than a cell with a click handler, so
+   * it is reachable by keyboard and announced as the control it is, and aria-sort tells a screen
+   * reader which column is ordering the table and in which direction.
+   * @param {"display_id"|"title"|"severity"|"class"|"verification_status"} column
+   * @param {string} label
+   */
+  _sortableHeader(column, label) {
+    const active = this._sortColumn === column;
+    const ariaSort = active ? (this._sortDescending ? "descending" : "ascending") : "none";
+    return html`
+      <th aria-sort=${ariaSort}>
+        <button type="button" class="peart-sort-header ${active ? "peart-sort-header--active" : ""}"
+          data-sort-column=${column} @click=${() => this._sortBy(column)}>
+          ${label}
+          <span class="peart-sort-indicator" aria-hidden="true">
+            ${active ? (this._sortDescending ? "\u25BE" : "\u25B4") : ""}
+          </span>
+        </button>
+      </th>
     `;
   }
 

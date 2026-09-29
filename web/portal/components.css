@@ -345,6 +345,38 @@
   color: var(--color-text-muted);
 }
 
+/* A sortable column header is a button, not a cell that happens to respond to clicks: that is what
+ * makes it reachable by keyboard and announced as a control. It is painted to look like the header
+ * text it replaces, so the table reads the same as before to someone who never sorts anything. */
+.peart-sort-header {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.peart-sort-header:hover {
+  color: var(--color-text);
+}
+
+.peart-sort-header--active {
+  color: var(--color-text);
+}
+
+/* Reserves the arrow's width on every header, so choosing a column does not shift the ones beside
+ * it sideways. */
+.peart-sort-indicator {
+  display: inline-block;
+  min-width: 0.75em;
+  font-size: 0.75em;
+}
+
 .peart-table tbody tr:hover {
   background: var(--color-surface);
 }
