@@ -3,6 +3,7 @@
 package portal
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -209,11 +210,6 @@ func TestFindingsBadCursorIsRefused(t *testing.T) {
 			query:  url.Values{"limit": {"50"}, "cursor": {good}, "severity": {"high"}},
 			reason: "an offset into the unfiltered list points somewhere else entirely in the filtered one",
 		},
-		{
-			name:   "valid token, different limit",
-			query:  url.Values{"limit": {"25"}, "cursor": {good}},
-			reason: "an offset only means something against the page size that produced it",
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -266,5 +262,169 @@ func TestFindingsFilterSurvivesEveryPage(t *testing.T) {
 				" through the walk, so a client paging a filtered list gets other severities mixed in",
 				i, id)
 		}
+	}
+}
+
+// TestFindingsCursorSurvivesAChangeOfLimit is criterion 3 of task
+// THE-CURSOR-NAMES-A-PLACE-NOT-A-COUNT, and it replaces the "valid token, different limit" subtest
+// of TestFindingsBadCursorIsRefused, which required a 400 for exactly this request.
+//
+// That refusal was right when the cursor carried an offset, because an offset means nothing except
+// against the page size that produced it. A place in the order means the same thing at any page
+// size, so this is now an ordinary request, and anyone integrating against an opaque token would
+// expect it to work.
+func TestFindingsCursorSurvivesAChangeOfLimit(t *testing.T) {
+	h := newPortalTestHarness(t)
+	fx := h.newFixture(t, "acme")
+	publishFindings(t, h, fx, 120, "")
+
+	whole := idsOf(getFindingsPage(t, h, fx, url.Values{"limit": {"200"}}))
+	if len(whole) != 120 {
+		t.Fatalf("the reference list has %d items, want 120", len(whole))
+	}
+
+	// Pages of 50, then 25, then whatever is left: the walk changes page size twice in the middle.
+	var walked []string
+	query := url.Values{"limit": {"50"}}
+	for i, limit := range []string{"50", "25", "200"} {
+		query.Set("limit", limit)
+		page := getFindingsPage(t, h, fx, query)
+		walked = append(walked, idsOf(page)...)
+		if page.NextCursor == nil {
+			if i == 0 {
+				t.Fatal("the first page of 120 findings announces nothing to follow")
+			}
+			break
+		}
+		query.Set("cursor", *page.NextCursor)
+	}
+
+	if len(walked) != len(whole) {
+		t.Fatalf("walking with the page size changing gave %d findings, want %d", len(walked), len(whole))
+	}
+	for i := range whole {
+		if walked[i] != whole[i] {
+			t.Fatalf("the walk disagrees with the whole list at position %d: got %s, want %s."+
+				" A cursor that names a place has to mean the same place whatever page size asks for it",
+				i, walked[i], whole[i])
+		}
+	}
+}
+
+// unpublishFinding takes one finding out of the published list the way a withdrawal would, by raw
+// SQL: no store method unpublishes today, and what this test needs is the state, not the path to it.
+func unpublishFinding(t *testing.T, h *portalTestHarness, findingID string) {
+	t.Helper()
+	res, err := h.db.ExecContext(context.Background(),
+		`UPDATE finding SET published_revision_id = NULL WHERE id = ?`, findingID)
+	if err != nil {
+		t.Fatalf("unpublish %s: %v", findingID, err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		t.Fatalf("unpublish %s affected %d rows, want 1", findingID, n)
+	}
+}
+
+// TestFindingsWalkSurvivesTheListShrinking is criterion 1, and the whole point of the task.
+//
+// The trap this has to avoid is measuring a walk over a list that does not move: an offset and a
+// place behave identically there, so a test that never touches the list passes under both designs
+// and proves nothing. So a finding inside the first page is withdrawn after that page is served and
+// before the next one is asked for.
+//
+// With an offset, every finding after the withdrawn one shifts one place up, the item that had been
+// at the offset is stepped straight over, and the walk comes back one short with no error anywhere.
+func TestFindingsWalkSurvivesTheListShrinking(t *testing.T) {
+	h := newPortalTestHarness(t)
+	fx := h.newFixture(t, "acme")
+	publishFindings(t, h, fx, 120, "")
+
+	before := idsOf(getFindingsPage(t, h, fx, url.Values{"limit": {"200"}}))
+	if len(before) != 120 {
+		t.Fatalf("the reference list has %d items, want 120", len(before))
+	}
+
+	first := getFindingsPage(t, h, fx, url.Values{"limit": {"50"}})
+	if first.NextCursor == nil {
+		t.Fatal("the first page of 120 findings announces nothing to follow")
+	}
+
+	// Withdrawn from inside the page already served, which is what shifts everything after it.
+	withdrawn := idsOf(first)[10]
+	unpublishFinding(t, h, withdrawn)
+
+	walked := idsOf(first)
+	query := url.Values{"limit": {"50"}, "cursor": {*first.NextCursor}}
+	for pages := 1; ; pages++ {
+		page := getFindingsPage(t, h, fx, query)
+		walked = append(walked, idsOf(page)...)
+		if page.NextCursor == nil {
+			break
+		}
+		if pages > 50 {
+			t.Fatalf("followed %d pages without reaching a null cursor", pages)
+		}
+		query.Set("cursor", *page.NextCursor)
+	}
+
+	// What the reader should end up with is the whole list as it stood when the walk began. The
+	// withdrawn finding counts: it was inside the page already delivered, so it reached the reader
+	// before it went away, and nothing after it may move as a result.
+	seen := map[string]int{}
+	for _, id := range walked {
+		seen[id]++
+	}
+	for id, n := range seen {
+		if n > 1 {
+			t.Errorf("finding %s was served %d times: a walk must not repeat", id, n)
+		}
+	}
+	var missing []string
+	for _, id := range before {
+		if id != withdrawn && seen[id] == 0 {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		t.Errorf("the walk skipped %d finding(s) that existed throughout it: %v. Nobody gets an error"+
+			" for this -- the list simply arrives short, looking complete, which is the defect a"+
+			" cursor that counts what went before cannot avoid", len(missing), missing)
+	}
+	if len(walked) != len(before) {
+		t.Errorf("the walk returned %d findings, want %d", len(walked), len(before))
+	}
+	for i := range before {
+		if i < len(walked) && walked[i] != before[i] {
+			t.Fatalf("the walk disagrees with the list it started from at position %d: got %s, want %s",
+				i, walked[i], before[i])
+		}
+	}
+}
+
+// TestFindingsCursorSurvivesItsOwnItemLeaving is criterion 2 and contract 7. The cursor names a
+// place in an order, not a row in a table, so the finding it names is allowed to disappear.
+func TestFindingsCursorSurvivesItsOwnItemLeaving(t *testing.T) {
+	h := newPortalTestHarness(t)
+	fx := h.newFixture(t, "acme")
+	publishFindings(t, h, fx, 120, "")
+
+	before := idsOf(getFindingsPage(t, h, fx, url.Values{"limit": {"200"}}))
+	first := getFindingsPage(t, h, fx, url.Values{"limit": {"50"}})
+	if first.NextCursor == nil {
+		t.Fatal("the first page of 120 findings announces nothing to follow")
+	}
+
+	// The last item of the first page is exactly the one the cursor names.
+	named := idsOf(first)[len(first.Items)-1]
+	unpublishFinding(t, h, named)
+
+	second := getFindingsPage(t, h, fx, url.Values{"limit": {"50"}, "cursor": {*first.NextCursor}})
+	if len(second.Items) == 0 {
+		t.Fatal("the page after a cursor whose own finding was withdrawn came back empty: the cursor" +
+			" names a position in the order, and that position still has 70 findings past it")
+	}
+	if got, want := idsOf(second)[0], before[50]; got != want {
+		t.Errorf("the page after the withdrawn cursor item starts at %s, want %s: resuming looks for"+
+			" the first finding past that place, so losing the named one changes nothing", got, want)
 	}
 }

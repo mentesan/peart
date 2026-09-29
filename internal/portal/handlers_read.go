@@ -197,20 +197,30 @@ func parseLimit(r *http.Request) int {
 	return n
 }
 
-// findingsCursor is the position a continuation token carries, plus the fingerprint of the request
-// that issued it.
+// findingsCursor is the place a continuation token names, plus the fingerprint of the request that
+// issued it.
 //
-// The position is an offset into the total order ReadService.ListFindings already produces
-// (severity, then display identifier -- sortBySeverityThenDisplayID). It is an offset because that
-// is what the service's shape allows today: severity lives inside fr.snapshot's JSON, so the order
-// is decided in Go over a slice the service materialises whole, and there is no column to key off.
+// A place, not a count. It carries the last item served -- its gravity and its display identifier,
+// which is exactly the key ReadService.ListFindings already sorts by -- and the next page begins at
+// the first item strictly after it.
 //
-// The token is opaque to the client, and that is the decision, not the encoding. On the day this
-// ordering descends into SQL -- severity in a column, a real keyset -- the inside of this struct
-// changes and no client notices. A page number or a visible offset would make that same change a
-// breaking one.
+// It used to carry an offset, and an offset is a count of what went before rather than a position in
+// the list. A finding that stopped being published between two requests shifted everything after it
+// one place up, so the item at that offset was silently skipped and the walk came back short with
+// nobody the wiser (task THE-CURSOR-NAMES-A-PLACE-NOT-A-COUNT). It is a narrow window, milliseconds
+// wide, and it is the same defect this series has been removing everywhere else: a list that arrives
+// incomplete looking complete.
+//
+// Naming a place has a second effect that falls out for free: the item the cursor names does not
+// have to still exist. Resuming looks for the first item past that position in the order, so a
+// cursor whose own finding was unpublished keeps working rather than refusing or repeating.
+//
+// The token stays opaque to the client. On the day this ordering descends into SQL -- severity in a
+// column, a real keyset -- this pair is already the key that keyset needs, and the change stops
+// being visible to anyone outside.
 type findingsCursor struct {
-	Offset      int    `json:"offset"`
+	Gravity     int    `json:"gravity"`
+	DisplayID   string `json:"display_id"`
 	Fingerprint string `json:"fingerprint"`
 }
 
@@ -248,27 +258,49 @@ func decodeFindingsCursor(raw string) (findingsCursor, error) {
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return findingsCursor{}, errInvalidCursor
 	}
-	if c.Offset < 0 {
+	if c.Gravity < 0 {
 		return findingsCursor{}, errInvalidCursor
 	}
 	return c, nil
 }
 
+// resumeAfter returns the index of the first summary strictly past the place the cursor names, in
+// the order the list is already sorted in.
+//
+// Strictly past, by the same two-part key the sort uses, so the item the cursor named is never
+// served twice and the one after it is never skipped. Binary search because the slice is sorted:
+// the walk costs nothing extra beyond the read the service already did.
+//
+// A cursor pointing past everything returns len(summaries), which is an empty final page and not an
+// error: the list got shorter while it was being read, and there is honestly nothing left.
+func resumeAfter(summaries []PortalFindingSummary, c findingsCursor) int {
+	return sort.Search(len(summaries), func(i int) bool {
+		g := findingGravity(summaries[i])
+		if g != c.Gravity {
+			return g > c.Gravity
+		}
+		return summaries[i].DisplayID > c.DisplayID
+	})
+}
+
 // findingsFilterFingerprint identifies the result set a cursor was cut from: every filter that
-// changes which findings are in the list, plus the limit that decided where the cuts fall.
+// changes which findings are in the list, and nothing else.
 //
 // The severities are sorted first because ?severity=high&severity=low and ?severity=low&severity=high
 // select the same findings in the same order, and two requests that mean the same thing must not
-// disagree about whether a cursor belongs to them. The limit is included because the offset only
-// means something against the page size that produced it.
-func findingsFilterFingerprint(filter FindingFilter, limit int) string {
+// disagree about whether a cursor belongs to them.
+//
+// The limit used to be part of this, and is not any more. It belonged when the cursor carried an
+// offset, because an offset only means something against the page size that produced it; a place in
+// the order means the same thing at any page size. Changing limit mid-walk is now an ordinary,
+// valid request, which is what anyone integrating against an opaque cursor would expect.
+func findingsFilterFingerprint(filter FindingFilter) string {
 	severities := append([]string(nil), filter.Severity...)
 	sort.Strings(severities)
 	raw := strings.Join([]string{
 		strings.Join(severities, ","),
 		filter.Class,
 		filter.VerificationStatus,
-		strconv.Itoa(limit),
 	}, "\x00")
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:cursorChecksumBytes])
@@ -283,10 +315,12 @@ func findingsFilterFingerprint(filter FindingFilter, limit int) string {
 // that looked complete, and the front end's own collectAllPages, which follows next_cursor until it
 // comes back null, stopped after one page believing it had everything.
 //
-// A response from here now carries a cursor exactly when there is something past its last item, and
-// following that cursor returns the rest, in order, without repeating or skipping. A last page that
-// exactly fills the limit carries no cursor: there is nothing beyond it, and a token that leads only
-// to an empty page would be a second way of saying "the end" that every caller would have to learn.
+// A response from here carries a cursor exactly when there is something past its last item, and
+// following that cursor returns the rest, in order, without repeating or skipping -- including when
+// findings stopped being published between one request and the next, because the cursor names the
+// last item served rather than counting how many went before it. A last page that exactly fills the
+// limit carries no cursor: there is nothing beyond it, and a token that leads only to an empty page
+// would be a second way of saying "the end" that every caller would have to learn.
 //
 // Cost, unchanged and worth naming: each page still reads the whole engagement, because the service
 // materialises everything before it can order it. That is what already happened; what is different
@@ -300,21 +334,21 @@ func listFindingsHandler(readSvc *ReadService) http.HandlerFunc {
 			VerificationStatus: r.URL.Query().Get("verification_status"),
 		}
 		limit := parseLimit(r)
-		fingerprint := findingsFilterFingerprint(filter, limit)
+		fingerprint := findingsFilterFingerprint(filter)
 
-		offset := 0
+		var resume *findingsCursor
 		if raw := r.URL.Query().Get("cursor"); raw != "" {
 			c, err := decodeFindingsCursor(raw)
 			if err != nil || c.Fingerprint != fingerprint {
-				// Both halves refuse rather than restart. A cursor that does not decode and a cursor
-				// cut from a different filter have the same correct answer: there is no page this
-				// request can return, and silently serving the first one would be this task's own
-				// defect wearing different clothes.
+				// The two causes, and only these two: a token that does not survive its own checksum,
+				// and one cut from a different set of filters. Both refuse rather than restart,
+				// because neither has a correct page to return and silently serving the first one
+				// would be this task's own defect wearing different clothes.
 				WriteProblem(w, BadRequest(
 					"The cursor does not belong to this request. List again without a cursor."))
 				return
 			}
-			offset = c.Offset
+			resume = &c
 		}
 
 		summaries, err := readSvc.ListFindings(r.Context(), actor, r.PathValue("engagementId"), filter)
@@ -323,17 +357,18 @@ func listFindingsHandler(readSvc *ReadService) http.HandlerFunc {
 			return
 		}
 
-		// The list can shrink between two pages, when a finding stops being published. An offset
-		// past the end is then the truth about a list that got shorter, not a broken token, and the
-		// honest answer is an empty last page: no items, and nothing beyond them.
-		if offset > len(summaries) {
-			offset = len(summaries)
+		start := 0
+		if resume != nil {
+			start = resumeAfter(summaries, *resume)
 		}
-		page := summaries[offset:]
+		page := summaries[start:]
 		var next *string
 		if len(page) > limit {
 			page = page[:limit]
-			token := encodeFindingsCursor(findingsCursor{Offset: offset + limit, Fingerprint: fingerprint})
+			last := page[len(page)-1]
+			token := encodeFindingsCursor(findingsCursor{
+				Gravity: findingGravity(last), DisplayID: last.DisplayID, Fingerprint: fingerprint,
+			})
 			next = &token
 		}
 

@@ -224,8 +224,10 @@ async function requestBlob(method, path) {
  * it as a real generator in the first place.
  *
  * A cursor is opaque and is sent back exactly as it arrived. Nothing here inspects or builds one:
- * the server refuses a token it did not issue for this request with a 400, and that refusal is
- * meant to surface, not to be retried without the cursor.
+ * the server refuses a token that fails its own checksum, or one issued under different filters,
+ * with a 400, and that refusal is meant to surface rather than be retried without the cursor. Those
+ * two are the only causes; a list that gains or loses findings mid-walk is not one of them, because
+ * the cursor names a place in the order rather than a count of what came before it.
  * @param {string} path
  * @param {Record<string, unknown>} [params]
  * @returns {AsyncGenerator<any[], void, void>}

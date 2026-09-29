@@ -312,7 +312,7 @@
   "engagementDetail.bytesSuffix": "bytes",
   "engagementDetail.documentHeader": "Document",
   "engagementDetail.findingsEmpty": "No published finding matches these filters.",
-  "engagementDetail.findingsListChanged": "The list of findings changed while it was loading. Load it again to see all of them.",
+  "engagementDetail.findingsCouldNotContinue": "The list of findings could not be continued. Load it again.",
   "engagementDetail.findingsLoadError": "Could not load findings.",
   "engagementDetail.formatHeader": "Format",
   "engagementDetail.generatedAtHeader": "Generated at",

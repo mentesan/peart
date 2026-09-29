@@ -296,9 +296,11 @@ paths:
           in: query
           description: |
             Continuation token from a previous response's `next_cursor`. Opaque: return it exactly
-            as received. It is only valid for the same `severity`, `class`, `verification_status`
-            and `limit` that produced it; sent with any other combination, or altered, the request
-            is refused with 400 rather than answered with a page from a different list.
+            as received. It names the last item already served, not a count, so following it is
+            unaffected by findings being published or withdrawn between requests, and `limit` may
+            change from one page to the next. It is only valid for the same `severity`, `class` and
+            `verification_status` that produced it; sent with any other filters, or altered, the
+            request is refused with 400 rather than answered with a page from a different list.
           schema: { type: string }
       responses:
         "200":

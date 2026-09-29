@@ -434,19 +434,28 @@ var severityRank = map[string]int{
 // The severity is the EFFECTIVE one, so an adjusted finding sorts where the client sees it and not
 // where it was first filed. display_id breaks ties so two loads of the same list come out in the
 // same order; without it the screen looks shuffled for no reason a reader can name.
-func sortBySeverityThenDisplayID(summaries []PortalFindingSummary) {
-	rank := func(s PortalFindingSummary) int {
-		sev := s.Severity
-		if s.SeverityAdjusted != nil {
-			sev = *s.SeverityAdjusted
-		}
-		if r, ok := severityRank[sev]; ok {
-			return r
-		}
-		return len(severityRank)
+// findingGravity is one summary's place in severityRank, reading the adjusted severity when there is
+// one because that is the severity the client is shown.
+//
+// A package-level function rather than a closure inside the sort, because the cursor that resumes a
+// walk has to locate a position in this same order (task THE-CURSOR-NAMES-A-PLACE-NOT-A-COUNT). Two
+// copies of this rule would be two orders that agree until they do not, and the way that failure
+// shows up is a finding served twice or not at all -- which is the defect the cursor exists to
+// prevent. There is one rule, in one place, used by both.
+func findingGravity(s PortalFindingSummary) int {
+	sev := s.Severity
+	if s.SeverityAdjusted != nil {
+		sev = *s.SeverityAdjusted
 	}
+	if r, ok := severityRank[sev]; ok {
+		return r
+	}
+	return len(severityRank)
+}
+
+func sortBySeverityThenDisplayID(summaries []PortalFindingSummary) {
 	sort.SliceStable(summaries, func(i, j int) bool {
-		if ri, rj := rank(summaries[i]), rank(summaries[j]); ri != rj {
+		if ri, rj := findingGravity(summaries[i]), findingGravity(summaries[j]); ri != rj {
 			return ri < rj
 		}
 		return summaries[i].DisplayID < summaries[j].DisplayID

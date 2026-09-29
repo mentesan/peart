@@ -312,7 +312,7 @@
   "engagementDetail.bytesSuffix": "bytes",
   "engagementDetail.documentHeader": "Documento",
   "engagementDetail.findingsEmpty": "Nenhum achado publicado com esses filtros.",
-  "engagementDetail.findingsListChanged": "A lista de achados mudou enquanto carregava. Carregue de novo para ver todos.",
+  "engagementDetail.findingsCouldNotContinue": "Não foi possível continuar a lista de achados. Carregue de novo.",
   "engagementDetail.findingsLoadError": "Falha ao carregar os achados.",
   "engagementDetail.formatHeader": "Formato",
   "engagementDetail.generatedAtHeader": "Gerado em",

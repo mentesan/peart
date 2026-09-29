@@ -139,11 +139,17 @@ export class PeartEngagementDetail extends BaseElement {
       this._findings = await api.collectAllPages(pager);
       this._findingsState = "loaded";
     } catch (err) {
-      // A 400 from this route is the server refusing a continuation token: the list moved while it
-      // was being read. It gets its own sentence because the generic failure sends the reader
-      // looking for an outage, when what this needs is loading the list again.
+      // A 400 from this route is the server refusing a continuation token, for one of exactly two
+      // reasons: the token did not survive its own checksum, or it was issued under different
+      // filters. Neither is the list having changed -- publishing or withdrawing a finding changes
+      // no filter, and since the cursor names a place rather than a count, a list that changes does
+      // not disturb the walk at all (task THE-CURSOR-NAMES-A-PLACE-NOT-A-COUNT).
+      //
+      // So the message says what is true and invents no cause. It still gets its own sentence,
+      // because the generic failure sends the reader looking for an outage when what this needs is
+      // loading the list again.
       this._findingsError = err instanceof api.ApiError && err.status === 400
-        ? "engagementDetail.findingsListChanged"
+        ? "engagementDetail.findingsCouldNotContinue"
         : "engagementDetail.findingsLoadError";
       this._findingsState = "error";
     }
