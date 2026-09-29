@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -755,6 +755,45 @@ wordmark-home-guard: ## Fail if a portal page carries the identity component wit
 		exit 1; \
 	fi
 
+.PHONY: catalogue-licence-guard
+catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identifier for its directory
+	@bad=0; \
+	for f in $$(git ls-files 'catalogs/*.yaml' 'catalogs/*.yml'); do \
+		case "$$f" in \
+			catalogs/crosswalks/*) want=CC-BY-4.0 ;; \
+			*) want=CC-BY-SA-4.0 ;; \
+		esac; \
+		got=$$(head -1 "$$f" | sed -n 's|^# SPDX-License-Identifier: ||p'); \
+		if [ -z "$$got" ]; then \
+			echo "$$f carries no licence header; expected: # SPDX-License-Identifier: $$want"; \
+			bad=1; \
+		elif [ "$$got" != "$$want" ]; then \
+			echo "$$f says $$got, expected $$want for its directory."; \
+			bad=1; \
+		fi; \
+	done; \
+	if [ "$$bad" -ne 0 ]; then \
+		echo; \
+		echo "(see the Makefile's 'catalogue-licence-guard' target) ADR 0019, decision 2, draws this"; \
+		echo "boundary and says why. Content under catalogs/ is CC-BY-SA-4.0 because part of it derives"; \
+		echo "from the OWASP WSTG 4.2 and ASVS 5.0, which are CC-BY-SA-4.0 and carry that obligation"; \
+		echo "forward. The crosswalks under catalogs/crosswalks/ are the declared exception: original"; \
+		echo "work of this project, CC-BY-4.0, so another tool can cite them without inheriting a"; \
+		echo "share-alike condition they have no source to owe."; \
+		echo; \
+		echo "The directory IS the declaration. A crosswalk kept anywhere else gets stamped with the"; \
+		echo "wrong licence and this guard agrees with the mistake, so put a new one in"; \
+		echo "catalogs/crosswalks/ rather than discovering that later."; \
+		echo; \
+		echo "A wrong identifier is worse than a missing one: it is a false legal claim shipped in the"; \
+		echo "tarball, while a missing one is only a gap. That is why this checks the value and not"; \
+		echo "merely the presence."; \
+		echo; \
+		echo "Go and JavaScript under catalogs/ are code and belong to licence-header-guard, which"; \
+		echo "expects AGPL-3.0-only. This target judges content only."; \
+		exit 1; \
+	fi
+
 .PHONY: portal-isolation-guard
 portal-isolation-guard: ## Fail if the portal unit stops denying itself the evidence directory or the master key
 	@bad=0; \
@@ -1171,6 +1210,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red licence-header-guard "carry no licence header"; restore $$f; green licence-header-guard; \
 	fi; \
 	verdict licence-header-guard "an authored file loses its SPDX header"; \
+	if ready catalogue-licence-guard; then \
+	f=catalogs/crosswalks/cwe-nist-800-53-rev5-1.0.yaml; save $$f; \
+	mutate $$f '1s|.*|# SPDX-License-Identifier: CC-BY-SA-4.0|'; \
+	red catalogue-licence-guard "expected CC-BY-4.0 for its directory"; restore $$f; green catalogue-licence-guard; \
+	fi; \
+	verdict catalogue-licence-guard "a crosswalk claims the share-alike licence"; \
 	if ready wordmark-home-guard; then \
 	f=web/portal/account.html; save $$f; \
 	mutate $$f 's|<a class="app-header-home" href="/">\(<img[^>]*>\)</a>|\1|'; \
