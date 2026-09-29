@@ -104,9 +104,90 @@ func TestPortalFindingsSortByClickAndReverse(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestPortalFindingsSortBySeverityUsesGravityNotAlphabet is the screen's own half of criterion 2.
-// Sorted as text the severities read critical, high, info, low, medium; by gravity info is last.
-func TestPortalFindingsSortBySeverityUsesGravityNotAlphabet(t *testing.T) {
+// sortStateExpr reads which column the table says is ordering it, straight off the DOM: the header
+// cell's own aria-sort, whether the button carries the active class, and whether the indicator has
+// any glyph in it. Three readings rather than one because they are three different promises to
+// three different readers, and a fix that marked the button and forgot aria-sort would leave a
+// screen reader with the old lie.
+const sortStateExpr = `Array.from(document.querySelectorAll(".peart-table thead th"))
+	.map((th) => {
+		const btn = th.querySelector(".peart-sort-header");
+		const ind = th.querySelector(".peart-sort-indicator");
+		return {
+			column: btn ? btn.getAttribute("data-sort-column") : null,
+			ariaSort: th.getAttribute("aria-sort"),
+			active: btn ? btn.classList.contains("peart-sort-header--active") : false,
+			indicator: ind ? ind.textContent.trim() : "",
+		};
+	})`
+
+// sortHeaderState is one header column as the screen presents it.
+type sortHeaderState struct {
+	Column    string `json:"column"`
+	AriaSort  string `json:"ariaSort"`
+	Active    bool   `json:"active"`
+	Indicator string `json:"indicator"`
+}
+
+// TestPortalFindingsSortSeverityIsMarkedBeforeAnyClick is criterion 1. The component used to be born
+// claiming no column ordered the table while severity plainly did, and that gap is the whole of the
+// reported defect: a reader clicking Severity was asking for the order they already had.
+func TestPortalFindingsSortSeverityIsMarkedBeforeAnyClick(t *testing.T) {
+	webtest.RequireChrome(t)
+	app := New(t)
+	tenant := app.Demo.TenantA
+
+	publishFindingWithSeverity(t, app, tenant.EngagementID, "Crítico", domain.SeverityCritical)
+	publishFindingWithSeverity(t, app, tenant.EngagementID, "Informativo", domain.SeverityInfo)
+
+	ctx, watcher := newBrowserContext(t)
+
+	var headers []sortHeaderState
+	if err := chromedp.Run(ctx,
+		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
+		webtest.WaitFor("the findings table with every seeded finding", `(() => {
+			const rows = document.querySelectorAll(".peart-table tbody tr");
+			return {done: rows.length === 3, seen: {rows: rows.length}};
+		})()`),
+		// Read before touching anything at all. The subject of this test is the state the reader is
+		// handed, and a click of any kind would destroy it.
+		chromedp.Evaluate(sortStateExpr, &headers),
+	); err != nil {
+		t.Fatalf("chromedp.Run (load the findings table): %v", err)
+	}
+
+	if len(headers) == 0 {
+		t.Fatal("no sortable headers found; the rest of this test would pass over an empty list")
+	}
+	for _, h := range headers {
+		wantMarked := h.Column == "severity"
+		marked := h.AriaSort != "none" && h.AriaSort != ""
+		if marked != wantMarked {
+			t.Errorf("on a clean load the %q header reads aria-sort=%q; severity orders this table and"+
+				" every other column does not, and a header that says otherwise is describing a screen"+
+				" that is not there", h.Column, h.AriaSort)
+		}
+		if h.Active != wantMarked {
+			t.Errorf("on a clean load the %q header active=%v, want %v", h.Column, h.Active, wantMarked)
+		}
+		if (h.Indicator != "") != wantMarked {
+			t.Errorf("on a clean load the %q header shows the indicator %q, want %v",
+				h.Column, h.Indicator, wantMarked)
+		}
+	}
+	watcher.Assert(t)
+}
+
+// TestPortalFindingsSortSeverityClickInverts is criterion 2, and it replaces
+// TestPortalFindingsSortBySeverityUsesGravityNotAlphabet, which asserted the order after one click
+// on Severity and nothing before it. That order was the one the server had already sent, so the old
+// test passed with the click doing nothing whatsoever -- and it did pass, for as long as the defect
+// existed. A criterion cannot be satisfied by the very thing it judges.
+//
+// So both states are read, and the assertion is the difference between them. Severity is already the
+// active column, so the click inverts: the worst-first list comes back best-first.
+func TestPortalFindingsSortSeverityClickInverts(t *testing.T) {
 	webtest.RequireChrome(t)
 	app := New(t)
 	tenant := app.Demo.TenantA
@@ -117,7 +198,7 @@ func TestPortalFindingsSortBySeverityUsesGravityNotAlphabet(t *testing.T) {
 
 	ctx, watcher := newBrowserContext(t)
 
-	var order []string
+	var before, after []string
 	if err := chromedp.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
@@ -125,16 +206,95 @@ func TestPortalFindingsSortBySeverityUsesGravityNotAlphabet(t *testing.T) {
 			const rows = document.querySelectorAll(".peart-table tbody tr");
 			return {done: rows.length === 4, seen: {rows: rows.length}};
 		})()`),
+		chromedp.Evaluate(severityColumnExpr, &before),
 		webtest.ClickWhenStill(`.peart-sort-header[data-sort-column="severity"]`),
-		chromedp.Evaluate(severityColumnExpr, &order),
+		webtest.WaitFor("the severity column to change order", `(() => {
+			const read = Array.from(document.querySelectorAll(".peart-table tbody tr"))
+				.map((tr) => {
+					const badge = tr.querySelector(".peart-severity-badge");
+					const cls = badge
+						? Array.from(badge.classList).find((c) => c.startsWith("peart-severity-badge--"))
+						: null;
+					return cls ? cls.replace("peart-severity-badge--", "") : "?";
+				});
+			return {done: read[0] === "info", seen: {order: read}};
+		})()`),
+		chromedp.Evaluate(severityColumnExpr, &after),
 	); err != nil {
-		t.Fatalf("chromedp.Run (sort by severity): %v", err)
+		t.Fatalf("chromedp.Run (click severity): %v", err)
+	}
+
+	wantBefore := []string{"critical", "high", "medium", "info"}
+	if strings.Join(before, ",") != strings.Join(wantBefore, ",") {
+		t.Fatalf("before the click the column reads %v, want %v: the comparison below is only"+
+			" meaningful against a known starting order", before, wantBefore)
+	}
+	if !isReverseOf(after, before) {
+		t.Errorf("clicking Severity gave %v; want the reverse of %v. Severity already orders this"+
+			" table, so a click asks to turn it around, and an implementation that re-applies the"+
+			" order it already had leaves the screen exactly as it was and looks broken to the"+
+			" person who clicked", after, before)
+	}
+	watcher.Assert(t)
+}
+
+// TestPortalFindingsSortSeverityReturnsToGravityFromAnotherColumn is criterion 3. Inverting is the
+// right answer only when severity is already the active column; arriving from Title it has to sort,
+// worst first. Without this, "Severity only ever toggles" would pass criterion 2 perfectly.
+func TestPortalFindingsSortSeverityReturnsToGravityFromAnotherColumn(t *testing.T) {
+	webtest.RequireChrome(t)
+	app := New(t)
+	tenant := app.Demo.TenantA
+
+	publishFindingWithSeverity(t, app, tenant.EngagementID, "Crítico", domain.SeverityCritical)
+	publishFindingWithSeverity(t, app, tenant.EngagementID, "Informativo", domain.SeverityInfo)
+	publishFindingWithSeverity(t, app, tenant.EngagementID, "Médio", domain.SeverityMedium)
+
+	ctx, watcher := newBrowserContext(t)
+
+	var afterTitle, afterSeverity []string
+	if err := chromedp.Run(ctx,
+		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
+		webtest.WaitFor("the findings table with every seeded finding", `(() => {
+			const rows = document.querySelectorAll(".peart-table tbody tr");
+			return {done: rows.length === 4, seen: {rows: rows.length}};
+		})()`),
+		webtest.ClickWhenStill(`.peart-sort-header[data-sort-column="title"]`),
+		webtest.WaitFor("the table to be ordered by title", `(() => {
+			const th = Array.from(document.querySelectorAll(".peart-table thead th"))
+				.find((c) => c.querySelector('[data-sort-column="title"]'));
+			return {done: th !== undefined && th.getAttribute("aria-sort") === "ascending",
+				seen: {ariaSort: th ? th.getAttribute("aria-sort") : "no title header"}};
+		})()`),
+		chromedp.Evaluate(severityColumnExpr, &afterTitle),
+		webtest.ClickWhenStill(`.peart-sort-header[data-sort-column="severity"]`),
+		webtest.WaitFor("the table to be back on gravity, worst first", `(() => {
+			const read = Array.from(document.querySelectorAll(".peart-table tbody tr"))
+				.map((tr) => {
+					const badge = tr.querySelector(".peart-severity-badge");
+					const cls = badge
+						? Array.from(badge.classList).find((c) => c.startsWith("peart-severity-badge--"))
+						: null;
+					return cls ? cls.replace("peart-severity-badge--", "") : "?";
+				});
+			return {done: read[0] === "critical", seen: {order: read}};
+		})()`),
+		chromedp.Evaluate(severityColumnExpr, &afterSeverity),
+	); err != nil {
+		t.Fatalf("chromedp.Run (title then severity): %v", err)
 	}
 
 	want := []string{"critical", "high", "medium", "info"}
-	if strings.Join(order, ",") != strings.Join(want, ",") {
-		t.Errorf("sorting by severity gave %v, want %v. Sorted as text info lands third, and in a"+
-			" quick visual check that reads plausibly enough to survive one", order, want)
+	if strings.Join(afterSeverity, ",") != strings.Join(want, ",") {
+		t.Errorf("coming from Title, clicking Severity gave %v, want %v (gravity, worst first)."+
+			" Title had ordered the table as %v, so this is a real move and not a no-op",
+			afterSeverity, want, afterTitle)
+	}
+	if strings.Join(afterTitle, ",") == strings.Join(want, ",") {
+		t.Error("ordering by Title produced the same severity column as gravity does, so the" +
+			" assertion above cannot tell the two apart; the fixture needs titles whose alphabetical" +
+			" order disagrees with severity")
 	}
 	watcher.Assert(t)
 }

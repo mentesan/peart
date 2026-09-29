@@ -73,11 +73,21 @@ export class PeartEngagementDetail extends BaseElement {
     this._classFilter = "";
     this._verificationFilter = "";
     /**
-     * Which column the reader asked to sort by, and in which direction. Empty means the order the
-     * server sent, which is severity worst-first.
-     * @type {""|"display_id"|"title"|"severity"|"class"|"verification_status"}
+     * Which column orders the table, and in which direction.
+     *
+     * It starts on severity because that is what is already on the screen: the route returns the
+     * list ordered worst-first (sortBySeverityThenDisplayID, in Go) and the table renders it in the
+     * order it arrived. This used to start empty, meaning "whatever the server sent", and the
+     * component was then describing a state the screen did not have -- no column marked, no
+     * indicator, while severity was plainly doing the ordering. The first click on Severity set
+     * that same order again and nothing moved, which is what a reader reported as the header not
+     * working (task NOTHING-MOVES-THAT-THE-READER-DID-NOT-MOVE).
+     *
+     * Declaring it makes the first click on Severity invert, which is what a reader expects from a
+     * column that is already sorting.
+     * @type {"display_id"|"title"|"severity"|"class"|"verification_status"}
      */
-    this._sortColumn = "";
+    this._sortColumn = "severity";
     this._sortDescending = false;
     /** @type {import("/js/api.js").PortalReport[]} */
     this._reports = [];
@@ -330,9 +340,12 @@ export class PeartEngagementDetail extends BaseElement {
   static SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
   /**
-   * Sorts on the column the reader asked for, over the whole list. Untouched, it returns what the
-   * server sent, which is already severity worst-first -- the default matters more than this does,
-   * because most people never click a header at all.
+   * Sorts on the column the table is ordered by, over the whole list.
+   *
+   * There is no "unsorted" branch any more, and there is no path back to one: _sortColumn starts on
+   * severity and _sortBy only ever assigns one of the five column names, so the empty case it used
+   * to test for is unreachable. Its first pass reproduces the order the server already sent, which
+   * is why nothing jumps on load.
    *
    * Severity compares by rank and everything else by its visible text, because what a reader sorting
    * "Class" means is the words they can see. The comparison is locale-aware for the same reason.
@@ -342,14 +355,13 @@ export class PeartEngagementDetail extends BaseElement {
    * @returns {import("/js/api.js").PortalFindingSummary[]}
    */
   _sortedFindings() {
-    if (!this._sortColumn) return this._findings;
     const severities = severityLabels();
     const classes = classLabels();
     const verifications = verificationLabels();
     const rank = (/** @type {import("/js/api.js").PortalFindingSummary} */ f) => {
       const sev = f.severity_adjusted ?? f.severity;
-      const r = PeartPortalEngagementDetail.SEVERITY_RANK[sev];
-      return r === undefined ? Object.keys(PeartPortalEngagementDetail.SEVERITY_RANK).length : r;
+      const r = PeartEngagementDetail.SEVERITY_RANK[sev];
+      return r === undefined ? Object.keys(PeartEngagementDetail.SEVERITY_RANK).length : r;
     };
     const text = (/** @type {import("/js/api.js").PortalFindingSummary} */ f) => {
       switch (this._sortColumn) {

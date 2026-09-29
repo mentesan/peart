@@ -153,6 +153,13 @@ jobs:
         # 16); this is a warning surfaced in the job log, never a reason to fail the build.
         run: go run ./cmd/peart i18n-check -locales locales
 
+      - name: Portal gravity table matches the contract
+        # `make severity-rank-guard`: the Makefile target, not a second copy of its logic here. The
+        # portal's findings table is ordered by the browser from the moment it loads, so a severity
+        # the component does not rank would sort to the end with nothing on screen saying so, and the
+        # client would read an order the report does not have.
+        run: make severity-rank-guard
+
   browser:
     name: Browser tests (isolated, retried)
     runs-on: ubuntu-latest

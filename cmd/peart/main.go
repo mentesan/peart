@@ -39,6 +39,7 @@ var commands = []command{
 	{"spec-diff", "Diff the OpenAPI contracts against the registered routes and the schema", cmdSpecDiff},
 	{"portal-fieldcheck", "Check the portal contract's fields against the reviewed allowlist", cmdPortalFieldCheck},
 	{"i18n-check", "Report translation gaps against en.json, failing for locales listed COMPLETE", cmdI18nCheck},
+	{"severity-rank-check", "Check the portal's gravity table against the contract", cmdSeverityRankCheck},
 	{"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite", cmdJSSyntax},
 	{"sbom-merge-frontend", "Fold the vendored front-end into the CycloneDX SBOM", cmdSbomMergeFrontend},
 }
