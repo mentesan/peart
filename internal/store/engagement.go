@@ -68,11 +68,20 @@ type ClientInput struct {
 }
 
 // ErrClientHasEngagements means DeleteClient was refused because at least one Engagement still
-// references the client. engagement.client_id is declared ON DELETE RESTRICT, so SQLite itself
-// refuses the delete; this translates that refusal into a sentinel instead of letting a raw
-// "FOREIGN KEY constraint failed" reach a caller, per CLAUDE.md's rule that an error returned to a
-// user never reveals internal detail.
+// references the client. engagement.client_id is declared ON DELETE RESTRICT so that deleting a
+// client can never silently orphan or destroy engagement history.
 var ErrClientHasEngagements = errors.New("store: client has engagements")
+
+// ErrClientHasPortalAccounts means DeleteClient was refused because at least one portal account
+// still belongs to the client. user_account.client_id is the second ON DELETE RESTRICT reference to
+// client, and it became reachable from the interface when the client screen grew the portal access
+// roster (task CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE).
+//
+// It exists because the refusal used to say "has engagements" for this case too: SQLite reports the
+// class of the violated constraint and not which foreign key failed, so a client with no engagement
+// at all and one portal account was refused with a reason that sent the operator looking for
+// engagements that were not there (task THE-REFUSAL-NAMES-WHAT-IS-HOLDING-THE-CLIENT).
+var ErrClientHasPortalAccounts = errors.New("store: client has portal accounts")
 
 // CreateClient inserts a new Client.
 func (s *Store) CreateClient(ctx context.Context, in ClientInput) (Client, error) {
@@ -243,18 +252,52 @@ func (s *Store) UpdateClient(ctx context.Context, id string, in ClientInput) (Cl
 	return s.GetClient(ctx, id)
 }
 
-// DeleteClient removes the Client identified by id. It is refused with ErrClientHasEngagements
-// while any Engagement still references the client: engagement.client_id is ON DELETE RESTRICT
-// precisely so that deleting a client can never silently orphan or destroy engagement history.
+// DeleteClient removes the Client identified by id. Two things can hold a client, both declared ON
+// DELETE RESTRICT, and each is refused with its own error: an Engagement that references it
+// (ErrClientHasEngagements) and a portal account that belongs to it (ErrClientHasPortalAccounts).
+//
+// What holds the client is looked up rather than inferred from the delete failing, and that is the
+// whole point of this shape. The driver reports that a constraint failed, never which foreign key
+// failed, so mapping the failure to one of the two reasons is guessing -- and guessing is how this
+// function spent a release telling operators that a client with no engagements had engagements.
+//
+// The lookup and the delete share one transaction, so nothing can attach itself to the client
+// between being counted and being deleted.
 func (s *Store) DeleteClient(ctx context.Context, id string) error {
-	result, err := s.db.ExecContext(ctx, `DELETE FROM client WHERE id = ?`, id)
-	if err != nil {
-		if isConstraintViolation(err) {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var engagements, portalAccounts int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT
+				(SELECT count(*) FROM engagement WHERE client_id = ?),
+				(SELECT count(*) FROM user_account WHERE client_id = ?)`, id, id,
+		).Scan(&engagements, &portalAccounts); err != nil {
+			return fmt.Errorf("count what holds client: %w", err)
+		}
+		// Engagements first when both hold it, so the answer never depends on which constraint
+		// SQLite would have reached: engagement history is the heavier of the two to move, and an
+		// operator who clears it still has to come back for the accounts either way.
+		if engagements > 0 {
 			return ErrClientHasEngagements
 		}
-		return fmt.Errorf("store: delete client %s: %w", id, err)
-	}
-	if err := requireRowsAffected(result); err != nil {
+		if portalAccounts > 0 {
+			return ErrClientHasPortalAccounts
+		}
+
+		result, err := tx.ExecContext(ctx, `DELETE FROM client WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("delete client: %w", err)
+		}
+		return requireRowsAffected(result)
+	})
+	if err != nil {
+		// The sentinels travel bare, not wrapped: WithTx adds its own "transaction" prefix, and a
+		// refusal a caller matches with errors.Is should not carry the plumbing that produced it
+		// into whatever gets logged next to it.
+		for _, sentinel := range []error{ErrClientHasEngagements, ErrClientHasPortalAccounts, ErrNotFound} {
+			if errors.Is(err, sentinel) {
+				return sentinel
+			}
+		}
 		return fmt.Errorf("store: delete client %s: %w", id, err)
 	}
 	return nil

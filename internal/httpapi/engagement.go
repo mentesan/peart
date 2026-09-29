@@ -74,6 +74,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return NotFound("no such resource")
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")
+	case errors.Is(err, store.ErrClientHasPortalAccounts):
+		return Conflict("client still has portal accounts")
 	case errors.Is(err, store.ErrAssetHasPublishedFindings):
 		return ValidationFailed("validation failed", []FieldError{
 			{Field: "assetId", Code: "has_published_findings", Message: "asset has published findings and cannot be deleted"},

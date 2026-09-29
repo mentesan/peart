@@ -1434,7 +1434,9 @@ export function updateClient(clientId, input) {
   return request("PATCH", `/clients/${seg(clientId)}`, { body: input });
 }
 
-/** Refused while the client still has engagements. @param {string} clientId @returns {Promise<void>} */
+/** Refused while anything still holds the client: an engagement that references it, or a portal
+ * account that belongs to it. The two refusals are both 409 and are told apart by the body.
+ * @param {string} clientId @returns {Promise<void>} */
 export function deleteClient(clientId) {
   return request("DELETE", `/clients/${seg(clientId)}`);
 }

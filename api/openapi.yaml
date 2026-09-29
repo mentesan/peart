@@ -744,7 +744,9 @@ paths:
     delete:
       tags: [clients]
       summary: Delete a client
-      description: Refused while the client still has engagements.
+      description: >-
+        Refused while anything still holds the client: an engagement that references it, or a
+        portal account that belongs to it. Both are 409 and are told apart by the problem detail.
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/NotFound" }
