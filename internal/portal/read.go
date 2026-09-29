@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -400,7 +401,56 @@ func (r *ReadService) ListFindings(
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("portal: list findings of engagement %s: %w", engagementID, err)
 	}
+	sortBySeverityThenDisplayID(summaries)
 	return summaries, nil
+}
+
+// severityRank orders the five severities by how bad they are, which is the order a reader needs and
+// is not the order their labels sort in. Anything unrecognised ranks last rather than first: a value
+// nobody planned for must not be able to push itself to the top of a client's list.
+//
+// Built from the domain constants rather than spelled out. Spelled out, the first version of this map
+// said "informational" where the value is "info", so that key never matched and the fallback happened
+// to put it last anyway -- right answer, wrong reason, and it would have stayed that way until
+// someone changed the fallback.
+var severityRank = map[string]int{
+	string(domain.SeverityCritical): 0,
+	string(domain.SeverityHigh):     1,
+	string(domain.SeverityMedium):   2,
+	string(domain.SeverityLow):      3,
+	string(domain.SeverityInfo):     4,
+}
+
+// sortBySeverityThenDisplayID puts the worst first, which is what the client opens the portal to see.
+//
+// The default used to be fr.created_at, the order things were published in, and a real delivery came
+// out Medium, Informational, Low, Low, Low, Informational: the first thing on screen was not the
+// worst thing found (task THE-CLIENT-SEES-THE-WORST-FIRST-AND-CAN-REORDER).
+//
+// In Go and not in SQL because severity is not a column: it lives inside fr.snapshot, which is why
+// the severity and class filters above are applied after decoding too. Sorting it in SQL would mean
+// changing the model, and the model is right -- the snapshot is what was published.
+//
+// The severity is the EFFECTIVE one, so an adjusted finding sorts where the client sees it and not
+// where it was first filed. display_id breaks ties so two loads of the same list come out in the
+// same order; without it the screen looks shuffled for no reason a reader can name.
+func sortBySeverityThenDisplayID(summaries []PortalFindingSummary) {
+	rank := func(s PortalFindingSummary) int {
+		sev := s.Severity
+		if s.SeverityAdjusted != nil {
+			sev = *s.SeverityAdjusted
+		}
+		if r, ok := severityRank[sev]; ok {
+			return r
+		}
+		return len(severityRank)
+	}
+	sort.SliceStable(summaries, func(i, j int) bool {
+		if ri, rj := rank(summaries[i]), rank(summaries[j]); ri != rj {
+			return ri < rj
+		}
+		return summaries[i].DisplayID < summaries[j].DisplayID
+	})
 }
 
 // findingRow is the shared scan target for ListFindings and GetFinding's own first query: both
