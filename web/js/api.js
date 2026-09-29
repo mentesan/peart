@@ -1513,6 +1513,16 @@ export function reissuePortalInvite(clientId, userId) {
 }
 
 /**
+ * Removes a client's portal account for good. Deactivating (setPortalAccountActive) is the everyday
+ * operation and keeps the account listed; this is the rare, irreversible one, and it is what makes a
+ * client that once had portal access deletable again.
+ * @param {string} clientId @param {string} userId @returns {Promise<void>}
+ */
+export function deletePortalAccount(clientId, userId) {
+  return request("DELETE", `/clients/${seg(clientId)}/portal-accounts/${seg(userId)}`);
+}
+
+/**
  * Goes through the same ingest pipeline as evidence: magic byte detection, dimension check,
  * re-encode and metadata stripping.
  * @param {string} clientId @param {File|Blob} file @returns {Promise<Client>}

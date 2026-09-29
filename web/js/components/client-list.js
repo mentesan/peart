@@ -568,6 +568,26 @@ export class PeartClientList extends BaseElement {
     }
   }
 
+  /**
+   * Removes the account, which is not what revoking does and must not read like it. The confirmation
+   * says both halves -- revoking keeps the row and can be undone, removing does not -- because this
+   * is the only place a client's access can be ended for good, and because until this existed a
+   * client that had ever been given portal access could not be deleted at all
+   * (task A-PORTAL-ACCOUNT-CAN-BE-REMOVED-NOT-ONLY-SILENCED).
+   * @param {import("../api.js").PortalAccount} account
+   */
+  async _removePortalAccount(account) {
+    if (!window.confirm(this.t("clientList.portalRemoveConfirm"))) return;
+    this._portalError = "";
+    try {
+      await api.deletePortalAccount(this._editingId, account.id);
+      await this._loadPortalAccounts(this._editingId);
+      this.notify(this.t("common.removedToast"));
+    } catch (err) {
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    }
+  }
+
   /** @param {import("../api.js").PortalAccount} account */
   async _reissuePortalInvite(account) {
     if (!window.confirm(this.t("clientList.portalReissueConfirm"))) return;
@@ -670,6 +690,11 @@ export class PeartClientList extends BaseElement {
             type="button" class="peart-button peart-button--secondary"
             @click=${() => this._reissuePortalInvite(account)}
           >${this.t("clientList.portalReissueButton")}</button>
+          <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
+          <button
+            type="button" class="peart-button peart-button--secondary peart-portal-account-remove"
+            @click=${() => this._removePortalAccount(account)}
+          >${this.t("clientList.portalRemoveButton")}</button>
         </div>
       </div>
     `;

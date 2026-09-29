@@ -61,6 +61,8 @@
   "clientList.portalNoPublicURLNote": "O portal não tem endereço público configurado, então não há link para copiar. Envie este token e o endereço do portal separadamente.",
   "clientList.portalReissueButton": "Reenviar link",
   "clientList.portalReissueConfirm": "Enviar um link de ativação novo? O link antigo para de funcionar e qualquer sessão aberta desta conta cai.",
+  "clientList.portalRemoveButton": "Remover",
+  "clientList.portalRemoveConfirm": "Remover esta conta em definitivo? Revogar mantém ela na listagem e pode ser desfeito; remover apaga e não pode. A trilha de auditoria guarda tudo o que ela fez, com o nome dela. Remover é o que permite excluir este cliente depois.",
   "clientList.portalRestoreButton": "Restaurar",
   "clientList.portalRevokeButton": "Revogar",
   "clientList.portalRevokeConfirm": "Revogar o acesso desta conta ao portal? Vale na hora: qualquer navegador já autenticado cai na requisição seguinte.",
