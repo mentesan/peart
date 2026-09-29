@@ -35,6 +35,12 @@ var ErrLastActiveAdmin = errors.New("store: cannot remove the last active admini
 // for an account that never touched a real engagement at all.
 var ErrAccountHasHistory = errors.New("store: account still has history and cannot be deleted")
 
+// ErrClientNotFound means CreatePortalAccount was refused because clientID names no client. It is
+// separate from ErrEmailAlreadyExists because the two send an operator to look in different places,
+// and a single error sent them to the wrong one: user_account.client_id is a foreign key, so an id
+// naming nothing was reported as a duplicate email for an email that was free.
+var ErrClientNotFound = errors.New("store: no such client")
+
 // CreateInternalAccount implements auth.AccountStore. It inserts a new internal account, inactive,
 // and its first enrollment token, in one transaction, and records an audit event. It never touches
 // totp_secret_enc itself -- there is no secret yet at this stage; see CompleteEnrollment.
@@ -181,11 +187,30 @@ func (s *Store) CompletePasswordReset(ctx context.Context, userID, tokenHash, pa
 // CreateInternalAccount already shares -- account_enrollment_token itself does not distinguish
 // which kind of account a row belongs to, only LookupEnrollmentToken's own kind column does.
 func (s *Store) CreatePortalAccount(
-	ctx context.Context, email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
+	ctx context.Context, actor domain.AuditActor,
+	email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
 ) (userID string, err error) {
 	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 		userID = s.ids.NewULID(now)
+
+		// The client is looked up rather than inferred from the insert failing. Two constraints can
+		// refuse this row -- the unique index on email and the foreign key on client_id -- and the
+		// driver reports the class of the violation, never which one it was. Mapping both to "that
+		// email already exists" sent an operator to check an email that was correct, for a client
+		// that did not exist (task CREATING-A-PORTAL-ACCOUNT-SAYS-WHAT-FAILED-AND-WHO-TRIED, the
+		// same shape THE-REFUSAL-NAMES-WHAT-IS-HOLDING-THE-CLIENT fixed in DeleteClient).
+		//
+		// In the same transaction as the insert, so nothing can remove the client between the two.
+		var clientExists int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM client WHERE id = ?`, clientID,
+		).Scan(&clientExists); err != nil {
+			return fmt.Errorf("check client exists: %w", err)
+		}
+		if clientExists == 0 {
+			return ErrClientNotFound
+		}
 
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user_account (
@@ -205,14 +230,18 @@ func (s *Store) CreatePortalAccount(
 			return err
 		}
 
-		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
-			Surface: AuditSurfaceInternal, ActorKind: AuditActorInternal,
+		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
 			Action: "account.portal_created", SubjectType: "user_account", SubjectID: userID,
 			Detail: map[string]any{"client_id": clientID},
-		})
+		}))
 		return err
 	})
 	if err != nil {
+		for _, sentinel := range []error{ErrClientNotFound, ErrEmailAlreadyExists} {
+			if errors.Is(err, sentinel) {
+				return "", sentinel
+			}
+		}
 		return "", fmt.Errorf("store: create portal account: %w", err)
 	}
 	return userID, nil

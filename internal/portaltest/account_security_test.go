@@ -35,7 +35,7 @@ func createFreshPortalAccount(t *testing.T, app *App, email, password string) st
 	}
 	tokenHash := auth.HashEnrollmentToken("fresh-account-token-" + email)
 	userID, err := app.Store.CreatePortalAccount(
-		ctx, email, "Fresh Client", client.ID, "placeholder", tokenHash, time.Now().Add(time.Hour),
+		ctx, store.CLIActor(), email, "Fresh Client", client.ID, "placeholder", tokenHash, time.Now().Add(time.Hour),
 	)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)

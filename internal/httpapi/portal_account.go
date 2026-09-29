@@ -111,7 +111,8 @@ type invitePortalAccountBody struct {
 // would have handed the same confusion one screen further along.
 func invitePortalAccountHandler(st *store.Store, portalPublicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, prob, ok := requireRole(r); !ok {
+		actor, prob, ok := requireRole(r)
+		if !ok {
 			WriteProblem(w, prob)
 			return
 		}
@@ -135,15 +136,19 @@ func invitePortalAccountHandler(st *store.Store, portalPublicURL string) http.Ha
 		}
 
 		// The client is checked up front rather than left to the insert's own foreign key:
-		// isConstraintViolation cannot tell a bad client_id from a duplicate email, and the caller
-		// deserves to know which of the two is actually wrong.
+		// Read the client first so a bad id is a 404 before any work is done. The store no longer
+		// needs this to tell the two refusals apart -- it looks the client up in the same
+		// transaction as the insert now (task CREATING-A-PORTAL-ACCOUNT-SAYS-WHAT-FAILED-AND-WHO
+		// -TRIED) -- but a client deleted between this read and that one still has to come back as
+		// the right refusal, which is what mapping ErrClientNotFound below is for.
 		if _, err := st.GetClient(r.Context(), clientID); err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
 
 		userID, token, err := auth.CreatePortalAccount(
-			r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, clientID, time.Now().UTC(),
+			r.Context(), st, store.AdminActor(actor.UserID), auth.DefaultPasswordParams,
+			body.Email, body.DisplayName, clientID, time.Now().UTC(),
 		)
 		if err != nil {
 			if errors.Is(err, store.ErrEmailAlreadyExists) {

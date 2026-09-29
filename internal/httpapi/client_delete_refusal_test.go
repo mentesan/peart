@@ -42,7 +42,8 @@ func TestDeleteClientRefusalsReachTheInterfaceApart(t *testing.T) {
 		t.Fatalf("CreateClient: %v", err)
 	}
 	if _, err := st.CreatePortalAccount(
-		ctx, "ana@acme.example", "Ana", withPortalAccount.ID, "hash", "tok-http-refusal", time.Now().UTC().Add(time.Hour),
+		ctx, store.CLIActor(), "ana@acme.example", "Ana", withPortalAccount.ID, "hash", "tok-http-refusal",
+		time.Now().UTC().Add(time.Hour),
 	); err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}

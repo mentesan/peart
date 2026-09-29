@@ -364,7 +364,8 @@ func ResetPassword(
 // AccountStore's internal-account lifecycle (ListAccounts, DeactivateAccount, ResetSecondFactor).
 type PortalAccountCreator interface {
 	CreatePortalAccount(
-		ctx context.Context, email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
+		ctx context.Context, actor domain.AuditActor,
+		email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
 	) (userID string, err error)
 }
 
@@ -375,7 +376,8 @@ type PortalAccountCreator interface {
 // is why a portal account's own enrollment (BeginPortalEnrollment, ConfirmPortalEnrollment) is
 // password-only from the start.
 func CreatePortalAccount(
-	ctx context.Context, store PortalAccountCreator, params PasswordParams, email, displayName, clientID string, now time.Time,
+	ctx context.Context, store PortalAccountCreator, actor domain.AuditActor, params PasswordParams,
+	email, displayName, clientID string, now time.Time,
 ) (userID, enrollmentToken string, err error) {
 	if email == "" || displayName == "" || clientID == "" {
 		return "", "", ErrIncompleteAccountInput
@@ -396,7 +398,7 @@ func CreatePortalAccount(
 	}
 
 	userID, err = store.CreatePortalAccount(
-		ctx, email, displayName, clientID, placeholderHash, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL),
+		ctx, actor, email, displayName, clientID, placeholderHash, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL),
 	)
 	if err != nil {
 		return "", "", fmt.Errorf("auth: create portal account: %w", err)

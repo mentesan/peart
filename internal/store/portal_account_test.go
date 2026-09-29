@@ -14,7 +14,8 @@ import (
 func mustInvitePortalAccount(t *testing.T, s *Store, clientID, email, name, token string) string {
 	t.Helper()
 	id, err := s.CreatePortalAccount(
-		context.Background(), email, name, clientID, "placeholder-hash", token, time.Now().UTC().Add(72*time.Hour),
+		context.Background(), CLIActor(), email, name, clientID, "placeholder-hash", token,
+		time.Now().UTC().Add(72*time.Hour),
 	)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount(%s): %v", email, err)

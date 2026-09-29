@@ -78,6 +78,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("client still has engagements")
 	case errors.Is(err, store.ErrClientHasPortalAccounts):
 		return Conflict("client still has portal accounts; remove them first")
+	case errors.Is(err, store.ErrClientNotFound):
+		return NotFound("no such client")
 	case errors.Is(err, store.ErrPortalAccountHasHistory):
 		return Conflict("portal account still has history and cannot be removed")
 	case errors.Is(err, store.ErrAssetHasPublishedFindings):

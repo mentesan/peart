@@ -63,7 +63,8 @@ func (f *fakeAccountStore) CreateInternalAccount(
 }
 
 func (f *fakeAccountStore) CreatePortalAccount(
-	_ context.Context, email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
+	_ context.Context, _ domain.AuditActor,
+	email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
 ) (string, error) {
 	id := fmt.Sprintf("acct-%d", len(f.accounts)+1)
 	f.accounts[id] = &fakeAccount{
@@ -716,7 +717,8 @@ func TestCreatePortalAccountCreatesInactiveClientAccountWithPlaceholderPassword(
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	id, token, err := CreatePortalAccount(context.Background(), store, testAuditActor(), fastTestParams,
+		"carol@example.com", "Carol", "client-1", now)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}
@@ -750,7 +752,9 @@ func TestCreatePortalAccountRefusesInvalidInput(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if _, _, err := CreatePortalAccount(context.Background(), store, fastTestParams, c.email, c.displayName, c.clientID, now); !errors.Is(err, ErrIncompleteAccountInput) {
+			_, _, err := CreatePortalAccount(
+				context.Background(), store, testAuditActor(), fastTestParams, c.email, c.displayName, c.clientID, now)
+			if !errors.Is(err, ErrIncompleteAccountInput) {
 				t.Fatalf("err = %v, want ErrIncompleteAccountInput", err)
 			}
 		})
@@ -761,7 +765,8 @@ func TestBeginThenConfirmPortalEnrollmentActivatesAccountWithoutTOTP(t *testing.
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	id, token, err := CreatePortalAccount(context.Background(), store, testAuditActor(), fastTestParams,
+		"carol@example.com", "Carol", "client-1", now)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}
@@ -815,7 +820,8 @@ func TestBeginPortalEnrollmentRejectsUnknownExpiredOrUsedToken(t *testing.T) {
 		t.Fatalf("unknown token: err = %v, want ErrEnrollmentTokenInvalid", err)
 	}
 
-	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	id, token, err := CreatePortalAccount(context.Background(), store, testAuditActor(), fastTestParams,
+		"carol@example.com", "Carol", "client-1", now)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}
@@ -827,7 +833,8 @@ func TestBeginPortalEnrollmentRejectsUnknownExpiredOrUsedToken(t *testing.T) {
 	}
 
 	farPast := now.Add(-100 * time.Hour) // expiresAt = farPast + enrollmentTokenTTL (72h), still before now.
-	_, expiredToken, err := CreatePortalAccount(context.Background(), store, fastTestParams, "erin@example.com", "Erin", "client-1", farPast)
+	_, expiredToken, err := CreatePortalAccount(
+		context.Background(), store, testAuditActor(), fastTestParams, "erin@example.com", "Erin", "client-1", farPast)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount (expired): %v", err)
 	}
@@ -840,7 +847,8 @@ func TestConfirmPortalEnrollmentRejectsEmptyPassword(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	id, token, err := CreatePortalAccount(context.Background(), store, testAuditActor(), fastTestParams,
+		"carol@example.com", "Carol", "client-1", now)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}

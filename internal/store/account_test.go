@@ -1334,7 +1334,8 @@ func TestCreatePortalAccountInsertsInactiveClientAccountAndToken(t *testing.T) {
 	c := mustCreateClient(t, s)
 	expiresAt := time.Now().UTC().Add(72 * time.Hour)
 
-	id, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
+	id, err := s.CreatePortalAccount(
+		ctx, CLIActor(), "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}
@@ -1385,10 +1386,13 @@ func TestCreatePortalAccountRefusesDuplicateEmail(t *testing.T) {
 	c := mustCreateClient(t, s)
 	expiresAt := time.Now().UTC().Add(time.Hour)
 
-	if _, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "hash1", "token1", expiresAt); err != nil {
+	if _, err := s.CreatePortalAccount(
+		ctx, CLIActor(), "carol@example.com", "Carol", c.ID, "hash1", "token1", expiresAt,
+	); err != nil {
 		t.Fatalf("first CreatePortalAccount: %v", err)
 	}
-	_, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol Again", c.ID, "hash2", "token2", expiresAt)
+	_, err := s.CreatePortalAccount(
+		ctx, CLIActor(), "carol@example.com", "Carol Again", c.ID, "hash2", "token2", expiresAt)
 	if !errors.Is(err, ErrEmailAlreadyExists) {
 		t.Fatalf("second CreatePortalAccount: err = %v, want ErrEmailAlreadyExists", err)
 	}
@@ -1399,7 +1403,8 @@ func TestCompletePortalEnrollmentActivatesAccountAndSetsPassword(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
+	id, err := s.CreatePortalAccount(
+		ctx, CLIActor(), "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}
@@ -1434,7 +1439,8 @@ func TestCompletePortalEnrollmentRejectsAlreadyUsedToken(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	expiresAt := time.Now().UTC().Add(time.Hour)
-	id, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
+	id, err := s.CreatePortalAccount(
+		ctx, CLIActor(), "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)
 	}

@@ -470,7 +470,7 @@ func createActiveClientAccount(t *testing.T, st *store.Store) string {
 		t.Fatalf("CreateClient: %v", err)
 	}
 	userID, err := st.CreatePortalAccount(
-		ctx, "cliente-totp@example.com", "Cliente", client.ID, "placeholder-hash", "token-hash-totp",
+		ctx, store.CLIActor(), "cliente-totp@example.com", "Cliente", client.ID, "placeholder-hash", "token-hash-totp",
 		time.Now().UTC().Add(time.Hour),
 	)
 	if err != nil {

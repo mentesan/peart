@@ -367,7 +367,8 @@ func TestLogoutIsIdempotentAndRevokesTheCookie(t *testing.T) {
 func (h *portalTestHarness) invitePortalAccount(t *testing.T, clientID, email, displayName string) string {
 	t.Helper()
 	_, token, err := auth.CreatePortalAccount(
-		context.Background(), h.st, fastTestPasswordParams, email, displayName, clientID, time.Now().UTC(),
+		context.Background(), h.st, store.CLIActor(), fastTestPasswordParams,
+		email, displayName, clientID, time.Now().UTC(),
 	)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)

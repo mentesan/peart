@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
 
@@ -25,7 +26,7 @@ func TestEnrollRedeemsInviteAndSignsIn(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	_, token, err := auth.CreatePortalAccount(
-		context.Background(), app.Store, fastTestPasswordParams,
+		context.Background(), app.Store, store.CLIActor(), fastTestPasswordParams,
 		"convidado@example.com", "Pessoa Convidada", app.Demo.TenantA.ClientID, time.Now().UTC(),
 	)
 	if err != nil {
