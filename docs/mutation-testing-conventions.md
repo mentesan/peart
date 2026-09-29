@@ -219,6 +219,13 @@ Uma linha por mutação: o que foi plantado e o resultado, com o trecho da mensa
 saída da suíte for truncada, redirecione para arquivo e relate dali; vermelho transitório cujo
 detalhe se perdeu no truncamento é sinal desperdiçado.
 
+**Toda saída colada foi produzida rodando.** Nunca redija uma mensagem de falha porque conhece o
+formato dela. Quem homologa lê o relatório contra o código e não tem como distinguir uma linha
+escrita de uma linha medida, então uma única inventada contamina a confiança em todas as outras.
+Se você sabe o formato e não executou, escreva "não executei" e diga o que falta para executar.
+Vale para saída de teste, de `make`, de `git` e de qualquer comando: o relatório é evidência, e
+evidência redigida não é evidência.
+
 ## Quando não vale
 
 Correção de texto, ajuste de token de cor, renomeação sem mudança de comportamento, edição de
