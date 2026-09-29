@@ -87,6 +87,13 @@ prova em contrário.
 
 ## Mutação verde tem três explicações, nesta ordem
 
+Antes das três, uma que não é explicação e sim ruído: **a mutação não rodou.** Um erro de compilação
+com a saída filtrada parece "nenhum teste reprovou", porque nenhum teste chegou a rodar. Medido em
+29/09/2026: duas mutações da mesma task não compilavam, e o filtro que encurtava a saída da execução
+escondia o erro de build. A seção acima cobre o lado vermelho disto; este é o lado verde, que engana
+mais, porque a conclusão que ele convida é "o teste não enxerga o defeito". Confira que a execução
+aconteceu antes de ler a cor.
+
 1. **Asserção fraca.** A mais comum. Uma asserção que afirmava só um piso passou porque, no nível
    medido, a mutação era a identidade; virou faixa em torno do valor e passou a reprovar (zoom do
    canvas de anotação, `855c8f8`).
