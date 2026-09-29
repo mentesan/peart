@@ -406,11 +406,11 @@ func (s *Store) FinalizeGeneratedReport(
 	storagePath := engagementID + "/" + reportID
 	fullPath := reportFilePath(root, storagePath)
 
-	if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(fullPath), servedDirMode); err != nil {
 		return GeneratedReport{}, fmt.Errorf(
 			"store: finalize report %s in engagement %s: create report directory: %w", reportID, engagementID, err)
 	}
-	if err := os.WriteFile(fullPath, plaintext, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, plaintext, servedFileMode); err != nil {
 		return GeneratedReport{}, fmt.Errorf(
 			"store: finalize report %s in engagement %s: write report file: %w", reportID, engagementID, err)
 	}
