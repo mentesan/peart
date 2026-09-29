@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
 schema: peart.methodology/v1
 family: peart-web-baseline-methodology
 version: "1.0"
