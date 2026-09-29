@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package techniques parses PEART's own technique catalogue files (schema: peart.techniques/v1,
 // catalogs/techniques/*.yaml), a sibling format to internal/framework's own checklist catalogues
 // (schema: peart.framework/v1) rather than a variant of it: a technique is a testing procedure --

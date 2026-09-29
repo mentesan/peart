@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command peart-portal runs the PEART client facing surface: the read only API under
 // /portal/api/v1 and, embedded in the same binary, the client interface that consumes it.
 package main

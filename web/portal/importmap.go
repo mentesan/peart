@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package portal embeds the client portal's own static front-end: one HTML shell per route, the
 // portal's own vendored Lit runtime and component base class, its own API client, and the assets/
 // subset of brand/web/ (favicon and app-icon) every page links to -- a complete copy independent

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package domain
 
 // AuditActor is who a state transition is attributed to, and from where.

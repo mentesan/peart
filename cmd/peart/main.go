@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command peart runs the PEART internal surface: the API under /api/v1 and, embedded in the same
 // binary, the pentester interface that consumes it exclusively.
 package main

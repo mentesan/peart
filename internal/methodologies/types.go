@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package methodologies parses PEART's own methodology catalogue files (schema:
 // peart.methodology/v1, catalogs/methodologies/*.yaml), a sibling format to internal/techniques'
 // own technique catalogues: a methodology is an ordered sequence of steps, each naming the

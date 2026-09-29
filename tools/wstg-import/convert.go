@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command wstg-import converts an official OWASP Web Security Testing Guide checklist into a PEART
 // framework catalogue (docs/framework-format.md). It runs offline, on a contributor's own machine,
 // against a file the contributor already downloaded from the OWASP wstg GitHub repository -- it

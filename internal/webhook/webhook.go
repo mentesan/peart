@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package webhook implements the outbound notification webhook (task NOTIFICATIONS-3): a single,
 // operator-configured HTTP endpoint PEART pushes an HMAC-signed, identifier-only event to after a
 // finding is published at a severity configured to notify, or a report is released to the client

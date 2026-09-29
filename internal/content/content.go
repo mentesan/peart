@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package content implements the single content format of PEART and the escaping that surrounds
 // it at every output context.
 //

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package portaltest is task 8.14's own browser-test infrastructure for the client portal: real
 // headless Chrome, driven by chromedp, against a real cmd/peart-portal-shaped server -- a real
 // temporary SQLite database, migrated and seeded with two demonstration client tenants, the

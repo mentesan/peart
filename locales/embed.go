@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package locales embeds the interface string catalogues (docs/prd.md section 16): one JSON file
 // per locale, versioned in this directory so contributing a new language is a pull request, not an
 // installation-time upload. It holds no logic of its own -- internal/i18n parses and validates what

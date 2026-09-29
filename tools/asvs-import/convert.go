@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Command asvs-import converts an official OWASP Application Security Verification Standard
 // release into a PEART framework catalogue (docs/framework-format.md). It runs offline, on a
 // contributor's own machine, against a file the contributor already downloaded from an OWASP ASVS

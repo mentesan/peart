@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package framework implements PEART's catalogue file format (docs/framework-format.md): parsing
 // and validating a framework catalogue on import, and producing an equivalent file back on export.
 //

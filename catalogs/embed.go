@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package catalogs embeds the framework catalogue files this directory ships, docs/framework-format.md
 // section 8's own repository layout: one hand-written seed catalogue under this project's own
 // Apache-2.0 licence, plus catalogues derived from official OWASP sources, each carrying its own

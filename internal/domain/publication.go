@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package domain
 
 // DerivePublicationState computes a finding's publication state from the two columns that decide

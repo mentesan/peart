@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package web embeds PEART's own static front-end: one HTML shell per route, its layout
 // stylesheet, tokens.css (the one file the internal surface and the client portal both build on,
 // docs/adr/0014-frontend-lit-sem-build.md), the vendored Lit runtime, PEART's own component base

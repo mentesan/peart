@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package web
 
 // ImportMapJSON is the browser import map every page that imports from "lit" embeds verbatim

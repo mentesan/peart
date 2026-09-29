@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package webtest is the browser-test infrastructure task 8.5 (docs/adr/0014-frontend-lit-sem-build.md)
 // asks for: chromedp driving real, headless Chrome against a real PEART internal server -- a real
 // temporary SQLite database, migrated and seeded with demonstration data, every currently-implemented

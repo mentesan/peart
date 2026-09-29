@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package config_test holds the one test that has to see both surfaces at once.
 //
 // It lives in an external test package, and in this package rather than in either surface, because

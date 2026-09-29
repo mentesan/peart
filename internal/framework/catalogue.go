@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package framework
 
 // SupportedSchema is the only value Catalogue.Schema is ever accepted with. A file naming any

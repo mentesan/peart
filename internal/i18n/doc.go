@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package i18n implements docs/prd.md section 16's interface catalogue: parsing, and comparing for
 // completeness, the locale files locales/ embeds. It carries no runtime lookup of its own for a
 // page to call -- ADR 0014's architecture puts every interface string in the browser, in a Lit

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
 // Package compliance relates a testing weakness (CWE) to a compliance framework's own controls, from
 // a versioned, human-curated crosswalk -- never a certification, and never derived or guessed by this
 // codebase. Task COMPLIANCE-NIST-SLICE's own principle: "relacionar, não certificar; derivar, não
