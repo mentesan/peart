@@ -229,18 +229,20 @@ func isReverseOf(got, want []string) bool {
 // TestPortalFindingsSortCoversEverythingTheApiReturned is criterion 5, and what it proves turned out
 // to be worth more than what the criterion asked for.
 //
-// The criterion assumed a page boundary: sort, and something from the last page comes to the top.
-// There is no last page. The portal's list route does not paginate at the query layer yet -- it
-// takes the whole scoped result and TRUNCATES it at limit (default 50, next_cursor always null,
-// internal/portal/handlers_read.go). So client-side sorting can never recover a finding the server
-// dropped, and the only thing that decides which ones survive is the order the server sorted them in
-// before cutting.
+// The criterion assumed a page boundary, and when this test was written there was none: the route
+// cut the list at limit and said there was nothing more, so client-side sorting could never recover
+// a finding the server had dropped, and the server's own order decided which findings a client
+// could see at all. This test asserted that cut -- it required the table to hold exactly 50 rows.
 //
-// Which is exactly what the default order this task changed does. Fifty low findings are published
-// first and five critical ones after them. Ordered by publication date, as it was, the fifty lows
-// fill the limit and every critical falls off the end: a client with a busy engagement would not
-// have seen a single critical finding on this screen. Ordered worst-first, the criticals are the
-// first five rows.
+// The route pages for real now (task WHAT-THE-LIST-LEAVES-OUT-IT-ANNOUNCES), so nothing is dropped
+// and the browser holds every published finding. The assertion is stronger for it, and for the
+// first time it proves what its own name claims: the sort covers everything the API returned, which
+// is now the whole list rather than whatever fitted in one page.
+//
+// What the default order is worth changed with it, and that is worth being exact about. It no
+// longer decides whether a client can see a critical finding, because nothing falls off any end. It
+// decides what they read first, over fifty-odd rows they would otherwise have to hunt through,
+// which was always the criterion's actual subject.
 func TestPortalFindingsSortCoversEverythingTheApiReturned(t *testing.T) {
 	webtest.RequireChrome(t)
 	app := New(t)
@@ -256,16 +258,20 @@ func TestPortalFindingsSortCoversEverythingTheApiReturned(t *testing.T) {
 
 	ctx, watcher := newBrowserContext(t)
 
+	// Fifty lows, five criticals, and the seed's own high: every one of them, across the two pages
+	// the route now serves them in.
+	const wantRows = 56
+
 	var rowsShown int
 	var severities []string
 	var afterSort int
 	if err := chromedp.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
-		webtest.WaitFor("the findings table filled to the route's own limit", `(() => {
+		webtest.WaitFor("the findings table holding every published finding", fmt.Sprintf(`(() => {
 			const rows = document.querySelectorAll(".peart-table tbody tr");
-			return {done: rows.length === 50, seen: {rows: rows.length}};
-		})()`),
+			return {done: rows.length === %d, seen: {rows: rows.length}};
+		})()`, wantRows)),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-table tbody tr").length`, &rowsShown),
 		chromedp.Evaluate(severityColumnExpr, &severities),
 
@@ -276,9 +282,10 @@ func TestPortalFindingsSortCoversEverythingTheApiReturned(t *testing.T) {
 		t.Fatalf("chromedp.Run (a list past the route's limit): %v", err)
 	}
 
-	if rowsShown != 50 {
-		t.Fatalf("the table shows %d rows, want the route's own limit of 50: the rest of this test is"+
-			" about which 50 those are", rowsShown)
+	if rowsShown != wantRows {
+		t.Fatalf("the table shows %d rows, want all %d published findings: the sort below is only"+
+			" honest over the whole list, and a table holding one page of it would make every"+
+			" assertion after this one a claim about the wrong set", rowsShown, wantRows)
 	}
 	criticals := 0
 	for _, s := range severities[:5] {
@@ -287,10 +294,10 @@ func TestPortalFindingsSortCoversEverythingTheApiReturned(t *testing.T) {
 		}
 	}
 	if criticals != 5 {
-		t.Errorf("the first five rows are %v, want all five critical. The server truncates at 50 and"+
-			" sorts before it cuts, so the order it sorts in decides which findings a client can see"+
-			" at all -- published-date order would have filled the limit with lows and dropped every"+
-			" critical off the end", severities[:5])
+		t.Errorf("the first five rows are %v, want all five critical. Fifty low findings were"+
+			" published before them, so publication order puts every critical fifty rows down a"+
+			" list nobody scrolls, which is the whole of what reading the worst first is for",
+			severities[:5])
 	}
 	if afterSort != rowsShown {
 		t.Errorf("sorting changed the row count from %d to %d: it must reorder what it was given and"+
