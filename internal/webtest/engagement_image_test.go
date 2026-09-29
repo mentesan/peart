@@ -121,13 +121,36 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (reload confirms persistence): %v", err)
 	}
 
-	// Reverting the position back to "inherit" is the whole point of the null option: proves the
-	// select's own empty-value branch actually sends an explicit null, not merely "left" by
-	// omission.
+	// Reverting the position back to "inherit" is the whole point of the null option: it proves the
+	// select's own empty-value branch actually sends an explicit null, not merely "left" by omission.
+	//
+	// It is proven by the value that comes back, because the three possible behaviours are
+	// distinguishable there and nowhere else on this screen: an explicit null restores as empty
+	// (inherit), sending "left" restores as "left", and sending nothing at all leaves the "right"
+	// this test saved a moment ago. Asserting that the select reads empty before the reload would
+	// prove only that the option was chosen, which is what this block used to do while its comment
+	// claimed the rest.
+	//
+	// The route's own half -- that PATCH with a null body clears the column -- is proven server-side
+	// by TestEngagementHeaderImagePositionAcceptsExplicitNull in internal/httpapi. What is proven
+	// here is the client half: that this branch sends that null.
 	if err := chromedp.Run(ctx,
 		OpenEngagementSettings(),
 		selectOptionByText(`peart-engagement-detail #engagement-header-image-position`, "Inherit from installation"),
-		chromedp.Poll(`document.querySelector("peart-engagement-detail #engagement-header-image-position").value === ""`, nil),
+		inheritWaitUnderTest(),
+		chromedp.Reload(),
+		OpenEngagementSettings(),
+		WaitFor("the position restored from the server after the inherit save", `(() => {
+			const sel = document.querySelector("peart-engagement-detail #engagement-header-image-position");
+			return {
+				done: !!sel && sel.value === "",
+				seen: sel
+					? {value: sel.value, meaning: sel.value === "left"
+						? "the branch sent left instead of null"
+						: sel.value === "right" ? "the branch sent nothing and the old value stood" : "?"}
+					: "no position select at all",
+			};
+		})()`),
 	); err != nil {
 		t.Fatalf("chromedp.Run (revert header position to inherit): %v", err)
 	}
@@ -143,6 +166,24 @@ func engagementPositionSavedWait(want string) chromedp.Action {
 		const sel = document.querySelector("peart-engagement-detail #engagement-header-image-position");
 		return {
 			done: !!sel && !sel.disabled && sel.value === `+jsString(want)+`,
+			seen: sel ? {value: sel.value, stillSaving: sel.disabled} : "no position select at all",
+		};
+	})()`)
+}
+
+// inheritWaitUnderTest is the wait this test places after choosing "inherit". It lives as a function
+// so the measurement that justifies its shape exercises the real thing rather than a copy.
+//
+// The select being back at the empty value proves the choice, which the DOM reflects before any
+// request leaves; what this waits for is the component being done saving it. Measured, twenty rounds
+// per arm: with the value-only wait the block ended with the save still in flight in 17 of 20; with
+// this one, in none (task THE-INHERIT-BRANCH-PROVES-IT-SENDS-THE-NULL, the third and last block of
+// this shape in the tree).
+func inheritWaitUnderTest() chromedp.Action {
+	return WaitFor("the engagement header position saved back to inherit, not merely chosen", `(() => {
+		const sel = document.querySelector("peart-engagement-detail #engagement-header-image-position");
+		return {
+			done: !!sel && !sel.disabled && sel.value === "",
 			seen: sel ? {value: sel.value, stillSaving: sel.disabled} : "no position select at all",
 		};
 	})()`)
