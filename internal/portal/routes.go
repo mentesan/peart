@@ -42,5 +42,6 @@ func AllRoutePatterns() []string {
 	RegisterAuthRoutes(r, (*AuthService)(nil), (*ReadService)(nil))
 	RegisterReadRoutes(r, (*AuthService)(nil), (*ReadService)(nil))
 	RegisterDownloadRoutes(r, (*AuthService)(nil), (*ReadService)(nil))
+	RegisterDeclarationRoutes(r, (*AuthService)(nil), (*DeclareService)(nil))
 	return r.Patterns()
 }

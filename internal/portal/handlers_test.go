@@ -51,6 +51,7 @@ func newPortalTestHarness(t *testing.T) *portalTestHarness {
 	RegisterAuthRoutes(r, authSvc, readSvc)
 	RegisterReadRoutes(r, authSvc, readSvc)
 	RegisterDownloadRoutes(r, authSvc, readSvc)
+	RegisterDeclarationRoutes(r, authSvc, NewDeclareService(db, st))
 	mux, err := r.Build(AccessLog)
 	if err != nil {
 		t.Fatalf("Router.Build: %v", err)

@@ -186,6 +186,10 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 		cfg.secureTransport,
 	)
 	readSvc := portal.NewReadService(db, sessionStore, cfg.renditionRoot, cfg.reportRoot)
+	// The read-only db resolves scope, and sessionStore is the writable connection the portal
+	// already holds, reached here only through PortalDeclarationStore's fixed set of methods
+	// (ADR 0021, decision 6).
+	declareSvc := portal.NewDeclareService(db, sessionStore)
 
 	// AccessLog is passed to Build, not chained around the returned mux from the outside: see
 	// Router.Build's own doc comment for why only middleware wired this way can read the
@@ -195,6 +199,7 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 	portal.RegisterAuthRoutes(apiRouter, authSvc, readSvc)
 	portal.RegisterReadRoutes(apiRouter, authSvc, readSvc)
 	portal.RegisterDownloadRoutes(apiRouter, authSvc, readSvc)
+	portal.RegisterDeclarationRoutes(apiRouter, authSvc, declareSvc)
 	apiMux, err := apiRouter.Build(portal.AccessLog)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "serve: build API router: %v\n", err)

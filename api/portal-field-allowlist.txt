@@ -25,6 +25,8 @@ client_name
 code
 cvss_score
 cvss_vector
+declared_at
+declared_by_label
 deepening_impact
 defense_note
 detail
@@ -52,6 +54,7 @@ mappings
 methodology_text
 name
 next_cursor
+note
 notes
 occurred_at
 password
@@ -78,6 +81,7 @@ signed_at
 signed_provider
 size_bytes
 starts_on
+state
 status
 subject_id
 taxonomy

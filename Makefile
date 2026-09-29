@@ -994,7 +994,7 @@ portal-guard: ## Portal contract fields come from a reviewed allowlist, and post
 	@$(GO) run ./cmd/peart portal-fieldcheck
 	@awk ' \
 		/^  \//        { p=$$1; sub(/:$$/,"",p) } \
-		/^    (post|put|patch|delete):/ { if (p !~ /^\/auth/) { print "write on non-auth portal path (post, put, patch and delete are all writes): " $$1 " " p; bad=1 } } \
+		/^    (post|put|patch|delete):/ { if (p !~ /^\/auth/ && p !~ /^\/findings\/\{findingId\}\/fix-declaration$$/) { print "write on non-auth portal path (post, put, patch and delete are all writes): " $$1 " " p; bad=1 } } \
 		END { exit bad } \
 	' api/openapi-portal.yaml
 

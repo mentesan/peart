@@ -100,6 +100,7 @@ func New(t *testing.T) *App {
 	portal.RegisterAuthRoutes(apiRouter, authSvc, readSvc)
 	portal.RegisterReadRoutes(apiRouter, authSvc, readSvc)
 	portal.RegisterDownloadRoutes(apiRouter, authSvc, readSvc)
+	portal.RegisterDeclarationRoutes(apiRouter, authSvc, portal.NewDeclareService(db, st))
 	apiMux, err := apiRouter.Build(portal.AccessLog)
 	if err != nil {
 		t.Fatalf("portaltest: build API router: %v", err)

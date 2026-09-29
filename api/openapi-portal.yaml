@@ -349,6 +349,63 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  /findings/{findingId}/fix-declaration:
+    parameters:
+      - name: findingId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [findings]
+      summary: Declare what the client fixed about this finding
+      description: |
+        The client's own statement about a finding, and the only content this surface writes
+        (ADR 0021). It is append-only: declaring again adds a statement and replaces nothing, and
+        `withdrawn` is how a client takes a claim back without anything being deleted.
+
+        It changes nothing the report asserts. `verification_status` is derived from a retest and
+        `disposition` is the consultancy's own declaration; neither is touched here, and nothing
+        from this route reaches the published revision.
+
+        A finding of another client, or one never published, answers 404 and not 403, so a refusal
+        cannot be used to learn that a finding exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state: { $ref: "#/components/schemas/ClientFixState" }
+                note:
+                  type: string
+                  maxLength: 4000
+                  description: What the client did, in their words. Optional.
+      responses:
+        "201":
+          description: The declaration as recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, declared_at]
+                properties:
+                  state: { $ref: "#/components/schemas/ClientFixState" }
+                  note: { type: string }
+                  declared_at: { type: string, format: date-time }
+                  declared_by_label: { type: string }
+        "400":
+          description: The state is not one this route accepts, or the note is too long
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "404":
+          description: Not found, out of scope, or never published
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /evidence/{renditionId}:
     parameters:
       - name: renditionId
@@ -483,6 +540,13 @@ components:
         detail: { type: string }
         instance: { type: string }
 
+    ClientFixState:
+      type: string
+      description: |
+        What the client declares about a finding. Deliberately shares no value with
+        VerificationStatus or with disposition: those are the consultancy's two axes, and identical
+        words are how a reader would start confusing statements that must never be confused.
+      enum: [fixed, mitigated, withdrawn]
     Severity:
       type: string
       enum: [critical, high, medium, low, info]
