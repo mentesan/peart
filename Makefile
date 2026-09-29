@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard licence-header-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -682,6 +682,35 @@ portal-import-guard: ## Fail if internal/portal depends on internal/httpapi, tes
 		exit 1; \
 	fi
 
+.PHONY: licence-header-guard
+licence-header-guard: ## Fail if an authored .go or .js file carries no SPDX licence header
+	@missing=$$(git ls-files '*.go' '*.js' \
+		| grep -v '^web/vendor/' | grep -v '^web/portal/vendor/' \
+		| while read -r f; do head -3 "$$f" | grep -q 'SPDX-License-Identifier: AGPL-3.0-only' || echo "$$f"; done); \
+	if [ -n "$$missing" ]; then \
+		echo "These authored files carry no licence header:"; \
+		printf '%s\n' "$$missing" | sed 's/^/  /'; \
+		echo; \
+		echo "Add this as the first line of a .go file, followed by a blank line:"; \
+		echo; \
+		echo "  // SPDX-License-Identifier: AGPL-3.0-only"; \
+		echo; \
+		echo "The blank line is not cosmetic. A comment touching 'package x' becomes the package"; \
+		echo "doc, and this repository has one almost everywhere. In a .js file the same line goes"; \
+		echo "under the '// @ts-check' directive, which keeps line 1."; \
+		echo; \
+		echo "(see the Makefile's 'licence-header-guard' target) handbook/licensing/index.md tells"; \
+		echo "anyone who downloads the tarball that code files carry SPDX headers, and ADR 0019"; \
+		echo "decided it. The claim was false for every file in the tree until they were added,"; \
+		echo "because nothing checked it -- which is what this target now does."; \
+		echo; \
+		echo "Nothing under web/vendor or web/portal/vendor is checked, and that is a boundary and"; \
+		echo "not an exception: those files are other people's work, they already carry their own"; \
+		echo "authors' SPDX, and web/vendor/SHA256SUMS breaks on any edit by design. Writing ours"; \
+		echo "there would be claiming authorship we do not have. Do not 'fix' that gap."; \
+		exit 1; \
+	fi
+
 .PHONY: portal-isolation-guard
 portal-isolation-guard: ## Fail if the portal unit stops denying itself the evidence directory or the master key
 	@bad=0; \
@@ -1092,6 +1121,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red portal-import-guard "depends on internal/httpapi"; rm -f $$f; green portal-import-guard; \
 	fi; \
 	verdict portal-import-guard "the same import, reachable only from a test"; \
+	if ready licence-header-guard; then \
+	f=internal/config/clientip.go; save $$f; \
+	mutate $$f '1,2d'; \
+	red licence-header-guard "carry no licence header"; restore $$f; green licence-header-guard; \
+	fi; \
+	verdict licence-header-guard "an authored file loses its SPDX header"; \
 	if ready portal-isolation-guard; then \
 		f=deploy/systemd/peart-portal.service; save $$f; \
 		mutate $$f '/^InaccessiblePaths=\/etc\/peart\/master.key$$/d'; \
