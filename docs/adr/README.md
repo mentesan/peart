@@ -32,3 +32,4 @@ abaixo, leia o ADR correspondente.
 | [0018](0018-tipo-de-documento-separado-do-formato.md) | Tipo de documento separado do formato, e as regras do resumo de reteste | Aceito |
 | [0019](0019-licenca-agpl-3-only.md) | Licença AGPL-3.0-only com DCO, catálogos em CC-BY-SA-4.0 | Aceito |
 | [0020](0020-sidecar-de-render-por-ativacao-de-socket.md) | Sidecar de renderização alcançado por ativação de socket | Aceito |
+| [0021](0021-portal-escreve-fato-do-cliente.md) | O portal escreve fato declarado pelo cliente, nunca conteúdo do relatório | Aceito |
