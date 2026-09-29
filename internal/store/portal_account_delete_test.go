@@ -117,7 +117,8 @@ func TestDeletePortalAccountRefusesAnInternalAccount(t *testing.T) {
 	}
 
 	var rows int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM user_account WHERE id = ?`, internal).Scan(&rows); err != nil {
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM user_account WHERE id = ?`, internal).Scan(&rows); err != nil {
 		t.Fatalf("count the internal account: %v", err)
 	}
 	if rows != 1 {
@@ -181,7 +182,9 @@ func TestDeletePortalAccountTakesTheOpenSessionWithIt(t *testing.T) {
 	}
 
 	var sessions int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM session WHERE user_id = ?`, userID).Scan(&sessions); err != nil {
+	err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM session WHERE user_id = ?`, userID).Scan(&sessions)
+	if err != nil {
 		t.Fatalf("count sessions: %v", err)
 	}
 	if sessions != 0 {
