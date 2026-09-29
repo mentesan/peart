@@ -190,6 +190,44 @@ sudo chmod 0660 /var/lib/peart/db/peart.db
 
 Nada a reiniciar: a abertura seguinte já pega.
 
+## Renditions e relatórios gerados antes desta versão
+
+Toda instalação que publicou um achado com imagem, ou gerou um relatório, antes desta versão.
+
+O portal serve duas coisas a partir do disco: as renditions das evidências e os relatórios gerados.
+As duas nasciam `0600`, dentro de diretórios criados `0700`, escritas pelo `peart` e lidas pelo
+`peart-portal`, que é outro usuário. Numa instalação com usuários separados o portal não conseguia
+nem entrar no diretório nem abrir o arquivo: as evidências apareciam quebradas e o download do
+relatório respondia 500, com o resto da tela funcionando.
+
+A página [Primeira execução e configuração](configuration.md) já mandava criar `renditions/` e
+`reports/` como `2750 peart:peart-portal`. Isso está certo, e não bastava: o bit setgid dá o **grupo**
+a tudo o que nasce dentro daqueles diretórios, e o **modo** vinha de quem criava. Arquivo e diretório
+novos passam a ser `0640` e `0750`. O que já está no disco mantém o modo com que nasceu, e migração
+nenhuma alcança permissão de arquivo.
+
+Conserte a árvore existente. O comando toca só os dois diretórios de que o portal serve, deixa o resto
+como está, e pode ser repetido sem efeito:
+
+```
+sudo find /var/lib/peart/renditions /var/lib/peart/reports -type d -exec chmod 2750 {} +
+sudo find /var/lib/peart/renditions /var/lib/peart/reports -type f -exec chmod 0640 {} +
+sudo chown -R peart:peart-portal /var/lib/peart/renditions /var/lib/peart/reports
+```
+
+Confira com a identidade do portal, não com a sua. A sua conta provavelmente lê aqueles arquivos com
+qualquer modo, que é justamente por que isto passou despercebido até uma instalação relatar:
+
+```
+sudo -u peart-portal test -r "$(sudo find /var/lib/peart/renditions -type f | head -1)" && echo legivel
+```
+
+Nada a reiniciar.
+
+Não rode os mesmos comandos em `/var/lib/peart/evidence`, nos logos dos clientes, nos avatares nem em
+`/var/lib/peart/installation`. Esses são `0700` por decisão: o portal nunca recebe o caminho deles e
+não pode conseguir lê-los.
+
 ## A trilha nomeia quem agiu
 
 Toda instalação. Até esta versão, cinco transições de conta (criada, desativada, excluída, segundo

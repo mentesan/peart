@@ -191,6 +191,44 @@ sudo chmod 0660 /var/lib/peart/db/peart.db
 
 Nothing to restart: the next open picks it up.
 
+## Renditions and generated reports written before this release
+
+Every install that has published a finding with an image, or generated a report, before this release.
+
+The portal serves two things from disk: evidence renditions and generated reports. Both were created
+`0600` inside directories created `0700`, by `peart`, and both are read by `peart-portal`, which is a
+different user. On an install with separate users the portal could neither enter the directory nor
+open the file, so renditions showed as broken images and the report download answered 500 while the
+rest of the screen worked.
+
+[First run and configuration](configuration.md) already told you to create `renditions/` and
+`reports/` as `2750 peart:peart-portal`. That is right, and it was not enough: the setgid bit gives
+everything created inside those directories the right **group**, and the **mode** came from the
+process creating them. New files and directories are now `0640` and `0750`. What already exists on
+disk keeps the mode it was born with, and no migration reaches file permissions.
+
+Fix the existing tree. It only touches the two directories the portal serves from, it leaves
+everything else alone, and it is safe to run again:
+
+```
+sudo find /var/lib/peart/renditions /var/lib/peart/reports -type d -exec chmod 2750 {} +
+sudo find /var/lib/peart/renditions /var/lib/peart/reports -type f -exec chmod 0640 {} +
+sudo chown -R peart:peart-portal /var/lib/peart/renditions /var/lib/peart/reports
+```
+
+Check it as the portal, not as yourself. Your own account very likely reads those files whatever
+their mode, which is exactly why this went unnoticed until an install reported it:
+
+```
+sudo -u peart-portal test -r "$(sudo find /var/lib/peart/renditions -type f | head -1)" && echo readable
+```
+
+Nothing to restart.
+
+Do not run the same commands on `/var/lib/peart/evidence`, on the client logos, on the user avatars
+or on `/var/lib/peart/installation`. Those are `0700` by decision: the portal is never given their
+paths and must not be able to read them.
+
 ## The trail names who acted
 
 Every install. Until this release, five account transitions -- created, deactivated, deleted, second
