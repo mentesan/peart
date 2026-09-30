@@ -21,7 +21,7 @@ func strPtr(s string) *string { return &s }
 // reviewed is "not allowed," not the other way around.
 var allowedEventFields = map[string]bool{
 	"type": true, "engagement_code": true, "display_id": true, "severity": true,
-	"report_id": true, "occurred_at": true, "url": true,
+	"report_id": true, "state": true, "occurred_at": true, "url": true,
 }
 
 func keysOf(t *testing.T, raw []byte) []string {
@@ -62,6 +62,14 @@ func TestEventJSONHasOnlyAllowedFields(t *testing.T) {
 				Type: TypeReportReady, EngagementCode: "ACME-01",
 				ReportID:   strPtr("r1"),
 				OccurredAt: "2026-01-01T00:00:00Z", URL: "https://portal.example.com/engagement.html?id=e1",
+			},
+		},
+		{
+			name: "client_fix_declared",
+			event: Event{
+				Type: TypeClientFixDeclared, EngagementCode: "ACME-01",
+				DisplayID: strPtr("F-001"), State: strPtr("fixed"),
+				OccurredAt: "2026-01-01T00:00:00Z", URL: "https://portal.example.com/finding.html?id=f1",
 			},
 		},
 	}
@@ -121,6 +129,69 @@ func TestEventJSONOmitsTheOtherTypesFields(t *testing.T) {
 				t.Errorf("report_ready event carries %q, want it absent:\n%s", forbidden, raw)
 			}
 		}
+	}
+
+	declared := Event{
+		Type: TypeClientFixDeclared, EngagementCode: "ACME-01",
+		DisplayID: strPtr("F-001"), State: strPtr("fixed"),
+		OccurredAt: "2026-01-01T00:00:00Z", URL: "https://portal.example.com/finding.html?id=f1",
+	}
+	raw, err = json.Marshal(declared)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	keys = keysOf(t, raw)
+	for _, forbidden := range []string{"severity", "report_id"} {
+		for _, k := range keys {
+			if k == forbidden {
+				t.Errorf("client_fix_declared event carries %q, want it absent:\n%s", forbidden, raw)
+			}
+		}
+	}
+}
+
+// TestTheOlderTypesGainedNoField is the other direction of the same worry: adding a third type must
+// not change what the two that shipped already put on the wire. A receiver written against them
+// reads the same keys today as it did before this field existed.
+func TestTheOlderTypesGainedNoField(t *testing.T) {
+	cases := []struct {
+		name  string
+		event Event
+		want  string
+	}{
+		{
+			name: "finding_published",
+			event: Event{
+				Type: TypeFindingPublished, EngagementCode: "ACME-01",
+				DisplayID: strPtr("F-001"), Severity: strPtr("high"),
+				OccurredAt: "2026-01-01T00:00:00Z", URL: "https://portal.example.com/finding.html?id=f1",
+			},
+			want: `{"type":"finding_published","engagement_code":"ACME-01","display_id":"F-001",` +
+				`"severity":"high","occurred_at":"2026-01-01T00:00:00Z",` +
+				`"url":"https://portal.example.com/finding.html?id=f1"}`,
+		},
+		{
+			name: "report_ready",
+			event: Event{
+				Type: TypeReportReady, EngagementCode: "ACME-01",
+				ReportID:   strPtr("r1"),
+				OccurredAt: "2026-01-01T00:00:00Z", URL: "https://portal.example.com/engagement.html?id=e1",
+			},
+			want: `{"type":"report_ready","engagement_code":"ACME-01","report_id":"r1",` +
+				`"occurred_at":"2026-01-01T00:00:00Z",` +
+				`"url":"https://portal.example.com/engagement.html?id=e1"}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.event)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if string(raw) != tc.want {
+				t.Errorf("the wire form changed.\n got: %s\nwant: %s", raw, tc.want)
+			}
+		})
 	}
 }
 

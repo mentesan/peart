@@ -43,6 +43,16 @@ const (
 	TypeReportReady      = "report_ready"
 )
 
+// TypeClientFixDeclared announces that a client stated what they did about a finding (ADR 0021's
+// own portal write). Named in the same shape as the two above -- lowercase, underscore, no dot --
+// because a third form of type name in a wire contract is a trap for whoever writes the receiver,
+// and there is no precedent for a dot here.
+//
+// Unlike the two above it has no row in notification: that table is what the client's own portal
+// reads, and a client does not need to be notified of what a client just did. This event exists for
+// the pentester, through whatever the operator has routed the webhook to.
+const TypeClientFixDeclared = "client_fix_declared"
+
 // Event is the identifier-only payload a Dispatcher sends -- json field names are the wire
 // contract. It carries nothing docs/security.md section 9's own "a trilha registra identificadores
 // e nunca valores de conteúdo" would call content: no title, no description, no evidence. That is
@@ -51,16 +61,25 @@ const (
 // no dependency on internal/store; a caller resolves every field from whatever it already has in
 // hand and builds one of these directly.
 //
-// DisplayID and Severity are set only for TypeFindingPublished; ReportID only for TypeReportReady --
-// never both on the same Event, mirroring notification.subject_id/severity's own type-conditional
-// shape. json:",omitempty" on all three keeps an event's own JSON free of a null field the other
-// type would never have populated in the first place.
+// Severity is set only for TypeFindingPublished; ReportID only for TypeReportReady; State only for
+// TypeClientFixDeclared; DisplayID for the two that are about one finding -- never a field
+// belonging to another type on the same Event, mirroring notification.subject_id/severity's own
+// type-conditional shape. json:",omitempty" on all four keeps an event's own JSON free of a null
+// field the type in hand would never have populated in the first place.
+//
+// What State deliberately does not come with: the note the client wrote, and the label of whoever
+// wrote it. The note is content, which the paragraph above already rules out. The label is a
+// client employee's name -- personal data about somebody who never agreed to be announced to
+// whatever endpoint an operator configured -- and this payload has never carried a person before;
+// it carries codes and classifications. Whoever needs to know who declared opens PEART, where the
+// audit trail records actor and label.
 type Event struct {
 	Type           string  `json:"type"`
 	EngagementCode string  `json:"engagement_code"`
 	DisplayID      *string `json:"display_id,omitempty"`
 	Severity       *string `json:"severity,omitempty"`
 	ReportID       *string `json:"report_id,omitempty"`
+	State          *string `json:"state,omitempty"`
 	OccurredAt     string  `json:"occurred_at"`
 	URL            string  `json:"url"`
 }
