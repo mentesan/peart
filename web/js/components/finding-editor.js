@@ -1444,8 +1444,7 @@ export class PeartFindingEditor extends BaseElement {
         <span>${publications[f.publication_state] ?? f.publication_state}</span>
         <span>${verifications[f.verification_status] ?? f.verification_status}</span>
         ${f.client_fix_declaration
-          ? html`<span class="peart-client-declaration-chip"
-              title=${f.client_fix_declaration.note || ""}>
+          ? html`<span class="peart-client-declaration-chip">
               ${this.t("findingDetail.clientDeclarationHeading")}:
               ${clientFixStateLabels()[f.client_fix_declaration.state] ?? f.client_fix_declaration.state}
             </span>`
@@ -1479,6 +1478,27 @@ export class PeartFindingEditor extends BaseElement {
             `
           : ""}
       </div>
+      <!-- The client's own words, read without hovering anything: this is the first field on this
+           surface written by somebody outside the consultancy, and what it establishes is the
+           precedent the next such field (a client comment, a retest request) should follow. Plain
+           text, bound as text -- never marked up, never through unsafeHTML, and never Markdown,
+           restricted or otherwise: the formatting gained on a remediation note is small and the
+           price is a renderer over third-party input on the screen of the person working. The proof
+           that it holds is a browser test reading testdata/payloads/payloads.yaml, the same corpus
+           the content package and the three report writers already answer to, so the whole system
+           keeps one idea of what hostile input is. It lived in a title attribute until task
+           THE-CLIENTS-NOTE-IS-READ-AS-TEXT-AND-READABLE, which is to say it was information that
+           only existed while a cursor rested on it, for a reader deciding whether to retest. -->
+      ${f.client_fix_declaration?.note
+        ? html`<div class="peart-client-declaration-note">
+            <span class="peart-client-declaration-note-label">
+              ${this.t("findingEditor.clientNoteLabel")}
+            </span>
+            <span class="peart-client-declaration-note-text"
+              >${f.client_fix_declaration.note}</span
+            >
+          </div>`
+        : ""}
     `;
   }
 

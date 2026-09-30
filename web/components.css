@@ -6401,6 +6401,26 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   color: var(--color-text-muted);
 }
 
+.peart-client-declaration-note {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border-left: 3px solid var(--color-border);
+  font-size: var(--font-size-sm);
+}
+
+.peart-client-declaration-note-label {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.peart-client-declaration-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .peart-client-declared-count {
   color: var(--color-text-muted);
 }

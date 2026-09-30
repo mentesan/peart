@@ -521,6 +521,7 @@
   "findingEditor.adjustmentSeverityRequired": "Pick the adjusted severity.",
   "findingEditor.backToFindings": "Back to the findings list",
   "findingEditor.clean": "All saved",
+  "findingEditor.clientNoteLabel": "What the client wrote:",
   "findingEditor.composeTabsLabel": "Compose from the linked techniques",
   "findingEditor.copyToPrimary": "Copy into your version",
   "findingEditor.deleteButton": "Delete",
