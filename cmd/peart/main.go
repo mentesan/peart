@@ -40,6 +40,7 @@ var commands = []command{
 	{"portal-fieldcheck", "Check the portal contract's fields against the reviewed allowlist", cmdPortalFieldCheck},
 	{"i18n-check", "Report translation gaps against en.json, failing for locales listed COMPLETE", cmdI18nCheck},
 	{"severity-rank-check", "Check the portal's gravity table against the contract", cmdSeverityRankCheck},
+	{"tracked-binary-check", "Refuse any tracked file that is a compiled executable", cmdTrackedBinaryCheck},
 	{"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite", cmdJSSyntax},
 	{"sbom-merge-frontend", "Fold the vendored front-end into the CycloneDX SBOM", cmdSbomMergeFrontend},
 }
