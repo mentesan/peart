@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check severity-rank-guard binary-guard ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check severity-rank-guard binary-guard undeclared-guard ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check severity-rank-guard binary-guard ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check severity-rank-guard binary-guard undeclared-guard ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -1337,6 +1337,18 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red portal-guard "is empty"; restore $$f; green portal-guard; \
 	fi; \
 	verdict portal-guard "the allowlist emptied, which used to pass everything"; \
+	if ready undeclared-guard; then \
+	f=web/js/zz_guards_selftest_undeclared.js; track $$f; \
+	printf '// @ts-check\n// SPDX-License-Identifier: AGPL-3.0-only\nexport const zz = ThisNameExistsNowhere;\n' > $$f; \
+	red undeclared-guard "ThisNameExistsNowhere"; rm -f $$f; green undeclared-guard; \
+	fi; \
+	verdict undeclared-guard "a name referenced and declared nowhere"; \
+	if ready undeclared-guard; then \
+	f=web/js-environment.txt; save $$f; \
+	: > $$f; \
+	red undeclared-guard "is empty"; restore $$f; green undeclared-guard; \
+	fi; \
+	verdict undeclared-guard "the environment file emptied"; \
 	if ready binary-guard; then \
 	f=zz-guards-selftest-binary; track $$f; \
 	printf '\177ELF\002\001\001' > $$f; \
@@ -1388,6 +1400,10 @@ severity-rank-guard: ## The portal's client-side gravity table covers exactly th
 .PHONY: binary-guard
 binary-guard: ## No tracked file is a compiled executable (ELF, Mach-O or PE), whatever its size or name
 	@git ls-files -z | $(GO) run ./cmd/peart tracked-binary-check -0
+
+.PHONY: undeclared-guard
+undeclared-guard: ## Refuse a JS name referenced and declared nowhere. Not a type checker, and an imported name the source module does not export passes.
+	@$(GO) run ./cmd/peart undeclared-check
 
 .PHONY: sbom
 sbom: ## Generate the SBOM published with each release

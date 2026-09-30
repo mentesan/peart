@@ -153,6 +153,12 @@ jobs:
         # 16); this is a warning surfaced in the job log, never a reason to fail the build.
         run: go run ./cmd/peart i18n-check -locales locales
 
+      - name: No JS identifier referenced and declared nowhere
+        # `make undeclared-guard`: the Makefile target, not a copy of its logic. It catches the class
+        # of defect that shipped in September -- a valid name that exists nowhere -- which js-syntax
+        # cannot see, because there is nothing syntactically wrong with it.
+        run: make undeclared-guard
+
       - name: Portal gravity table matches the contract
         # `make severity-rank-guard`: the Makefile target, not a second copy of its logic here. The
         # portal's findings table is ordered by the browser from the moment it loads, so a severity

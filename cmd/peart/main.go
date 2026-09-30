@@ -79,6 +79,10 @@ var commands = []command{
 	{"severity-rank-check", "Check the portal's gravity table against the contract", kindChecking, cmdSeverityRankCheck},
 	{"tracked-binary-check", "Refuse any tracked file that is a compiled executable", kindChecking, cmdTrackedBinaryCheck},
 	{
+		"undeclared-check", "Refuse a JS identifier that is referenced and declared nowhere",
+		kindChecking, cmdUndeclaredCheck,
+	},
+	{
 		"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite",
 		kindChecking, cmdJSSyntax,
 	},

@@ -1,0 +1,68 @@
+# Globals the browser and the language provide, which this code may reference without declaring or
+# importing. One name per line; blank lines and # comments ignored.
+#
+# Fail-closed: `make undeclared-guard` reports any identifier that is referenced, declared nowhere in
+# its own module, not bound by one of that module's imports, and not listed here. The fix is either
+# the typo it found or a line added here by somebody who read it.
+#
+# Never regenerate this file unread from a sweep of the tree. The point of it is the reading: with
+# imports subtracted, what is left is the set of globals this code reaches for, so adding a line is
+# the moment somebody notices that a module went looking for eval, for document.write, or for local
+# storage on a surface that used none of it. On this product that is signal, not paperwork.
+#
+# It is not a list of everything a browser has. It is what this code actually uses, which is why it
+# is forty-odd lines and not hundreds.
+
+# Language built-ins.
+Array
+Boolean
+Date
+Error
+JSON
+Map
+Math
+Number
+Object
+Promise
+Set
+String
+Uint8Array
+decodeURIComponent
+encodeURIComponent
+undefined
+
+# Internationalisation, used for dates the client reads in their own locale.
+Intl
+
+# The document and the window it lives in.
+CSS
+CustomEvent
+DOMParser
+HTMLButtonElement
+HTMLElement
+Image
+customElements
+document
+history
+location
+navigator
+window
+
+# Network and storage.
+FormData
+File
+URL
+URLSearchParams
+atob
+crypto
+fetch
+localStorage
+
+# Timers.
+clearInterval
+clearTimeout
+setInterval
+setTimeout
+
+# Diagnostics. console is used by i18n.js alone, to report a catalogue that failed to load.
+console
