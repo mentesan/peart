@@ -39,7 +39,7 @@ func TestEnrollRedeemsInviteAndSignsIn(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/enroll.html?token="+token),
 		chromedp.WaitVisible(`input[name="password"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="password"]`, password, chromedp.ByQuery),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(`.app-header-identity`, chromedp.ByQuery),
 		chromedp.Text(`.app-header-identity`, &identityText, chromedp.ByQuery),

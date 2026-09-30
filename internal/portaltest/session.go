@@ -15,6 +15,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/webtest"
 )
 
 // csrfCookieName mirrors internal/portal/middleware.go's own constant: the double-submit cookie
@@ -111,7 +112,7 @@ func LoginViaUI(baseURL, email, password string) chromedp.Action {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="email"]`, email, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="password"]`, password, chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`button[type="submit"]`),
 		chromedp.WaitVisible(`peart-engagement-list`, chromedp.ByQuery),
 	}
 }
@@ -126,10 +127,10 @@ func CompleteTotpLoginViaUI(baseURL, email, password string, secret []byte) chro
 			chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 			chromedp.SendKeys(`input[name="email"]`, email, chromedp.ByQuery),
 			chromedp.SendKeys(`input[name="password"]`, password, chromedp.ByQuery),
-			chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+			webtest.ClickWhenStill(`button[type="submit"]`),
 			chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 			chromedp.SendKeys(`input[name="code"]`, auth.GenerateTOTP(secret, time.Now()), chromedp.ByQuery),
-			chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+			webtest.ClickWhenStill(`button[type="submit"]`),
 			chromedp.WaitVisible(`peart-engagement-list`, chromedp.ByQuery),
 		}
 		return tasks.Do(ctx)

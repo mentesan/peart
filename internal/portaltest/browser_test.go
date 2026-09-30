@@ -120,7 +120,7 @@ func TestLoginWrongPasswordShowsErrorAndDoesNotRedirect(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="email"]`, app.Demo.TenantA.Email, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="password"]`, "wrong password entirely", chromedp.ByQuery),
-		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`button[type="submit"]`),
 		chromedp.WaitVisible(`[role="alert"]`, chromedp.ByQuery),
 		chromedp.Text(`[role="alert"]`, &errorText, chromedp.ByQuery),
 		chromedp.Location(&url),
@@ -198,7 +198,7 @@ func TestEngagementListShowsIdentityAndLogsOut(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.app-header-identity`, chromedp.ByQuery),
 		chromedp.Text(`.app-header-identity`, &identityText, chromedp.ByQuery),
-		chromedp.Click(`.app-header-identity button`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.app-header-identity button`),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterLogout),
 	); err != nil {
@@ -286,7 +286,7 @@ func TestEngagementDetailReportsTabShowsOnlyReleased(t *testing.T) {
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
 		chromedp.WaitVisible(`.peart-tab`, chromedp.ByQuery),
-		chromedp.Click(`.peart-tabs .peart-tab:nth-of-type(2)`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-tabs .peart-tab:nth-of-type(2)`),
 		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
 		chromedp.Text(`.app-content`, &tabText, chromedp.ByQuery),
 	); err != nil {
@@ -354,7 +354,7 @@ func TestEngagementDetailTabsHaveCompleteARIAStructureOverBrowser(t *testing.T) 
 	var findingsTabindexAfter, reportsTabindexAfter string
 	var panelReportsRole, panelReportsLabelledby string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.peart-tabs .peart-tab:nth-of-type(2)`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-tabs .peart-tab:nth-of-type(2)`),
 		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
 		chromedp.AttributeValue(`#tab-findings`, "tabindex", &findingsTabindexAfter, nil, chromedp.ByQuery),
 		chromedp.AttributeValue(`#tab-reports`, "tabindex", &reportsTabindexAfter, nil, chromedp.ByQuery),
@@ -486,7 +486,7 @@ func TestPortalInterfaceFollowsBrowserLanguageAndTimeZone(t *testing.T) {
 		chromedp.Text(`.app-header-identity`, &identityText, chromedp.ByQuery),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
 		chromedp.WaitVisible(`.peart-tab`, chromedp.ByQuery),
-		chromedp.Click(`.peart-tabs .peart-tab:nth-of-type(2)`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-tabs .peart-tab:nth-of-type(2)`),
 		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
 		chromedp.Text(`table.peart-table tbody tr td:nth-of-type(2)`, &generatedAtText, chromedp.ByQuery),
 	); err != nil {
@@ -688,7 +688,7 @@ func TestFindingDetailPreviousNextNavigatesBetweenSiblingsOverBrowser(t *testing
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingB.ID),
 		chromedp.WaitVisible(`.peart-finding-nav`, chromedp.ByQuery),
 		chromedp.Text(`.peart-finding-nav-position`, &positionAtB, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-nav-prev`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-finding-nav-prev`),
 		chromedp.WaitVisible(`.peart-finding-header`, chromedp.ByQuery),
 		chromedp.Text(`.peart-finding-header h2`, &titleAfterPrevFromB, chromedp.ByQuery),
 		// Sibling 1 of 3: Previous must now be disabled, there is nothing before it.
@@ -697,7 +697,7 @@ func TestFindingDetailPreviousNextNavigatesBetweenSiblingsOverBrowser(t *testing
 
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingB.ID),
 		chromedp.WaitVisible(`.peart-finding-nav`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-nav-next`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-finding-nav-next`),
 		chromedp.WaitVisible(`.peart-finding-header`, chromedp.ByQuery),
 		chromedp.Text(`.peart-finding-header h2`, &titleAfterNextFromB, chromedp.ByQuery),
 		// Sibling 3 of 3: Next must now be disabled, there is nothing after it.

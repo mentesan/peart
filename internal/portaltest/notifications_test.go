@@ -73,7 +73,7 @@ func TestNotificationsIndicatorShowsUnreadBadgeAndListsItems(t *testing.T) {
 	var itemCount int
 	var pageText string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-notifications-bell", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-notifications-item").length`, &itemCount),
 		chromedp.Text(".peart-notifications-panel", &pageText, chromedp.ByQuery),
@@ -164,11 +164,11 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 
 	var badgeExistsAfterClose bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-notifications-bell", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
 		// Closing is what commits the watermark (PeartNotifications._close) -- opening alone must
 		// not have cleared it yet, which the next click (closing) is what this test actually proves.
-		chromedp.Click(".peart-notifications-bell", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.Evaluate(badgePresentExpr(false), &badgeExistsAfterClose, awaitPromise),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open then close panel): %v", err)
@@ -220,9 +220,9 @@ func TestNotificationsLinkNavigatesToFindingOrReport(t *testing.T) {
 	var urlAfterReportClick string
 	if err := chromedp.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
-		chromedp.Click(".peart-notifications-bell", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
-		chromedp.Click(".peart-notifications-item:nth-child(1) a", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-notifications-item:nth-child(1) a"),
 		chromedp.WaitVisible("peart-engagement-detail", chromedp.ByQuery),
 		chromedp.Location(&urlAfterReportClick),
 	); err != nil {
@@ -236,9 +236,9 @@ func TestNotificationsLinkNavigatesToFindingOrReport(t *testing.T) {
 	var urlAfterFindingClick string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/"),
-		chromedp.Click(".peart-notifications-bell", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
-		chromedp.Click(".peart-notifications-item:nth-child(2) a", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-notifications-item:nth-child(2) a"),
 		chromedp.WaitVisible("peart-finding-detail", chromedp.ByQuery),
 		chromedp.Location(&urlAfterFindingClick),
 	); err != nil {

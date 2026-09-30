@@ -456,11 +456,11 @@ spec: ## Validate the OpenAPI contracts, diff them against the registered routes
 # Only chromedp.Click: a click made with element.click() inside chromedp.Evaluate never goes through
 # coordinates, so it cannot lose the race this is about.
 .PHONY: click-guard
-click-guard: ## Fail on a bare chromedp.Click in internal/webtest; every click settles first
-	@hits=$$(grep -rn 'chromedp\.Click(' internal/webtest --include='*.go' \
+click-guard: ## Fail on a bare chromedp.Click in either browser suite; every click settles first
+	@hits=$$(grep -rn 'chromedp\.Click(' internal/webtest internal/portaltest --include='*.go' \
 		| grep -v '^internal/webtest/settle.go:' || true); \
 	if [ -n "$$hits" ]; then \
-		echo "bare chromedp.Click in the browser suite (see the Makefile's 'click-guard' target):"; \
+		echo "bare chromedp.Click in a browser suite (see the Makefile's 'click-guard' target):"; \
 		printf '%s\n' "$$hits" | sed 's/^/  /'; \
 		echo "use ClickWhenStill(selector) instead: it waits for the element to hold the same box twice"; \
 		echo "before clicking, so the gesture cannot be dispatched at coordinates the element has already"; \
@@ -1166,7 +1166,13 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	printf 'package webtest\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
 	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
 	fi; \
-	verdict click-guard "a bare chromedp.Click in the suite"; \
+	verdict click-guard "a bare chromedp.Click in internal/webtest"; \
+	if ready click-guard; then \
+	f=internal/portaltest/zz_guards_selftest_click.go; track $$f; \
+	printf 'package portaltest\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
+	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
+	fi; \
+	verdict click-guard "a bare chromedp.Click in internal/portaltest"; \
 	if ready chain-guard; then \
 	f=internal/webtest/zz_guards_selftest_chain.go; track $$f; \
 	printf 'package webtest\n\nvar _ = "rows.find((r) => r.ok).querySelectorAll(x)"\n' > $$f; \

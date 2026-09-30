@@ -47,7 +47,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	var dialogOpen bool
 	var imageSrc, imageAlt string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-evidence-zoom-trigger", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-evidence-zoom-trigger"),
 		chromedp.WaitVisible(".peart-evidence-lightbox-image", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-lightbox").open`, &dialogOpen),
 		chromedp.AttributeValue(".peart-evidence-lightbox-image", "src", &imageSrc, nil, chromedp.ByQuery),
@@ -68,7 +68,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	// --- Zoom in once: 100% -> 150%. ---
 	var zoomClass, zoomLabel string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-evidence-zoom-in", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-evidence-zoom-in"),
 		chromedp.AttributeValue(".peart-evidence-lightbox-image", "class", &zoomClass, nil, chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
 	); err != nil {
@@ -84,7 +84,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	// --- Zoom in to the top: 150% -> 200%, then the zoom-in button disables. ---
 	var zoomInDisabled bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-evidence-zoom-in", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-evidence-zoom-in"),
 		chromedp.AttributeValue(".peart-evidence-lightbox-image", "class", &zoomClass, nil, chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
 	); err != nil {
@@ -142,7 +142,7 @@ func TestEvidenceLightboxFitsPhoneViewport(t *testing.T) {
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		chromedp.WaitVisible(".peart-evidence-zoom-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-zoom-trigger", chromedp.ByQuery),
+		webtest.ClickWhenStill(".peart-evidence-zoom-trigger"),
 		chromedp.WaitVisible(".peart-evidence-lightbox-image", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open lightbox at phone width): %v", err)

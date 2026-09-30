@@ -95,7 +95,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 	// Begin activation: click, get a QR/provisioning URI, no write yet.
 	var provisioningURI string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.peart-login-card button.peart-button--primary`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-login-card button.peart-button--primary`),
 		chromedp.WaitVisible(`#account-totp-code`, chromedp.ByQuery),
 		chromedp.Text(`.peart-setup-secret`, &provisioningURI, chromedp.ByQuery),
 	); err != nil {
@@ -107,7 +107,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 	var enabledHintText string
 	if err := chromedp.Run(ctx,
 		chromedp.SendKeys(`#account-totp-code`, auth.GenerateTOTP(secret, time.Now()), chromedp.ByQuery),
-		chromedp.Click(`.peart-login-card button[type="submit"]`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-login-card button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-login-card button.peart-button--secondary`, chromedp.ByQuery),
 		chromedp.Text(`.peart-login-card`, &enabledHintText, chromedp.ByQuery),
 	); err != nil {
@@ -142,7 +142,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/account.html"),
 		chromedp.WaitVisible(`.peart-login-card button.peart-button--secondary`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(`.peart-login-card button.peart-button--secondary`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-login-card button.peart-button--secondary`),
 		chromedp.WaitVisible(`.peart-login-card button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.Text(`.peart-login-card`, &disabledHintTextAgain, chromedp.ByQuery),
 	); err != nil {
@@ -183,10 +183,10 @@ func TestAccountSecurityActivationFailsWithWrongCode(t *testing.T) {
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/account.html"),
 		chromedp.WaitVisible(`.peart-login-card button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`.peart-login-card button.peart-button--primary`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-login-card button.peart-button--primary`),
 		chromedp.WaitVisible(`#account-totp-code`, chromedp.ByQuery),
 		chromedp.SendKeys(`#account-totp-code`, "000000", chromedp.ByQuery),
-		chromedp.Click(`.peart-login-card button[type="submit"]`, chromedp.ByQuery),
+		webtest.ClickWhenStill(`.peart-login-card button[type="submit"]`),
 		chromedp.WaitVisible(`[role="alert"]`, chromedp.ByQuery),
 		chromedp.Text(`[role="alert"]`, &errorText, chromedp.ByQuery),
 	); err != nil {
