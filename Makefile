@@ -962,6 +962,9 @@ wait-guard: ## Fail on a private poll deadline in internal/webtest; waits use th
 		exit 1; \
 	fi
 
+# The reviewed list of every write api/openapi-portal.yaml may declare; see its own header.
+PORTAL_WRITE_ALLOWLIST := api/portal-write-allowlist.txt
+
 .PHONY: portal-guard
 # Two guards over api/openapi-portal.yaml: no field name outside a reviewed allowlist appears
 # anywhere in the portal's own contract, and the portal is read-only save for its one legitimate
@@ -992,6 +995,39 @@ wait-guard: ## Fail on a private poll deadline in internal/webtest; waits use th
 # actually belongs to, not the text of the operation line alone.
 portal-guard: ## Portal contract fields and write operations both come from reviewed allowlists
 	@$(GO) run ./cmd/peart portal-fieldcheck
+# The control file is checked before awk is asked to read it, because awk cannot check it.
+#
+# The two-file idiom below tells the files apart with FNR==NR, and that test has no information to
+# work with when the first file has no records at all: NR never leaves zero, so FNR==NR stays true
+# for the whole of the second file, every route in the contract is filed as allowed, and the guard
+# reports success having checked nothing. An allowlist of zero bytes did exactly that.
+#
+# -s and not -f: the question is whether awk will get at least one record, and a file holding a
+# single newline gets one. A file of comments alone already refuses every route, correctly -- comment
+# lines are records, so the idiom works and the table simply comes out empty. Zero bytes is the one
+# case where the mechanism itself stops working, and it is the one this catches.
+#
+# verifying-modes-guard, two hundred lines above, already refuses its own empty source with exit 3.
+# The pattern was in this file before this target was written.
+	@if [ ! -e $(PORTAL_WRITE_ALLOWLIST) ]; then \
+		echo "$(PORTAL_WRITE_ALLOWLIST) is missing: it is the reviewed list of every write the portal"; \
+		echo "contract may declare, and without it nothing here is checked. Restore it rather than"; \
+		echo "removing this check."; \
+		exit 1; \
+	fi
+	@if [ ! -r $(PORTAL_WRITE_ALLOWLIST) ]; then \
+		echo "$(PORTAL_WRITE_ALLOWLIST) cannot be read: the reviewed write list exists and this gate"; \
+		echo "cannot open it, so nothing here is checked."; \
+		exit 1; \
+	fi
+	@if [ ! -s $(PORTAL_WRITE_ALLOWLIST) ]; then \
+		echo "$(PORTAL_WRITE_ALLOWLIST) is empty: not \"no write is allowed\", which would refuse every"; \
+		echo "route, but a file with nothing in it for this gate to read. An empty control file makes the"; \
+		echo "two-file awk below file every declared route as allowed, so the guard would pass having"; \
+		echo "checked nothing. If you emptied it by accident, restore it; if you meant to allow no"; \
+		echo "writes at all, leave a comment line in it and every route will be refused."; \
+		exit 1; \
+	fi
 	@awk ' \
 		FNR==NR { if ($$0 !~ /^[[:space:]]*(#|$$)/) { allowed[$$1 " " $$2]=1 } ; next } \
 		/^  \//        { p=$$1; sub(/:$$/,"",p) } \
@@ -1002,7 +1038,7 @@ portal-guard: ## Portal contract fields and write operations both come from revi
 			} \
 		} \
 		END { exit bad } \
-	' api/portal-write-allowlist.txt api/openapi-portal.yaml
+	' $(PORTAL_WRITE_ALLOWLIST) api/openapi-portal.yaml
 
 .PHONY: portal-allowlist
 # Lists every field name api/openapi-portal.yaml currently declares -- the review aid the ticket
@@ -1295,6 +1331,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red portal-guard "not in api/portal-write-allowlist.txt"; restore $$f; green portal-guard; \
 	fi; \
 	verdict portal-guard "the allowlist losing a route the contract still declares"; \
+	if ready portal-guard; then \
+	f=api/portal-write-allowlist.txt; save $$f; \
+	: > $$f; \
+	red portal-guard "is empty"; restore $$f; green portal-guard; \
+	fi; \
+	verdict portal-guard "the allowlist emptied, which used to pass everything"; \
 	if ready binary-guard; then \
 	f=zz-guards-selftest-binary; track $$f; \
 	printf '\177ELF\002\001\001' > $$f; \
