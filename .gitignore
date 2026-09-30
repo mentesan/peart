@@ -20,9 +20,15 @@ config.yaml
 *.sqlite
 *.sqlite3
 
-# Build output
+# Build output. The two command binaries are named here as well as bin/ and dist/: `go build
+# ./cmd/peart` run from the repository root writes ./peart, which no line below covers, and a
+# 38 MB executable entered the history that way once (task THE-GUARDS-COVER-WHAT-THEY-CLAIM).
+# Anchored for the reason the file's own header gives: an unanchored `peart` would also match a
+# directory of that name and hide it from git.
 bin/
 dist/
+/peart
+/peart-portal
 *.exe
 coverage.out
 coverage.browser.out
