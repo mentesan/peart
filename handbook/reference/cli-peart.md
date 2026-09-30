@@ -1,41 +1,158 @@
 # peart CLI
 
-`peart` is the internal-surface binary. Each subcommand takes its own flags; run `peart <command> -h` for
-the exact flags of any one. The commands an operator uses regularly are grouped first.
+`peart` is the internal-surface binary: the API under `/api/v1`, the pentester interface, and the
+administrative commands that own the data. The client portal is a separate program with its own
+entry point, documented in [peart-portal CLI](cli-portal.md).
 
-## Running and upgrading
+Every subcommand is listed by `peart help`, and every one of them prints its own flags with
+`peart <command> -h`. This page is the same information with the reasons and the examples that a
+flag's one-line description has no room for.
 
-| Command | What it does |
-|---|---|
-| `serve` | Run the internal surface. Reads `--config` (default `/etc/peart/config.yaml`). |
-| `migrate` | Apply every pending migration, or none, and then import the bundled techniques and methodologies. Safe to run again. Takes `--config` or `--db`. |
-| `version` | Print the version. |
+## How a command is spelled
 
-The serving process checks the schema version at startup and refuses to run against an outdated database;
-migrating is the explicit, separate `migrate` step (see [Upgrading](../installation/upgrading.md)).
+Flags are parsed by Go's standard library, which accepts `-config` and `--config` as the same flag.
+This page writes one dash, because that is the form `peart <command> -h` prints back. Values may be
+given as `-config /etc/peart/config.yaml` or `-config=/etc/peart/config.yaml`.
 
-## Data and keys
+An invocation that asks for help writes it to standard output and exits 0. An invocation the binary
+cannot parse writes the same text to standard error and exits 2, so a script can tell the two apart
+without reading the message.
 
-| Command | What it does |
-|---|---|
-| `backup` | Write one encrypted backup artifact. Requires the master key (`-key`, or `master_key_path` in `-config`); `-out` is required. Refuses to include the master key in the artifact. |
-| `backup-roundtrip` | Verify a full backup-and-restore cycle, so you can confirm backups are recoverable. |
-| `export-key` | Export a readable copy of the master key (`-key`, `-confirm`). Keep it separate from the data backup. |
-| `fsck` | Check data consistency. |
+Most commands accept `-config`, and it means the same file `peart serve` reads. Where a command also
+accepts a direct path such as `-db`, the direct path wins over what the configuration says, which is
+what makes one-off work on a copy of the database possible without editing configuration.
+
+## Running the surface
+
+| Flag | Default | What it is |
+|---|---|---|
+| `-config` | `/etc/peart/config.yaml` | The configuration file, read at startup and never again |
+
+```sh
+peart serve -config /etc/peart/config.yaml
+```
+
+The process checks the schema version before it listens. A database older than the binary makes it
+refuse to start rather than migrate on the way up, so an upgrade is always a step somebody took on
+purpose. See [Upgrading](../installation/upgrading.md).
+
+## Preparing and upgrading the database
+
+| Flag | Default | What it is |
+|---|---|---|
+| `-config` | none | Configuration file to read `db_path` from |
+| `-db` | none | Path to the SQLite database, overriding `db_path` |
+
+```sh
+sudo -u peart peart migrate -config /etc/peart/config.yaml
+```
+
+`migrate` applies every pending migration or none at all, and then imports the bundled techniques and
+methodologies. Running it again on an up-to-date database is a no-op, which is what makes it safe in
+a deployment script that does not know what state it is arriving at.
 
 ## Accounts
 
-| Command | What it does |
-|---|---|
-| `user` | Administer accounts (invite, reset). Issues a single-use enrollment link built from the surface's configured `public_url`; without it, prints the raw token with an instruction rather than a fabricated host. |
+`user` carries four actions, each with its own flags. All four take `-db`, and the database path is
+not read from the configuration file for them, so it is given directly.
 
-## Configuration and development
+| Action | Required flags | What it does |
+|---|---|---|
+| `create` | `-db`, `-email`, `-name`, `-role` | Creates an account and prints a single-use enrollment link |
+| `list` | `-db` | Lists accounts with their role and state |
+| `deactivate` | `-db`, `-id` | Deactivates an account, keeping everything it authored |
+| `reset-totp` | `-db`, `-id` | Clears the second factor so the holder enrols again |
 
-| Command | What it does |
-|---|---|
-| `config` | Validate and inspect the configuration. |
-| `seed` | Populate a demo engagement. Development only; does not touch internal accounts or TOTP. |
+```sh
+peart user create \
+  -db /var/lib/peart/peart.db \
+  -config /etc/peart/config.yaml \
+  -email ana@exemplo.test -name "Ana Souza" -role pentester
+```
 
-The remaining subcommands (`spec-diff`, `portal-fieldcheck`, `sbom-merge-frontend`, `i18n-check`, `js-syntax`) are development
-and CI helpers, invoked by the `make` targets rather than by an operator; see
-[Development-lifecycle security](../security/sdlc.md) for what they gate.
+`-config` is optional here and does one thing: it supplies `internal.public_url`, which is what turns
+the enrollment token into a link somebody can click. Without it the command prints the raw token and
+says so, rather than inventing a hostname that may not be the one the person will reach.
+
+`role` is `admin` or `pentester`. An account is never deleted, only deactivated, because findings,
+evidence and report versions carry their author and a deleted row would leave that trail pointing at
+nothing.
+
+## Backups, keys and integrity
+
+| Command | Required | Also accepts |
+|---|---|---|
+| `backup` | `-out` | `-config`, `-db`, `-evidence-root`, `-rendition-root`, `-key` |
+| `backup-roundtrip` | none | the same flags as `backup`, without `-out` |
+| `export-key` | `-key`, `-confirm` | none |
+| `fsck` | none | `-config`, `-db`, `-evidence-root` |
+
+```sh
+peart backup -config /etc/peart/config.yaml -out /var/backups/peart
+```
+
+One artifact holds a consistent snapshot of the database, the evidence and the renditions. The master
+key is deliberately not in it: a backup that carried its own key would be a single file that decrypts
+itself, and the point of the key is that it lives somewhere else.
+
+```sh
+peart backup-roundtrip -config /etc/peart/config.yaml
+```
+
+Backs up into a temporary directory, restores into a second one, and opens the restored database to
+confirm it is a queryable SQLite file rather than bytes that happen to pass a checksum. Both
+directories are removed before it returns. Run it on the schedule you run backups on: an untested
+backup is not a backup.
+
+```sh
+peart export-key -key /etc/peart/master.key -confirm
+```
+
+`-confirm` is required and is not a formality: it acknowledges that whoever holds this output can
+read every evidence file, and that losing the key loses all of them. Keep the export somewhere the
+data backup is not.
+
+```sh
+peart fsck -config /etc/peart/config.yaml
+```
+
+Reports evidence files that are missing, hashes that no longer match, and derived state that has
+drifted from what produced it. It reports; it does not repair.
+
+## Reading the effective configuration
+
+| Flag | Default | What it is |
+|---|---|---|
+| `-config` | `/etc/peart/config.yaml` | The file to read |
+
+```sh
+peart config -config /etc/peart/config.yaml
+```
+
+Prints the configuration as the process actually resolved it, environment overrides included, with
+every sensitive value masked. It is the first thing to run when a setting seems not to be taking
+effect, because it answers what the program read rather than what the file says.
+
+## Evaluating with demo data
+
+| Flag | Default | What it is |
+|---|---|---|
+| `-config` | none | Configuration to read `db_path`, `master_key_path` and `evidence_root` from |
+| `-db`, `-key`, `-evidence-root` | none | Direct paths, each overriding the configuration |
+| `-catalog` | the bundled web baseline | Framework catalogue the seeded engagement adopts |
+
+```sh
+peart seed -config /etc/peart/config.yaml
+```
+
+Populates one fictional engagement with findings, evidence and a report, which is what makes
+screenshots, bug reports and a first look possible without inventing a client. It touches no internal
+account and no second factor. It is for evaluation, not for a database that holds real work.
+
+## Repository gates, which an operator never runs
+
+The last entries in `peart help` are checks this repository runs against itself:
+`spec-diff`, `portal-fieldcheck`, `i18n-check`, `severity-rank-check`, `tracked-binary-check`,
+`js-syntax` and `sbom-merge-frontend`. They read the source tree, not a deployment, and the `make`
+targets invoke them. They are listed here so that seeing them in `peart help` is not a puzzle; what
+each one gates is in [Development-lifecycle security](../security/sdlc.md).
