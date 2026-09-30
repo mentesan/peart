@@ -21,28 +21,68 @@ var version = "dev"
 type command struct {
 	name    string
 	summary string
+	kind    commandKind
 	run     func(args []string) int
 }
 
-// commands is the whole surface of this binary, in the order `peart help` prints it: the everyday
-// operational ones first, the repository gates (run by the Makefile, rarely by hand) last.
+// commandKind is what a command is for: running an installation, or checking this repository.
+//
+// A field rather than a position in the slice, which is where the distinction lived before. Position
+// is right until someone inserts a line in the middle, and then it is quietly wrong with nothing to
+// notice: the answer has to travel with the command.
+//
+// The zero value is deliberately invalid. A new command that forgets to say what it is would
+// otherwise be filed under whichever kind happened to be first, which is the silent-default failure
+// this tree keeps removing; TestCommandTableIsWellFormed refuses it instead.
+type commandKind int
+
+const (
+	kindUnset commandKind = iota
+	// kindOperating is a command someone runs against a PEART installation.
+	kindOperating
+	// kindChecking reads the source tree rather than an installation, and is invoked by a Makefile
+	// target rather than by a person.
+	kindChecking
+)
+
+// valid reports whether k is one of the declared kinds, which the zero value is not.
+func (k commandKind) valid() bool { return k == kindOperating || k == kindChecking }
+
+// commands is the whole surface of this binary, in the order `peart help` prints it within each of
+// its two sections. The order here is still the order printed; what decides which section a command
+// lands in is its own kind, not where it sits.
 var commands = []command{
-	{"serve", "Run the internal surface: API under /api/v1 and the pentester interface", cmdServe},
-	{"migrate", "Apply pending migrations, then import the bundled techniques and methodologies", cmdMigrate},
-	{"seed", "Populate a fictional engagement for evaluation, screenshots and bug reports", cmdSeed},
-	{"user", "Create, list, deactivate a user account or reset its TOTP enrolment", cmdUser},
-	{"config", "Print the effective configuration, with every sensitive value masked", cmdConfig},
-	{"backup", "Write a consistent encrypted backup of database, evidence and renditions", cmdBackup},
-	{"backup-roundtrip", "Back up and restore into temporary directories, proving the cycle works", cmdBackupRoundtrip},
-	{"fsck", "Report missing evidence, hash mismatches and derived state that has drifted", cmdFsck},
-	{"export-key", "Export the master key for escrow, with explicit confirmation", cmdExportKey},
-	{"spec-diff", "Diff the OpenAPI contracts against the registered routes and the schema", cmdSpecDiff},
-	{"portal-fieldcheck", "Check the portal contract's fields against the reviewed allowlist", cmdPortalFieldCheck},
-	{"i18n-check", "Report translation gaps against en.json, failing for locales listed COMPLETE", cmdI18nCheck},
-	{"severity-rank-check", "Check the portal's gravity table against the contract", cmdSeverityRankCheck},
-	{"tracked-binary-check", "Refuse any tracked file that is a compiled executable", cmdTrackedBinaryCheck},
-	{"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite", cmdJSSyntax},
-	{"sbom-merge-frontend", "Fold the vendored front-end into the CycloneDX SBOM", cmdSbomMergeFrontend},
+	{"serve", "Run the internal surface: API under /api/v1 and the pentester interface", kindOperating, cmdServe},
+	{
+		"migrate", "Apply pending migrations, then import the bundled techniques and methodologies",
+		kindOperating, cmdMigrate,
+	},
+	{"seed", "Populate a fictional engagement for evaluation, screenshots and bug reports", kindOperating, cmdSeed},
+	{"user", "Create, list, deactivate a user account or reset its TOTP enrolment", kindOperating, cmdUser},
+	{"config", "Print the effective configuration, with every sensitive value masked", kindOperating, cmdConfig},
+	{"backup", "Write a consistent encrypted backup of database, evidence and renditions", kindOperating, cmdBackup},
+	{
+		"backup-roundtrip", "Back up and restore into temporary directories, proving the cycle works",
+		kindOperating, cmdBackupRoundtrip,
+	},
+	{"fsck", "Report missing evidence, hash mismatches and derived state that has drifted", kindOperating, cmdFsck},
+	{"export-key", "Export the master key for escrow, with explicit confirmation", kindOperating, cmdExportKey},
+	{"spec-diff", "Diff the OpenAPI contracts against the registered routes and the schema", kindChecking, cmdSpecDiff},
+	{
+		"portal-fieldcheck", "Check the portal contract's fields against the reviewed allowlist",
+		kindChecking, cmdPortalFieldCheck,
+	},
+	{
+		"i18n-check", "Report translation gaps against en.json, failing for locales listed COMPLETE",
+		kindChecking, cmdI18nCheck,
+	},
+	{"severity-rank-check", "Check the portal's gravity table against the contract", kindChecking, cmdSeverityRankCheck},
+	{"tracked-binary-check", "Refuse any tracked file that is a compiled executable", kindChecking, cmdTrackedBinaryCheck},
+	{
+		"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite",
+		kindChecking, cmdJSSyntax,
+	},
+	{"sbom-merge-frontend", "Fold the vendored front-end into the CycloneDX SBOM", kindChecking, cmdSbomMergeFrontend},
 }
 
 func main() {
@@ -87,17 +127,42 @@ func run(args []string, stdout, stderr io.Writer) int {
 //
 // Write errors are discarded for the reason run()'s own doc comment gives.
 func printUsage(w io.Writer) {
-	_, _ = fmt.Fprintf(w, "peart %s\n\nusage: peart <command> [flags]\n\ncommands:\n", version)
+	_, _ = fmt.Fprintf(w, "peart %s\n\nusage: peart <command> [flags]\n", version)
+
+	// One width across both sections, measured over every name printed. Two independently measured
+	// columns would line up within a section and step sideways between them, which reads as a
+	// mistake to anyone scanning the page.
 	width := len("version")
 	for _, c := range commands {
 		if len(c.name) > width {
 			width = len(c.name)
 		}
 	}
-	for _, c := range commands {
-		_, _ = fmt.Fprintf(w, "  %-*s  %s\n", width, c.name, c.summary)
+	row := func(name, summary string) {
+		_, _ = fmt.Fprintf(w, "  %-*s  %s\n", width, name, summary)
 	}
-	_, _ = fmt.Fprintf(w, "  %-*s  %s\n", width, "help", "Print this message")
-	_, _ = fmt.Fprintf(w, "  %-*s  %s\n", width, "version", "Print the build version")
+	section := func(kind commandKind) {
+		for _, c := range commands {
+			if c.kind == kind {
+				row(c.name, c.summary)
+			}
+		}
+	}
+
+	_, _ = fmt.Fprint(w, "\noperating an installation:\n")
+	section(kindOperating)
+	// help and version are printed here rather than from the table because run() answers them before
+	// the table is consulted at all. They belong with the operating commands: they are the two a
+	// person actually types without being told to.
+	row("help", "Print this message")
+	row("version", "Print the build version")
+
+	// The note sits in the heading, unindented, rather than as an indented line above the commands:
+	// anything indented like a row reads like a row, and TestHelpColumnIsMeasuredFromTheTable would
+	// count it as one.
+	_, _ = fmt.Fprint(w, "\nchecking this repository (these read the source tree, not an installation;\n")
+	_, _ = fmt.Fprint(w, "the Makefile's targets are what run them, not you):\n")
+	section(kindChecking)
+
 	_, _ = fmt.Fprintln(w, "\nRun 'peart <command> -h' for a command's own flags.")
 }

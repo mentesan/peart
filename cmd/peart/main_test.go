@@ -112,6 +112,47 @@ func TestCommandTableIsWellFormed(t *testing.T) {
 		if reserved[c.name] {
 			t.Errorf("command %q collides with a built-in run() handles before the table", c.name)
 		}
+		// The kind is declared, never inferred. Go's zero value would file a command that forgot to
+		// say what it is under whichever kind came first in the enum, and it would print in that
+		// section looking entirely correct -- the silent default this table exists to rule out.
+		if !c.kind.valid() {
+			t.Errorf("command %q declares no kind: say whether it operates an installation"+
+				" (kindOperating) or checks this repository (kindChecking). Left unset it would print"+
+				" in whichever section the zero value happens to mean, and read as deliberate",
+				c.name)
+		}
+	}
+}
+
+// TestTheZeroValueIsNotAKind pins the property the whole field rests on. kindUnset exists to be
+// invalid: if some later edit made the zero value mean something, every command that forgot to
+// declare a kind would start printing in that section and read as deliberate, and
+// TestCommandTableIsWellFormed would go on passing.
+func TestTheZeroValueIsNotAKind(t *testing.T) {
+	var unset commandKind
+	if unset != kindUnset {
+		t.Fatalf("the zero value of commandKind is %v, want kindUnset (%v)", unset, kindUnset)
+	}
+	if unset.valid() {
+		t.Error("the zero value of commandKind reports itself valid, so a command that declares no" +
+			" kind would be filed under it silently")
+	}
+}
+
+// TestEveryKindHasCommands keeps the two sections from becoming one by attrition. A section with no
+// commands still prints its heading, and a heading over nothing is worse than no heading: it tells
+// the reader a category exists and then shows them an empty one.
+func TestEveryKindHasCommands(t *testing.T) {
+	counts := map[commandKind]int{}
+	for _, c := range commands {
+		counts[c.kind]++
+	}
+	for kind, name := range map[commandKind]string{
+		kindOperating: "kindOperating", kindChecking: "kindChecking",
+	} {
+		if counts[kind] == 0 {
+			t.Errorf("no command declares %s, so help prints that section's heading over nothing", name)
+		}
 	}
 }
 
@@ -275,9 +316,19 @@ func TestHelpColumnIsMeasuredFromTheTable(t *testing.T) {
 				"not wide enough for every name in the table", name, at, column)
 		}
 	}
-	if rows != len(commands)+2 {
-		t.Fatalf("read %d command rows out of help, want %d (the table plus help and version): this test is no "+
-			"longer measuring what it claims to", rows, len(commands)+2)
+	// Every command in the table, printed exactly once in one of the two sections, plus help and
+	// version, which run() answers before the table and printUsage writes by hand. The arithmetic is
+	// exact rather than a range: a row that went missing in one section and a row printed twice in the
+	// other would cancel out in any looser check.
+	//
+	// It used to read the same way over a single undivided list. The sections changed what the output
+	// looks like, not what this test is for, so the count is rewritten rather than relaxed -- the
+	// earlier form was describing the old shape, which is not the same thing as a regression.
+	wantRows := len(commands) + 2
+	if rows != wantRows {
+		t.Fatalf("read %d command rows out of help, want %d (every command in the table, in one"+
+			" section each, plus help and version): this test is no longer measuring what it claims to",
+			rows, wantRows)
 	}
 	if column <= len(longest) {
 		t.Errorf("summaries start at column %d, which does not clear the longest name %q (%d chars)",
