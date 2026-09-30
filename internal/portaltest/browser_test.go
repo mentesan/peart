@@ -858,7 +858,17 @@ func TestEvidenceRenditionRequiresSession(t *testing.T) {
 
 	var status int
 	if err := chromedp.Run(ctx,
-		chromedp.Navigate(app.BaseURL()+"/"),
+		// /login.html, not "/": this test needs a document on the origin with no session cookie, to
+		// fetch from. The root with no session is not a document, it is a document on its way to
+		// /login.html (header-identity.js), and asking a page that is leaving answers nothing -- the
+		// execution context the promise lives in stops existing mid-evaluation, which CDP reports as
+		// "Inspected target navigated or closed". Measured at two failures in six runs before this
+		// (task A-PAGE-ABOUT-TO-REDIRECT-ANSWERS-NOTHING).
+		//
+		// Waiting for the redirect would also work and is the wrong fix: it would make this test wait
+		// on a behaviour that is not its subject, and the next reader would take that wait to mean the
+		// redirect mattered here. The login page is terminal for an anonymous visitor and says so.
+		chromedp.Navigate(app.BaseURL()+"/login.html"),
 		chromedp.Evaluate(
 			`fetch("`+apiPrefix+`/evidence/`+app.Demo.TenantA.RenditionID+`").then(r => r.status)`,
 			&status,

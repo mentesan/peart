@@ -224,7 +224,11 @@ func TestAccountSecurityActivateWithoutSessionFails(t *testing.T) {
 
 	var statusNoCSRF int
 	if err := chromedp.Run(ctx,
-		chromedp.Navigate(app.BaseURL()+"/"),
+		// /login.html, not "/", for the reason TestEvidenceRenditionRequiresSession's own comment
+		// gives at length: the root with no session redirects itself to the login page, and the
+		// evaluation below races that. This test wants a same-origin document with no session, and the
+		// login page is one that stays where it is.
+		chromedp.Navigate(app.BaseURL()+"/login.html"),
 		chromedp.Evaluate(
 			`fetch("`+apiPrefix+`/auth/totp/activation", {method: "POST"}).then((r) => r.status)`,
 			&statusNoCSRF,
