@@ -990,13 +990,19 @@ wait-guard: ## Fail on a private poll deadline in internal/webtest; waits use th
 # the legitimate logout was a permanent false positive (task CI-GREEN). This awk tracks the current
 # path (the last `^  /...` line seen) so the exclusion is judged against the path a write operation
 # actually belongs to, not the text of the operation line alone.
-portal-guard: ## Portal contract fields come from a reviewed allowlist, and post/put/patch/delete only under /auth
+portal-guard: ## Portal contract fields and write operations both come from reviewed allowlists
 	@$(GO) run ./cmd/peart portal-fieldcheck
 	@awk ' \
+		FNR==NR { if ($$0 !~ /^[[:space:]]*(#|$$)/) { allowed[$$1 " " $$2]=1 } ; next } \
 		/^  \//        { p=$$1; sub(/:$$/,"",p) } \
-		/^    (post|put|patch|delete):/ { if (p !~ /^\/auth/ && p !~ /^\/findings\/\{findingId\}\/fix-declaration$$/) { print "write on non-auth portal path (post, put, patch and delete are all writes): " $$1 " " p; bad=1 } } \
+		/^    (post|put|patch|delete):/ { \
+			v=$$1; sub(/:$$/,"",v); \
+			if (!((v " " p) in allowed)) { \
+				print "write not in api/portal-write-allowlist.txt: " v " " p; bad=1 \
+			} \
+		} \
 		END { exit bad } \
-	' api/openapi-portal.yaml
+	' api/portal-write-allowlist.txt api/openapi-portal.yaml
 
 .PHONY: portal-allowlist
 # Lists every field name api/openapi-portal.yaml currently declares -- the review aid the ticket
@@ -1268,15 +1274,21 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	if ready portal-guard; then \
 	f=api/openapi-portal.yaml; save $$f; \
 	printf '  /zz-guards-selftest:\n    put:\n      summary: selftest\n' >> $$f; \
-	red portal-guard "write on non-auth portal path"; restore $$f; green portal-guard; \
+	red portal-guard "not in api/portal-write-allowlist.txt"; restore $$f; green portal-guard; \
 	fi; \
-	verdict portal-guard "a write on a portal path outside /auth"; \
+	verdict portal-guard "a write the reviewed allowlist does not carry"; \
 	if ready portal-guard; then \
 	f=api/openapi-portal.yaml; save $$f; \
 	printf '  /zz-guards-selftest:\n    post:\n      summary: selftest\n' >> $$f; \
-	red portal-guard "write on non-auth portal path"; restore $$f; green portal-guard; \
+	red portal-guard "not in api/portal-write-allowlist.txt"; restore $$f; green portal-guard; \
 	fi; \
-	verdict portal-guard "a POST on a portal path outside /auth"; \
+	verdict portal-guard "a POST the reviewed allowlist does not carry"; \
+	if ready portal-guard; then \
+	f=api/portal-write-allowlist.txt; save $$f; \
+	mutate $$f '/fix-declaration/d'; \
+	red portal-guard "not in api/portal-write-allowlist.txt"; restore $$f; green portal-guard; \
+	fi; \
+	verdict portal-guard "the allowlist losing a route the contract still declares"; \
 	if ready binary-guard; then \
 	f=zz-guards-selftest-binary; track $$f; \
 	printf '\177ELF\002\001\001' > $$f; \

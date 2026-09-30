@@ -1,0 +1,39 @@
+# Write operations api/openapi-portal.yaml is allowed to declare: one "<verb> <path>" per line, with
+# the verb lowercase and the path exactly as the contract spells it, templates and all.
+#
+# Fail-closed. Any post, put, patch or delete in the portal contract that is not listed here fails
+# `make portal-guard`, whatever it is named and wherever it sits.
+#
+# This replaces a rule written inside the guard itself. The guard used to say "writes only under
+# /auth", which was true until the client declaration route arrived and was patched in as a literal
+# path inside an awk regular expression (task THE-WRITE-SCOPE-GUARD-SEES-EVERY-VERB, then
+# THE-GUARDS-COVER-WHAT-THEY-CLAIM). Two things were wrong with that. The description no longer
+# matched what the guard enforced, which is the defect this whole family of tasks is about. And an
+# exception inside a guard is invisible: the second route would have been a second regular
+# expression, and the fifth a list nobody reviews, sitting in a Makefile recipe where nobody reviews
+# anything.
+#
+# Here it is a diff. Adding a write route to the portal means editing this file, and editing this
+# file is the moment somebody looks at what the most exposed surface of the product is being allowed
+# to write.
+#
+# Adding a line: only after confirming the portal is meant to accept that write from a client
+# account. Add it in the same change that adds the route to the contract -- `make portal-guard` names
+# exactly which verb and path is missing if you forget. Never regenerate this file unread from the
+# contract: that would defeat the review it exists to force.
+#
+# Authentication. The portal has always written these: they establish or end a session, activate an
+# account, and turn the optional second factor on and off. None of them writes content.
+post /auth/login
+post /auth/totp
+post /auth/enroll
+post /auth/enroll/confirm
+post /auth/totp/activation
+post /auth/totp/activation/confirm
+delete /auth/session
+delete /auth/totp/activation
+
+# Content. The client's own declaration about a finding, and the only content this surface writes
+# (ADR 0021). It records what the client says, with an author and a scope, and changes nothing the
+# report asserts.
+post /findings/{findingId}/fix-declaration
