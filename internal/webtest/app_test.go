@@ -96,9 +96,25 @@ func TestAppLoginAsAuthenticatesRealBrowserRequest(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestAppServesShellWithoutCSPViolations drives the real App-served shell -- not a fake mux -- through
-// Watcher, proving App's own SecurityHeaders wiring produces a CSP the existing pages already satisfy.
-func TestAppServesShellWithoutCSPViolations(t *testing.T) {
+// TestAuthenticatedShellHasNoCSPViolations drives the real App-served shell -- not a fake mux --
+// through Watcher, proving App's own SecurityHeaders wiring produces a CSP the portfolio already
+// satisfies.
+//
+// It signs in first, and that is the whole point of the change that renamed it. Without a session the
+// root is not the shell: header-identity.js reads GET /auth/session, finds none, and sends the
+// browser to /login.html. Waiting for the body then settles on whichever document won the race, so
+// the Watcher measured the shell, the login page, or the two in sequence, depending on the clock --
+// with nothing saying which. A CSP the shell violated and the login page did not would have slipped
+// through in whatever proportion the race fell the wrong way (task
+// A-PAGE-ABOUT-TO-REDIRECT-ANSWERS-NOTHING).
+//
+// Signed in, the root is terminal, and the page this asserts about is the one the name promises. The
+// login page's own CSP is watched by TestLoginPageRespectsPrefersColorScheme and
+// TestTextareaSizeSettingIsAppliedOnLogin, both of which navigate to it and carry a Watcher.
+//
+// WaitVisible on the portfolio's own grid, not WaitReady("body"): a body exists on the way to
+// anywhere, and this has to be the shell rendered, not a document that happens to have a body.
+func TestAuthenticatedShellHasNoCSPViolations(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
@@ -109,11 +125,19 @@ func TestAppServesShellWithoutCSPViolations(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	var at string
 	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
-		chromedp.WaitReady("body"),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
+		chromedp.Location(&at),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
+	}
+	// The subject is named, so it is also checked: a test that asserts about "the shell" has to know
+	// it is looking at the shell.
+	if !strings.HasSuffix(at, "/") {
+		t.Fatalf("the page under the watcher is %q, not the root shell this test is named for", at)
 	}
 
 	watcher.Assert(t)
