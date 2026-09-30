@@ -87,6 +87,11 @@ func newBrowserContextWith(parent context.Context, execPath string) (context.Con
 	if execPath != "" {
 		opts = append(opts, chromedp.ExecPath(execPath))
 	}
+	profileDir, removeProfile := NewProfileDir()
+	if profileDir != "" {
+		opts = append(opts, chromedp.UserDataDir(profileDir))
+	}
+
 	allocCtx, allocCancel := chromedp.NewExecAllocator(parent, opts...)
 	ctx, cancel := chromedp.NewContext(allocCtx,
 		chromedp.WithErrorf(func(format string, args ...any) {
@@ -94,8 +99,54 @@ func newBrowserContextWith(parent context.Context, execPath string) (context.Con
 		}),
 	)
 	return context.WithValue(ctx, browserOutputKey{}, output), func() {
+		// Order: the browser first, its profile after. allocCancel waits for the browser process to
+		// be reaped, so by the time removeProfile runs there is nothing holding the directory open.
 		cancel()
 		allocCancel()
+		removeProfile()
+	}
+}
+
+// NewProfileDir creates a browser profile directory this suite owns, and returns it with the func
+// that removes it. Exported because internal/portaltest builds its own browser context and needs the
+// same ownership; the two suites leaked for the same reason and are fixed the same way.
+//
+// The leak it fixes is chromedp's, and it is silent. Left to itself, chromedp makes a
+// chromedp-runner* directory, and after the browser exits it removes it in a goroutine -- with a
+// 10 ms pause first, because, in its own words, "sometimes files/directories are still created in
+// the user data directory at this point". When that removal fails anyway the error goes into
+// cancelErr and nobody ever reads it, so the directory simply stays. Measured over one green pass:
+// 128 left by internal/webtest and 16 by internal/portaltest, 326 KiB each, about 41 MiB for one
+// run of one package. A working session had 1731 of them, on the order of half a gigabyte.
+//
+// Setting user-data-dir makes chromedp skip its own creation and removal entirely (allocate.go:
+// removeDir stays false), so the directory is ours and so is getting rid of it.
+//
+// The removal retries rather than sleeping a fixed time. The browser process is already gone by the
+// time the allocator's cancel returns -- that cancel waits on the same WaitGroup the exit goroutine
+// signals -- but the last files can land a moment after, which is the race chromedp papers over with
+// its 10 ms. Retrying says what is being waited for; a sleep would only say how long.
+func NewProfileDir() (dir string, remove func()) {
+	dir, err := os.MkdirTemp("", "peart-browser-profile-")
+	if err != nil {
+		// A machine that cannot make a temporary directory fails the first browser action anyway.
+		// Returning "" leaves chromedp to its own behaviour, which is the old leak and nothing worse.
+		return "", func() {}
+	}
+	return dir, func() {
+		// The budget is generous because it is only ever spent when the removal fails: a directory
+		// that comes away on the first attempt costs nothing at all, and measured over a full pass of
+		// internal/portaltest, fifty-three of fifty-five did. Two needed longer, which is what this is
+		// for.
+		for attempt := 0; attempt < 200; attempt++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		// Two seconds and the directory is still busy: leave it rather than fail a test over
+		// housekeeping. A run killed by a signal, a panic or a deadline
+		// skips this entirely, the way it skips every deferred cleanup, and that residue is expected.
 	}
 }
 

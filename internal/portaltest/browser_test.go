@@ -21,7 +21,31 @@ import (
 func newBrowserContext(t *testing.T) (context.Context, *webtest.Watcher) {
 	t.Helper()
 	webtest.RequireChrome(t)
-	ctx, cancel := chromedp.NewContext(context.Background())
+	// An allocator of this suite's own, cancelled here, which is what internal/webtest has always
+	// done and this constructor did not (task THE-SUITE-TAKES-ITS-PROFILE-DIRECTORY-WITH-IT). It is
+	// needed to pass the profile option at all, and it makes the two browser suites build their
+	// context the same way.
+	//
+	// It is not, on its own, what stopped the leak: measured, giving this constructor its own
+	// allocator and cancelling it left 20 directories behind where there had been 16. The cancel does
+	// wait for chromedp's own removal goroutine; that goroutine is simply failing.
+	// The profile directory is this suite's, not chromedp's, for the reason webtest.NewProfileDir
+	// documents at length: chromedp's own removal loses a race against the last files the browser
+	// writes, and swallows the error.
+	//
+	// Registered before allocCancel so that t.Cleanup's reverse order runs it after: the browser has
+	// to be reaped before its profile can go.
+	profileDir, removeProfile := webtest.NewProfileDir()
+	t.Cleanup(removeProfile)
+
+	opts := chromedp.DefaultExecAllocatorOptions[:]
+	if profileDir != "" {
+		opts = append(opts, chromedp.UserDataDir(profileDir))
+	}
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	t.Cleanup(allocCancel)
+
+	ctx, cancel := chromedp.NewContext(allocCtx)
 	t.Cleanup(cancel)
 	ctx, cancel = context.WithTimeout(ctx, webtest.BrowserTestTimeout)
 	t.Cleanup(cancel)
