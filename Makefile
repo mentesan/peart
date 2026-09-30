@@ -456,8 +456,8 @@ spec: ## Validate the OpenAPI contracts, diff them against the registered routes
 # Only chromedp.Click: a click made with element.click() inside chromedp.Evaluate never goes through
 # coordinates, so it cannot lose the race this is about.
 .PHONY: click-guard
-click-guard: ## Fail on a bare chromedp.Click in either browser suite; every click settles first
-	@hits=$$(grep -rn 'chromedp\.Click(' internal/webtest internal/portaltest --include='*.go' \
+click-guard: ## Fail on a bare chromedp.Click in any of the three browser suites; every click settles first
+	@hits=$$(grep -rn 'chromedp\.Click(' internal/webtest internal/portaltest internal/httpapi --include='*.go' \
 		| grep -v '^internal/webtest/settle.go:' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "bare chromedp.Click in a browser suite (see the Makefile's 'click-guard' target):"; \
@@ -1209,6 +1209,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
 	fi; \
 	verdict click-guard "a bare chromedp.Click in internal/portaltest"; \
+	if ready click-guard; then \
+	f=internal/httpapi/zz_guards_selftest_click.go; track $$f; \
+	printf 'package httpapi\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
+	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
+	fi; \
+	verdict click-guard "a bare chromedp.Click in internal/httpapi"; \
 	if ready chain-guard; then \
 	f=internal/webtest/zz_guards_selftest_chain.go; track $$f; \
 	printf 'package webtest\n\nvar _ = "rows.find((r) => r.ok).querySelectorAll(x)"\n' > $$f; \

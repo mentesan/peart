@@ -3,10 +3,8 @@
 package httpapi
 
 import (
-	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/runtime"
@@ -55,10 +53,7 @@ func TestComponentsPageHasNoCSPViolations(t *testing.T) {
 	}
 	srv := newWebUITestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
-	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
+	ctx := newBrowserContext(t)
 
 	var violations []string
 	chromedp.ListenTarget(ctx, func(ev any) {
@@ -132,10 +127,7 @@ func TestComponentsPageSeverityAndListStates(t *testing.T) {
 	}
 	srv := newWebUITestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
-	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
+	ctx := newBrowserContext(t)
 
 	type severityInfo struct {
 		Text          string `json:"text"`

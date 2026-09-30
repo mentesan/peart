@@ -86,7 +86,7 @@ func TestProfileDirSurvivesRemovalWhileTheBrowserIsAlive(t *testing.T) {
 }
 
 // profileDirsUnder lists the profile directories this package owns right now. Named by the prefix
-// NewProfileDir uses, so chromedp's own chromedp-runner* directories -- which should no longer be
+// browserprofile.New uses, so chromedp's own chromedp-runner* directories -- which should no longer be
 // created at all -- are never mistaken for ours.
 func profileDirsUnder(t *testing.T) []string {
 	t.Helper()

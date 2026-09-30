@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserprofile"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
@@ -29,13 +30,13 @@ func newBrowserContext(t *testing.T) (context.Context, *webtest.Watcher) {
 	// It is not, on its own, what stopped the leak: measured, giving this constructor its own
 	// allocator and cancelling it left 20 directories behind where there had been 16. The cancel does
 	// wait for chromedp's own removal goroutine; that goroutine is simply failing.
-	// The profile directory is this suite's, not chromedp's, for the reason webtest.NewProfileDir
+	// The profile directory is this suite's, not chromedp's, for the reason browserprofile.New
 	// documents at length: chromedp's own removal loses a race against the last files the browser
 	// writes, and swallows the error.
 	//
 	// Registered before allocCancel so that t.Cleanup's reverse order runs it after: the browser has
 	// to be reaped before its profile can go.
-	profileDir, removeProfile := webtest.NewProfileDir()
+	profileDir, removeProfile := browserprofile.New()
 	t.Cleanup(removeProfile)
 
 	opts := chromedp.DefaultExecAllocatorOptions[:]

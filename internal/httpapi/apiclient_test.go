@@ -3,11 +3,9 @@
 package httpapi
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -137,10 +135,7 @@ func TestAPIClientHandlesCSRFPaginationAndProblemJSON(t *testing.T) {
 	}
 	srv := newAPIClientTestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
-	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
+	ctx := newBrowserContext(t)
 
 	type result struct {
 		Page1Items      []string `json:"page1Items"`
