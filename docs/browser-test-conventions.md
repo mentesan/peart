@@ -253,6 +253,37 @@ Regra: toda pergunta da forma "isto já pode ser clicado, submetido, focado" se 
 não no estado do componente. O que o estado responde é outra pergunta, "o dado já chegou", e as duas
 só coincidem depois que a atualização agendada rodou.
 
+## Antes de avaliar, pergunte em qual documento isto vai rodar
+
+Uma avaliação roda dentro de um documento, e o documento pode deixar de existir no meio dela.
+Quando isso acontece, o que volta não é uma asserção falsa: é o contexto de execução sumindo, e a
+falha aparece longe da causa.
+
+A pergunta que previne é estreita e vale antes de qualquer `Evaluate`, `WaitFor` ou leitura de
+DOM: **em qual documento isto vai rodar?** Ela só tem resposta conhecida quando a página navegada
+é terminal para aquele estado de sessão. A raiz do portal com sessão é terminal; sem sessão ela
+não é uma página, é uma página a caminho de `/login.html`, e qualquer pergunta feita ali está
+sendo feita a dois documentos diferentes, dependendo do relógio.
+
+Medido em 30/09/2026, `TestEvidenceRenditionRequiresSession`: navegando para a raiz sem sessão, 14
+de 30 avaliações rodaram num documento que já tinha sido substituído, e o teste reprovava cerca de
+duas vezes em seis rodadas isoladas; navegando para `/login.html`, que é terminal para o visitante
+anônimo, 30 de 30 rodaram no documento certo.
+
+**Esperar o redirecionamento terminar também consertaria, e é a saída errada.** O teste passaria a
+esperar por um comportamento que não é o assunto dele, e quem lesse depois entenderia que o
+redirecionamento importava ali. Navegar para uma página que não se move é mais barato e diz a
+verdade. A exceção é o teste cujo assunto **é** o redirecionamento: esse espera por ele
+explicitamente, antes de perguntar qualquer coisa.
+
+É a mesma família da seção acima sobre estado e DOM. Lá o que estava atrasado era a tela em
+relação ao estado; aqui o que muda é o documento inteiro. Nos dois casos o erro é perguntar cedo
+demais a quem ainda não é a resposta.
+
+Um portão verde não diz nada sobre esta classe de defeito: o portão anterior a esta medição ficou
+verde oito vezes seguidas com o defeito presente. O que sustenta um conserto aqui é a tabela dos
+dois braços, nunca a linha final do `check`.
+
 ## Desfechos registrados (task TRIAGE-BROWSER-FLAKES, 2026-09-08)
 
 Dois vermelhos observados numa baseline limpa durante o trabalho da task NOTIFICATIONS-2, nenhum
