@@ -1,0 +1,20 @@
+# Test dependencies for the rendering sidecar: pytest and nothing else.
+#
+# These are the versions render/test_app.py was verified green on. Pinned exactly, like
+# requirements-docs.txt and the Go toolchain, so a future pytest cannot silently change what the
+# assertions mean.
+#
+# Deliberately NOT in render/requirements.txt, which is what goes into the production image: a test
+# runner shipped to production is attack surface bought for nothing.
+#
+# WeasyPrint is deliberately absent too, and that is the point of the stub in test_app.py. app.py
+# touches weasyprint only inside functions -- never at import time -- so the module under test can be
+# imported with a stand-in, and `make check-render` stays a pip install of one wheel instead of cairo,
+# pango and their system libraries. The real version floor is enforced twice elsewhere: at runtime by
+# check_version (tested here, through that same stub) and in CI against render/requirements.txt.
+#
+# Install into a throwaway venv, which `make check-render` does for you:
+#   python3 -m venv .venv-render && .venv-render/bin/pip install -r render/requirements-test.txt
+#   .venv-render/bin/pytest render -q
+
+pytest==8.4.2

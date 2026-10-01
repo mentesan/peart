@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Tests for the rendering sidecar's own refusals.
+
+Layer 2 of the SSRF defence lives here. Layer 1 is the network (PrivateNetwork=yes, IPAddressDeny=any,
+and the compose network marked internal), guarded by render-isolation-guard; layer 3 is the job
+directory mounted read-only on both installation paths, guarded by deployment-isolation-guard. Those
+two are configuration, and a textual guard can prove configuration is present.
+
+make_url_fetcher is code, and configuration cannot prove anything about it. It is what WeasyPrint calls
+for every resource the HTML references, and that HTML is built from content a client gave us -- so this
+function is what decides whether a hostile <img src> reaches the network, the cloud metadata endpoint,
+or a file outside the job. It is also the layer that has to hold on the day one of the other two is
+removed by mistake, which is the whole idea of defence in depth.
+
+weasyprint is stubbed rather than installed. app.py touches it only inside functions, never at import
+time, so a stand-in is enough -- and it is what lets check_version be tested at all, since the thing
+under test is how app.py reacts to a version it finds.
+"""
+
+import mimetypes
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+
+def _load_app():
+    """Import render/app.py with a stand-in weasyprint, returning the module."""
+    stub = types.ModuleType("weasyprint")
+    stub.__version__ = "68.0"
+    sys.modules["weasyprint"] = stub
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import app  # noqa: PLC0415 - imported late, after the stub is in place
+
+    return app
+
+
+app = _load_app()
+
+
+@pytest.fixture
+def job(tmp_path):
+    """A resolved job directory with one asset in it, which is what render() passes the fetcher."""
+    root = (tmp_path / "job0001").resolve()
+    root.mkdir()
+    (root / "index.html").write_bytes(b"<!doctype html><p>ok</p>")
+    (root / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    # .peart, not .bin: mimetypes knows .bin and answers application/octet-stream for it, so a test
+    # written on .bin asserts the fallback value while never reaching the fallback. Found by mutation:
+    # changing the default in app.py left that case green.
+    (root / "blob.peart").write_bytes(b"\x00\x01\x02")
+    return root
+
+
+@pytest.fixture
+def fetch(job):
+    """The fetcher under test, built for that job directory."""
+    return app.make_url_fetcher(job)
+
+
+def file_url(path):
+    """A file:// URL for a path, in the form WeasyPrint hands the fetcher."""
+    return "file://" + str(path)
+
+
+# --------------------------------------------------------------- network schemes
+
+
+@pytest.mark.parametrize("scheme", ["http", "https", "gopher", "ftp", "ws", "data"])
+def test_network_schemes_are_refused(fetch, scheme):
+    """Every scheme that is not file is refused, and the message names the scheme it refused.
+
+    http and https are the ones a hostile <img src> would use; gopher and ftp are here because a
+    refusal written as "anything but file" has to actually be that, not a list of the two obvious ones.
+    """
+    with pytest.raises(ValueError) as caught:
+        fetch(f"{scheme}://169.254.169.254/latest/meta-data/")
+    assert "blocked non-file url scheme" in str(caught.value)
+    assert scheme in str(caught.value)
+
+
+def test_a_url_with_no_scheme_is_refused(fetch):
+    """A bare path has no scheme, which is not file either."""
+    with pytest.raises(ValueError) as caught:
+        fetch("/etc/passwd")
+    assert "blocked non-file url scheme" in str(caught.value)
+
+
+# --------------------------------------------------------------- the host component
+
+
+def test_file_url_with_a_host_is_refused(fetch, job):
+    """file://host/path is a remote read in file clothing, and is refused by the host component."""
+    with pytest.raises(ValueError) as caught:
+        fetch(f"file://evil.example{job / 'index.html'}")
+    assert "blocked file url with a host component" in str(caught.value)
+
+
+@pytest.mark.parametrize("prefix", ["file://", "file://localhost"])
+def test_an_empty_host_and_localhost_are_both_local(fetch, job, prefix):
+    """Both spellings of "no host" are accepted, because the code treats them as local on purpose."""
+    result = fetch(prefix + str(job / "index.html"))
+    with result["file_obj"] as handle:
+        assert handle.read() == b"<!doctype html><p>ok</p>"
+
+
+# --------------------------------------------------------------- the path
+
+
+def test_a_path_that_does_not_exist_is_refused(fetch, job):
+    """resolve(strict=True) is what turns a missing file into a refusal rather than a later surprise."""
+    with pytest.raises(ValueError) as caught:
+        fetch(file_url(job / "absent.png"))
+    assert "asset not found" in str(caught.value)
+
+
+def test_an_absolute_path_outside_the_job_is_refused(fetch, tmp_path):
+    """The plainest escape: name a file somewhere else entirely."""
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    with pytest.raises(ValueError) as caught:
+        fetch(file_url(outside))
+    assert "blocked asset outside the job root" in str(caught.value)
+
+
+def test_a_path_that_climbs_out_and_back_is_refused(fetch, job, tmp_path):
+    """Out and back again, which is what proves the comparison happens after resolve and not before.
+
+    Spelled as a path inside the job that walks up past it: normpath-style string handling would
+    collapse this into something that looks contained, and the refusal has to survive that.
+    """
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    climbing = job / ".." / "outside.txt"
+    with pytest.raises(ValueError) as caught:
+        fetch(file_url(climbing))
+    assert "blocked asset outside the job root" in str(caught.value)
+
+
+def test_a_symlink_inside_the_job_pointing_out_is_refused(fetch, job, tmp_path):
+    """The one an attacker would actually try, and the reason the code resolves before comparing.
+
+    The link lives inside the job directory, so every check that works on the path as written sees a
+    contained file. Only resolve(strict=True) followed by is_relative_to sees where it goes.
+    """
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret")
+    link = job / "innocent.txt"
+    link.symlink_to(outside)
+    assert link.is_symlink() and link.exists(), "the fixture must be a working link, or this proves nothing"
+
+    with pytest.raises(ValueError) as caught:
+        fetch(file_url(link))
+    assert "blocked asset outside the job root" in str(caught.value)
+
+
+def test_a_symlink_inside_the_job_pointing_inside_is_allowed(fetch, job):
+    """The other side of the same check: a link that stays inside is not the thing being refused."""
+    link = job / "alias.html"
+    link.symlink_to(job / "index.html")
+    result = fetch(file_url(link))
+    with result["file_obj"] as handle:
+        assert handle.read() == b"<!doctype html><p>ok</p>"
+
+
+def test_a_directory_is_refused(fetch, job):
+    """A directory resolves and is contained, so only the regular-file check stops it."""
+    inner = job / "assets"
+    inner.mkdir()
+    with pytest.raises(ValueError) as caught:
+        fetch(file_url(inner))
+    assert "asset is not a regular file" in str(caught.value)
+
+
+def test_the_job_root_itself_is_refused(fetch, job):
+    """is_relative_to is true for the root itself, so this is the regular-file check again."""
+    with pytest.raises(ValueError) as caught:
+        fetch(file_url(job))
+    assert "asset is not a regular file" in str(caught.value)
+
+
+# --------------------------------------------------------------- the success path
+
+
+def test_a_contained_file_is_returned_with_its_mime_type(fetch, job):
+    """The success path: a readable handle on the right bytes, and the type guessed from the name."""
+    result = fetch(file_url(job / "logo.png"))
+    assert result["mime_type"] == "image/png"
+    with result["file_obj"] as handle:
+        assert handle.read() == b"\x89PNG\r\n\x1a\n"
+
+
+def test_an_unknown_extension_falls_back_to_octet_stream(fetch, job):
+    """Unknown type is a default and not a refusal, which is what the code chose.
+
+    The extension has to be one mimetypes genuinely does not know, or the assertion is about the guess
+    and not about the fallback. See the fixture's own comment for how that was caught.
+    """
+    assert mimetypes.guess_type("x.peart")[0] is None, "the fixture's extension became known; pick another"
+    result = fetch(file_url(job / "blob.peart"))
+    assert result["mime_type"] == "application/octet-stream"
+    with result["file_obj"] as handle:
+        assert handle.read() == b"\x00\x01\x02"
+
+
+def test_a_percent_encoded_name_is_decoded(fetch, job):
+    """unquote is in the code, so a name WeasyPrint escaped has to come back to the real one."""
+    (job / "a b.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    result = fetch(file_url(job / "a%20b.png"))
+    assert result["mime_type"] == "image/png"
+    result["file_obj"].close()
+
+
+def test_the_extra_parameters_are_ignored(fetch, job):
+    """WeasyPrint's signature carries timeout and ssl_context; this fetcher never leaves the machine."""
+    result = fetch(file_url(job / "index.html"), timeout=0, ssl_context=object())
+    result["file_obj"].close()
+
+
+# --------------------------------------------------------------- the version floor
+
+
+@pytest.mark.parametrize("version", ["67.9", "67.0", "0", "1.2.3"])
+def test_check_version_exits_below_the_floor(monkeypatch, version):
+    """ADR 0005's floor is 68.0, and a fix that never reaches the installation does not exist."""
+    monkeypatch.setattr(app.weasyprint, "__version__", version, raising=False)
+    with pytest.raises(SystemExit) as caught:
+        app.check_version()
+    assert "68.0 or newer is required" in str(caught.value)
+    assert version in str(caught.value)
+
+
+@pytest.mark.parametrize("version", ["68.0", "68.1", "69.0", "100.0", "68.0b1"])
+def test_check_version_accepts_the_floor_and_above(monkeypatch, version):
+    """Equal passes, newer passes, and a trailing suffix does not drag it below."""
+    monkeypatch.setattr(app.weasyprint, "__version__", version, raising=False)
+    app.check_version()
+
+
+def test_check_version_refuses_a_missing_version(monkeypatch):
+    """getattr's default is "0", so a weasyprint with no __version__ is below the floor, not above."""
+    monkeypatch.delattr(app.weasyprint, "__version__", raising=False)
+    with pytest.raises(SystemExit):
+        app.check_version()

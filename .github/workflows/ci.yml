@@ -291,6 +291,16 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m py_compile render/app.py
+      - name: The sidecar's own refusals
+        # `make check-render`: the group, not a list of tests copied here. It is the only check of
+        # layer 2 of the SSRF defence -- make_url_fetcher, which decides by scheme and by path whether
+        # a hostile <img src> reaches the network or a file outside the job. Layers 1 and 3 are
+        # configuration and have textual guards; this one is code and only a test can say anything
+        # about it. ci-parity-guard requires this step by itself now that check-render is in the gate.
+        #
+        # py_compile above is kept rather than subsumed: it says the file parses even when the venv
+        # cannot be built, and it is the one thing that still runs if pip is unreachable.
+        run: make check-render
       - name: Minimum WeasyPrint version is pinned
         # ADR 0005: 68.0 or newer, because of CVE-2025-68616. Also verified at runtime.
         run: |

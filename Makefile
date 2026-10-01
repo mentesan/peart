@@ -45,7 +45,9 @@ clean: ## Remove build output
 # One list, in three groups, and the groups are what the CI jobs run. The split is by what a runner
 # has to install beyond the repository, which is the only thing that forced the CI to enumerate
 # targets by hand in the first place: check-go needs the Go toolchain plus golangci-lint and gitleaks,
-# check-vuln needs govulncheck, check-spec needs Python's openapi-spec-validator.
+# check-vuln needs govulncheck, check-spec needs Python's openapi-spec-validator, check-render needs
+# pytest. check-render is its own group and not part of check-go for exactly that reason: check-go's
+# own help text says what it needs, and that sentence has to stay true.
 #
 # check is the concatenation of the groups plus the suite, so a target cannot be in the gate and
 # outside a group: there is nowhere else for it to be. ci-parity-guard, inside check-go, is the other
@@ -64,11 +66,14 @@ check-vuln: vuln ## The gate's share that needs govulncheck
 .PHONY: check-spec
 check-spec: spec ## The gate's share that needs Python's openapi-spec-validator
 
+.PHONY: check-render
+check-render: render-tests ## The gate's share that needs pytest, for the sidecar's own refusals
+
 .PHONY: check
-check: check-go check-vuln check-spec test ## Everything CI runs
+check: check-go check-vuln check-spec check-render test ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: check-go check-vuln check-spec test-short ## Same gates as check, browser suite left to the browser job
+check-fast: check-go check-vuln check-spec check-render test-short ## Same gates as check, browser suite left to the browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -1087,6 +1092,34 @@ vendor-guard: ## Byte-integrity check for web/vendor and web/portal/vendor again
 # The venv is created once and reused. The stamp depends on requirements-docs.txt, so a changed pin
 # reinstalls and an unchanged one does not: this target is meant to be run in a loop by whoever is
 # writing, and a target that reinstalled three packages every time would stop being run.
+# The sidecar's own tests, in a throwaway venv built from a pinned requirements file, modelled on the
+# docs venv below. weasyprint is deliberately not installed: app.py touches it only inside functions, so
+# test_app.py imports the module with a stand-in and the venv stays one wheel instead of cairo, pango and
+# their system libraries. The real version floor is enforced at runtime by check_version, which these
+# tests exercise through that same stand-in, and in CI against render/requirements.txt.
+RENDER_VENV := .venv-render
+RENDER_STAMP := $(RENDER_VENV)/.requirements-stamp
+
+$(RENDER_STAMP): render/requirements-test.txt
+	@command -v python3 >/dev/null 2>&1 || { \
+		echo "make check-render needs python3, and this machine has none on PATH."; \
+		echo; \
+		echo "It is not skipped when it cannot run. This target is the only test of the rendering"; \
+		echo "sidecar's own SSRF refusals -- the layer that decides whether a hostile <img src> reaches"; \
+		echo "the network or a file outside the job -- so a green that came from never executing would"; \
+		echo "be read as a verdict about security. Install Python 3 (macOS: brew install python;"; \
+		echo "Debian/Ubuntu: apt install python3 python3-venv) and run it again."; \
+		exit 1; \
+	}
+	@echo "check-render: creating $(RENDER_VENV) from render/requirements-test.txt (pinned; this runs once)"
+	@python3 -m venv $(RENDER_VENV)
+	@$(RENDER_VENV)/bin/pip install --quiet --disable-pip-version-check -r render/requirements-test.txt
+	@touch $@
+
+.PHONY: render-tests
+render-tests: $(RENDER_STAMP) ## The sidecar's url fetcher and version floor, under pytest
+	@$(RENDER_VENV)/bin/pytest render -q
+
 DOCS_VENV := .venv-docs
 DOCS_STAMP := $(DOCS_VENV)/.requirements-stamp
 

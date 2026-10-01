@@ -58,6 +58,7 @@ brand-kit/
 # MkDocs build output and local docs toolchain venv (see requirements-docs.txt)
 site/
 .venv-docs/
+.venv-render/
 
 # Wrangler's local cache and temp dirs, written wherever the Pages deploy runs from.
 .wrangler/

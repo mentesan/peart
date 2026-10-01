@@ -31,6 +31,13 @@ versão diferente pode ativar ou desativar linters inteiros que o CI não roda, 
 resolve, se `golangci-lint` está na versão errada, ou se uma das ferramentas está ausente -- em vez
 de o gate simplesmente não rodar, ou rodar contra o alvo errado, em silêncio.
 
+Os testes do sidecar de renderização rodam com `make check-render`, que cria `.venv-render` a partir
+de `render/requirements-test.txt` na primeira vez e depois só roda o `pytest`. Python 3 com `venv`
+basta: o WeasyPrint de propósito não entra nesse venv, porque `render/app.py` só o toca dentro de
+funções e o teste o substitui por um dublê, então você não precisa de cairo nem de pango para rodar o
+portão. Se faltar o `python3`, o alvo falha dizendo isso e o que instalar, em vez de passar sem ter
+rodado.
+
 Se você quiser um override local do Compose, não o chame de `compose.override.yaml` nem de nenhum dos
 outros três nomes que o Compose mescla sozinho (`compose.override.yml`,
 `docker-compose.override.yaml`, `docker-compose.override.yml`): o `deployment-isolation-guard` recusa
