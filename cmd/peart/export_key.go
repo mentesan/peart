@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/mentesan/peart/internal/crypto"
@@ -20,9 +21,15 @@ evidence this installation holds. If it leaks, every engagement is compromised. 
 no other copy, every encrypted engagement is unrecoverable -- there is no recovery mechanism, by
 design. Store the exported value somewhere separate from this installation's own backups.`
 
-// cmdExportKey parses the export-key subcommand's flags and prints the master identity's raw key
-// material to stdout, after the mandatory warning on stderr. It refuses to run without -confirm, so
-// this never happens as the accidental result of a copy-pasted command line.
+// cmdExportKey parses the export-key subcommand's flags and hands the work to runExportKey.
+//
+// A thin shell over a function that takes its writers, the same shape compose-isolation-check,
+// ci-parity-check and handbook-modes-check already use. Here the reason is sharper than consistency:
+// this is the command that prints the master identity, and the one assertion worth having about it is
+// that the secret reaches stdout on the success path and nothing reaches stdout on any other. A test
+// cannot make that assertion against os.Stdout without swapping a package-level variable, and a swap
+// that is not undone because the test failed halfway leaves the rest of the run writing somewhere
+// else. The shape exists for testability; a new subcommand that needs no output test does not need it.
 func cmdExportKey(args []string) int {
 	fs := flag.NewFlagSet("export-key", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -34,23 +41,35 @@ func cmdExportKey(args []string) int {
 		}
 		return 2
 	}
-	if *keyPath == "" {
-		fmt.Fprintln(os.Stderr, "export-key: -key is required")
+	return runExportKey(*keyPath, *confirm, os.Stdout, os.Stderr)
+}
+
+// runExportKey refuses, or prints the master identity to out with the mandatory warning on errOut.
+//
+// The two streams are the design and not an accident: the secret goes to stdout because it has to be
+// redirectable into a file or a secret manager, and the warning goes to stderr so it cannot
+// contaminate that redirection. Nothing but the secret is ever written to out, on any path -- that is
+// the property the tests are there to hold, because a refactor that lets an error message out through
+// the same stream is a refactor that corrupts whatever the operator redirected it into, and one that
+// lets the key out through a refusal path is worse than that.
+func runExportKey(keyPath string, confirm bool, out, errOut io.Writer) int {
+	if keyPath == "" {
+		_, _ = fmt.Fprintln(errOut, "export-key: -key is required")
 		return 2
 	}
-	if !*confirm {
-		fmt.Fprintln(os.Stderr, exportKeyWarning)
-		fmt.Fprintln(os.Stderr, "\nexport-key: refusing to print the key without -confirm")
+	if !confirm {
+		_, _ = fmt.Fprintln(errOut, exportKeyWarning)
+		_, _ = fmt.Fprintln(errOut, "\nexport-key: refusing to print the key without -confirm")
 		return 2
 	}
 
-	identity, err := crypto.LoadMasterIdentity(*keyPath)
+	identity, err := crypto.LoadMasterIdentity(keyPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "export-key: %v\n", err)
+		_, _ = fmt.Fprintf(errOut, "export-key: %v\n", err)
 		return 2
 	}
 
-	fmt.Fprintln(os.Stderr, exportKeyWarning)
-	fmt.Println(identity.ExportUnsafe())
+	_, _ = fmt.Fprintln(errOut, exportKeyWarning)
+	_, _ = fmt.Fprintln(out, identity.ExportUnsafe())
 	return 0
 }
