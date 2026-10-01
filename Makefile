@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard compose-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check severity-rank-guard binary-guard undeclared-guard ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check severity-rank-guard binary-guard undeclared-guard ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard compose-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check severity-rank-guard binary-guard undeclared-guard ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check severity-rank-guard binary-guard undeclared-guard ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -794,9 +794,23 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 		exit 1; \
 	fi
 
-.PHONY: compose-isolation-guard
-compose-isolation-guard: ## Two deployment boundaries, both ends of each: what the portal must not mount and what peart must pin, plus the job directory the render sidecar may only read, in the compose file and in the systemd unit
-	@$(GO) run ./cmd/peart compose-isolation-check
+# Two boundaries, and each of them declared at both ends of the two deployment artefacts this
+# repository publishes, so that hardening one end cannot leave the asymmetry pointing at the other.
+#
+# The portal boundary: the internet-facing service must not mount the original evidence or the master
+# key, and the peart service must pin the evidence volume on top of /var/lib/peart/evidence, because
+# without that one line the evidence lands inside the data volume the portal mounts read-write.
+#
+# The job boundary: the render sidecar opens HTML derived from hostile content and may only read the
+# job directory. compose.yaml says that with a read-only mount, peart-render.service says it with
+# ReadOnlyPaths=, and the two disagreed for as long as both existed.
+#
+# Read with the YAML parser and never with grep: a mount is read-only in short syntax with a mode
+# option and in long syntax with read_only, and a key that moves files in by another route is refused
+# rather than skipped, in every service this check draws a conclusion from.
+.PHONY: deployment-isolation-guard
+deployment-isolation-guard: ## Both deployment artefacts agree on what the portal and the sidecar may reach
+	@$(GO) run ./cmd/peart deployment-isolation-check
 
 .PHONY: portal-isolation-guard
 portal-isolation-guard: ## Fail if the portal unit stops denying itself the evidence directory or the master key
@@ -1313,41 +1327,41 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		red portal-isolation-guard "no longer declares InaccessiblePaths=/etc/peart/master.key"; restore $$f; green portal-isolation-guard; \
 	fi; \
 	verdict portal-isolation-guard "the portal unit drops the master key denial"; \
-	if ready compose-isolation-guard; then \
+	if ready deployment-isolation-guard; then \
 	f=compose.yaml; save $$f; \
 	mutate $$f 's|- reports:/var/lib/peart/reports:ro|- evidence:/var/lib/peart/evidence|'; \
-	red compose-isolation-guard "its source is the evidence volume"; restore $$f; \
-	green compose-isolation-guard; \
+	red deployment-isolation-guard "its source is the evidence volume"; restore $$f; \
+	green deployment-isolation-guard; \
 	fi; \
-	verdict compose-isolation-guard "the compose portal mounting the evidence volume"; \
-	if ready compose-isolation-guard; then \
+	verdict deployment-isolation-guard "the compose portal mounting the evidence volume"; \
+	if ready deployment-isolation-guard; then \
 	f=compose.yaml; save $$f; \
 	mutate $$f '/^      - evidence:\/var\/lib\/peart\/evidence$$/d'; \
-	red compose-isolation-guard "declares no mount of the"; restore $$f; \
-	green compose-isolation-guard; \
+	red deployment-isolation-guard "declares no mount of the"; restore $$f; \
+	green deployment-isolation-guard; \
 	fi; \
-	verdict compose-isolation-guard "the peart service dropping the mount that pins the evidence"; \
-	if ready compose-isolation-guard; then \
+	verdict deployment-isolation-guard "the peart service dropping the mount that pins the evidence"; \
+	if ready deployment-isolation-guard; then \
 	f=compose.yaml; save $$f; \
 	mutate $$f '/^  peart-portal:/,/^  peart-render:/ s|^    restart: unless-stopped$$|    secrets: [master_key]|'; \
-	red compose-isolation-guard "declares secrets"; restore $$f; \
-	green compose-isolation-guard; \
+	red deployment-isolation-guard "declares secrets"; restore $$f; \
+	green deployment-isolation-guard; \
 	fi; \
-	verdict compose-isolation-guard "a way into the portal container this check does not model"; \
-	if ready compose-isolation-guard; then \
+	verdict deployment-isolation-guard "a way into the portal container this check does not model"; \
+	if ready deployment-isolation-guard; then \
 	f=compose.yaml; save $$f; \
 	mutate $$f 's|^      - work:/work:ro$$|      - work:/work|'; \
-	red compose-isolation-guard "volume writable"; restore $$f; \
-	green compose-isolation-guard; \
+	red deployment-isolation-guard "volume writable"; restore $$f; \
+	green deployment-isolation-guard; \
 	fi; \
-	verdict compose-isolation-guard "the render sidecar given the job directory writable"; \
-	if ready compose-isolation-guard; then \
+	verdict deployment-isolation-guard "the render sidecar given the job directory writable"; \
+	if ready deployment-isolation-guard; then \
 	f=deploy/systemd/peart-render.service; save $$f; \
 	mutate $$f '/^ReadOnlyPaths=\/var\/lib\/peart\/work$$/d'; \
-	red compose-isolation-guard "declares no ReadOnlyPaths"; restore $$f; \
-	green compose-isolation-guard; \
+	red deployment-isolation-guard "declares no ReadOnlyPaths"; restore $$f; \
+	green deployment-isolation-guard; \
 	fi; \
-	verdict compose-isolation-guard "the unit dropping the directive that keeps the job read-only"; \
+	verdict deployment-isolation-guard "the unit dropping the directive that keeps the job read-only"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-work$$/d'; \

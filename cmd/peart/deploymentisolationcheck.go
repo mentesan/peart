@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -50,13 +51,23 @@ const (
 	jobReadOnlyDirective = "ReadOnlyPaths=/var/lib/peart/work"
 )
 
-// cmdComposeIsolationCheck parses the compose-isolation-check subcommand's flags and runs it.
+// overrideNames are the files Docker Compose merges into the project with no flag asked for and
+// nothing in the compose file pointing at them: their presence in the project directory is enough.
+// That is the include hole with no key to refuse, so the refusal has to come from the filesystem.
+var overrideNames = []string{
+	"compose.override.yaml",
+	"compose.override.yml",
+	"docker-compose.override.yaml",
+	"docker-compose.override.yml",
+}
+
+// cmdDeploymentIsolationCheck parses the deployment-isolation-check subcommand's flags and runs it.
 //
 // It is the compose half of a boundary whose systemd half portal-isolation-guard already defends.
 // A separate target from that one on purpose: they read different artefacts, and one red naming one
 // file is easier to act on than a combined message a reader has to take apart.
-func cmdComposeIsolationCheck(args []string) int {
-	fs := flag.NewFlagSet("compose-isolation-check", flag.ContinueOnError)
+func cmdDeploymentIsolationCheck(args []string) int {
+	fs := flag.NewFlagSet("deployment-isolation-check", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	composePath := fs.String("compose", "compose.yaml", "path to the compose file")
 	renderUnit := fs.String("render-unit", renderUnitPath, "path to the render sidecar's systemd unit")
@@ -66,8 +77,8 @@ func cmdComposeIsolationCheck(args []string) int {
 		}
 		return 2
 	}
-	if err := runComposeIsolationCheck(*composePath, *renderUnit, os.Stdout); err != nil {
-		fmt.Fprintf(os.Stderr, "compose-isolation-check: %v\n", err)
+	if err := runDeploymentIsolationCheck(*composePath, *renderUnit, os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "deployment-isolation-check: %v\n", err)
 		return 1
 	}
 	return 0
@@ -123,7 +134,54 @@ type composeMount struct {
 	raw      string
 }
 
-// runComposeIsolationCheck fails when the compose file's portal service mounts the original
+// refuseOverrideFiles refuses an override file sitting next to the compose file.
+//
+// This is the one part of the check that looks at the filesystem rather than at the content of the
+// file it was given, and the directory it looks in is the directory of that file -- never the working
+// directory. That is deliberate in both directions: a test with a temporary directory must not be
+// failed by the repository's own files, and the repository must not be judged by a test's leftovers.
+//
+// Why a filesystem check at all: include is refused by name because the compose file declares it, and
+// these four are not declared anywhere. Compose merges them because they exist, so existing is the
+// only thing there is to refuse.
+func refuseOverrideFiles(composePath string) error {
+	dir := path.Dir(filepath.ToSlash(composePath))
+	for _, name := range overrideNames {
+		found := filepath.Join(filepath.FromSlash(dir), name)
+		if _, err := os.Stat(found); err == nil {
+			return fmt.Errorf("%s exists beside %s: Docker Compose merges that file into the project"+
+				" with no flag and no mention in the compose file, just for being there, so every"+
+				" service this check read may be something else by the time it runs. Either this check"+
+				" learns to read the override, or the file does not exist", found, composePath)
+		}
+	}
+	return nil
+}
+
+// refuseUnmodelledKeys refuses a service that opens a door this check cannot read.
+//
+// Applied to every service this check draws a conclusion from, and not only to the portal: it reads
+// peart's volumes to confirm the evidence is pinned and peart-render's to confirm the job directory is
+// read-only, and a conclusion from volumes alone is wrong the moment another key moves files in. The
+// concrete case is not hypothetical: volumes_from: [peart] on peart-render, with the :ro entry left in
+// place, imports the writable job mount while the loop finds the read-only one and returns satisfied.
+//
+// The rule is about what the check does not read, never about the direction the omission happens to
+// fall in. peart's own omission would fail closed today, because an unpinned evidence volume is a
+// refusal; that is luck, not a reason to leave it out.
+func refuseUnmodelledKeys(name string, service composeService, composePath string) error {
+	keys := service.unmodelledKeys()
+	if len(keys) == 0 {
+		return nil
+	}
+	return fmt.Errorf("the %q service in %s declares %s, which puts content inside the container by a"+
+		" route this check does not read: it judges volumes and nothing else. Teaching it to read that"+
+		" key, or not using it on %q, is the decision to make -- a guard that skips what it does not"+
+		" understand is the same as no guard, only more expensive to find out",
+		name, composePath, strings.Join(keys, ", "), name)
+}
+
+// runDeploymentIsolationCheck fails when the compose file's portal service mounts the original
 // evidence or the master key.
 //
 // Read with the YAML parser and not with grep, deliberately: a textual check over YAML is fooled by
@@ -134,7 +192,7 @@ type composeMount struct {
 // is some host directory that happens to be where the evidence volume's data lives, or a differently
 // named volume an operator has pointed at the same storage. The file cannot tell, and neither can
 // this. It governs what this repository publishes.
-func runComposeIsolationCheck(composePath, renderUnit string, out io.Writer) error {
+func runDeploymentIsolationCheck(composePath, renderUnit string, out io.Writer) error {
 	raw, err := os.ReadFile(composePath) //nolint:gosec // path is this subcommand's own -compose flag
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -158,6 +216,10 @@ func runComposeIsolationCheck(composePath, renderUnit string, out io.Writer) err
 			composePath)
 	}
 
+	if err := refuseOverrideFiles(composePath); err != nil {
+		return err
+	}
+
 	service, ok := doc.Services[composePortalService]
 	if !ok {
 		return fmt.Errorf("%s declares no %q service: a service that is gone is not a service that is"+
@@ -169,12 +231,8 @@ func runComposeIsolationCheck(composePath, renderUnit string, out io.Writer) err
 			" exactly what an unreadable or restructured file looks like from here, so it fails rather"+
 			" than reporting success having read nothing", composePortalService, composePath)
 	}
-	if keys := service.unmodelledKeys(); len(keys) > 0 {
-		return fmt.Errorf("the %q service in %s declares %s, which puts content inside the container by"+
-			" a route this check does not read: it judges volumes and nothing else. Teaching it to read"+
-			" that key, or not using it on this service, is the decision to make -- a guard that skips"+
-			" what it does not understand is the same as no guard, only more expensive to find out",
-			composePortalService, composePath, strings.Join(keys, ", "))
+	if err := refuseUnmodelledKeys(composePortalService, service, composePath); err != nil {
+		return err
 	}
 
 	var reasons []string
@@ -206,6 +264,9 @@ func runComposeIsolationCheck(composePath, renderUnit string, out io.Writer) err
 			" that is gone is not a service whose mounts can be confirmed", composePath,
 			composeInternalService)
 	}
+	if err := refuseUnmodelledKeys(composeInternalService, internal, composePath); err != nil {
+		return err
+	}
 	if !pinsEvidence(internal) {
 		return fmt.Errorf("the %q service in %s declares no mount of the %q volume at %s, and that one"+
 			" line is what makes the portal safe: the portal mounts the data volume read-write at the"+
@@ -220,7 +281,7 @@ func runComposeIsolationCheck(composePath, renderUnit string, out io.Writer) err
 		return err
 	}
 
-	_, _ = fmt.Fprintf(out, "compose-isolation-check: the %q service mounts %d volume(s), none of them"+
+	_, _ = fmt.Fprintf(out, "deployment-isolation-check: the %q service mounts %d volume(s), none of them"+
 		" the evidence or the master key, %q pins the evidence volume at %s, and the %q job mount is"+
 		" read-only in both deployment paths\n",
 		composePortalService, len(service.Volumes), composeInternalService, evidenceDir, jobVolume)
@@ -261,6 +322,9 @@ func checkJobDirectoryIsReadOnly(doc composeDoc, composePath, renderUnit string)
 		return fmt.Errorf("%s declares no %q service: it is the compose end of the job-directory"+
 			" boundary, and a service that is gone is not a service whose mounts can be confirmed",
 			composePath, composeRenderService)
+	}
+	if err := refuseUnmodelledKeys(composeRenderService, render, composePath); err != nil {
+		return err
 	}
 	for _, node := range render.Volumes {
 		mount, err := readMount(node)

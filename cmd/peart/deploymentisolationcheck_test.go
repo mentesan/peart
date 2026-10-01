@@ -4,6 +4,7 @@ package main
 
 import (
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,9 +50,9 @@ var theLegitimateFour = []string{
 	"- reports:/var/lib/peart/reports:ro",
 }
 
-// TestComposeIsolationCheck covers each way across the boundary, the legitimate mounts that must not
+// TestDeploymentIsolationCheck covers each way across the boundary, the legitimate mounts that must not
 // be mistaken for one, and the ways the check itself could report success having read nothing.
-func TestComposeIsolationCheck(t *testing.T) {
+func TestDeploymentIsolationCheck(t *testing.T) {
 	cases := []struct {
 		name    string
 		entries []string
@@ -114,27 +115,27 @@ func TestComposeIsolationCheck(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runComposeIsolationCheck(composeWith(t, tc.entries...), realRenderUnit, io.Discard)
+			err := runDeploymentIsolationCheck(composeWith(t, tc.entries...), realRenderUnit, io.Discard)
 			if tc.wantErr == "" {
 				if err != nil {
-					t.Fatalf("runComposeIsolationCheck = %v, want no error", err)
+					t.Fatalf("runDeploymentIsolationCheck = %v, want no error", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("runComposeIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
+				t.Fatalf("runDeploymentIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("runComposeIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
+				t.Errorf("runDeploymentIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
 			}
 		})
 	}
 }
 
-// TestComposeIsolationCheckFailsClosed covers the four states that stop the check from reading the
+// TestDeploymentIsolationCheckFailsClosed covers the four states that stop the check from reading the
 // file, each with its own message: the repairs differ, and a check that cannot read its subject must
 // never report success.
-func TestComposeIsolationCheckFailsClosed(t *testing.T) {
+func TestDeploymentIsolationCheckFailsClosed(t *testing.T) {
 	cases := []struct {
 		name    string
 		write   func(t *testing.T) string
@@ -175,22 +176,23 @@ func TestComposeIsolationCheckFailsClosed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runComposeIsolationCheck(tc.write(t), realRenderUnit, io.Discard)
+			err := runDeploymentIsolationCheck(tc.write(t), realRenderUnit, io.Discard)
 			if err == nil {
-				t.Fatalf("runComposeIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
+				t.Fatalf("runDeploymentIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("runComposeIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
+				t.Errorf("runDeploymentIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
 			}
 		})
 	}
 }
 
-// TestComposeIsolationCheckAgainstTheRealFile is the guard run where it will actually run. A fixture
+// TestDeploymentIsolationCheckAgainstTheRealFile is the guard run where it will actually run. A fixture
 // proves the comparison; this proves the default path is the file that exists and that the file this
 // repository publishes satisfies its own boundary.
-func TestComposeIsolationCheckAgainstTheRealFile(t *testing.T) {
-	if err := runComposeIsolationCheck(filepath.Join("..", "..", "compose.yaml"), realRenderUnit, io.Discard); err != nil {
+func TestDeploymentIsolationCheckAgainstTheRealFile(t *testing.T) {
+	if err := runDeploymentIsolationCheck(
+		filepath.Join("..", "..", "compose.yaml"), realRenderUnit, io.Discard); err != nil {
 		t.Errorf("the committed compose file does not satisfy the portal's own isolation: %v", err)
 	}
 }
@@ -218,7 +220,7 @@ func portalPlus(t *testing.T, serviceExtra, trailing string, pinEvidence bool) s
 // mounts are unchanged and correct, and the boundary is gone anyway because the one line that keeps
 // the evidence out of the data volume was deleted from the other service.
 func TestTheEvidenceIsPinnedByTheInternalService(t *testing.T) {
-	err := runComposeIsolationCheck(portalPlus(t, "", "", false), realRenderUnit, io.Discard)
+	err := runDeploymentIsolationCheck(portalPlus(t, "", "", false), realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("the peart service does not pin the evidence volume and the check passed: the portal" +
 			" mounts the data volume read-write at the directory above, so original evidence now lands" +
@@ -237,7 +239,7 @@ func TestPinningElsewhereIsNotPinning(t *testing.T) {
 	path := writeTemp(t, "compose.yaml",
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n"+
 			"  peart:\n    image: example\n    volumes:\n      - evidence:/mnt/elsewhere\n")
-	if err := runComposeIsolationCheck(path, realRenderUnit, io.Discard); err == nil {
+	if err := runDeploymentIsolationCheck(path, realRenderUnit, io.Discard); err == nil {
 		t.Error("the evidence volume mounted somewhere other than the evidence directory counted as" +
 			" pinning it, which leaves the directory inside the data volume the portal reads")
 	}
@@ -250,7 +252,7 @@ func TestPinningSurvivesADirtyPath(t *testing.T) {
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n"+
 			"  peart:\n    image: example\n    volumes:\n      - evidence:/var/lib/peart/./reports/../evidence\n"+
 			validRenderService)
-	if err := runComposeIsolationCheck(path, realRenderUnit, io.Discard); err != nil {
+	if err := runDeploymentIsolationCheck(path, realRenderUnit, io.Discard); err != nil {
 		t.Errorf("the evidence volume is pinned at the evidence directory, spelled the long way round,"+
 			" and the check refused it: %v", err)
 	}
@@ -291,7 +293,7 @@ func TestUnmodelledWaysInAreRefused(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runComposeIsolationCheck(portalPlus(t, tc.serviceExtra, tc.trailing, true), realRenderUnit, io.Discard)
+			err := runDeploymentIsolationCheck(portalPlus(t, tc.serviceExtra, tc.trailing, true), realRenderUnit, io.Discard)
 			if err == nil {
 				t.Fatalf("the portal service declares %s and the check passed: that key puts content in"+
 					" the container by a route this check does not read", tc.name)
@@ -310,7 +312,7 @@ func TestIncludeIsRefused(t *testing.T) {
 		"include:\n  - ./compose.extra.yaml\nservices:\n  peart-portal:\n    image: example\n"+
 			"    volumes:\n      - data:/var/lib/peart\n  peart:\n    image: example\n"+
 			"    volumes:\n      - evidence:/var/lib/peart/evidence\n")
-	err := runComposeIsolationCheck(path, realRenderUnit, io.Discard)
+	err := runDeploymentIsolationCheck(path, realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("the file declares include and the check passed, having read only what is in front of it")
 	}
@@ -324,7 +326,7 @@ func TestIncludeIsRefused(t *testing.T) {
 func TestTheInternalServiceIsAlsoFailClosed(t *testing.T) {
 	path := writeTemp(t, "compose.yaml",
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n")
-	err := runComposeIsolationCheck(path, realRenderUnit, io.Discard)
+	err := runDeploymentIsolationCheck(path, realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("the peart service is not in the file and the check passed")
 	}
@@ -341,7 +343,7 @@ func TestThePortalsOwnProblemsComeFirst(t *testing.T) {
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n"+
 			"      - evidence:/var/lib/peart/evidence\n  peart:\n    image: example\n"+
 			"    volumes:\n      - data:/var/lib/peart\n")
-	err := runComposeIsolationCheck(path, realRenderUnit, io.Discard)
+	err := runDeploymentIsolationCheck(path, realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("a portal mounting the evidence volume passed")
 	}
@@ -426,18 +428,18 @@ func TestTheJobMountIsReadOnlyInCompose(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runComposeIsolationCheck(jobFixture(t, tc.render), realRenderUnit, io.Discard)
+			err := runDeploymentIsolationCheck(jobFixture(t, tc.render), realRenderUnit, io.Discard)
 			if tc.wantErr == "" {
 				if err != nil {
-					t.Fatalf("runComposeIsolationCheck = %v, want no error", err)
+					t.Fatalf("runDeploymentIsolationCheck = %v, want no error", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("runComposeIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
+				t.Fatalf("runDeploymentIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("runComposeIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
+				t.Errorf("runDeploymentIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
 			}
 		})
 	}
@@ -479,18 +481,18 @@ func TestTheUnitEndOfTheJobBoundary(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			unit := writeTemp(t, "peart-render.service", tc.unit)
-			err := runComposeIsolationCheck(good, unit, io.Discard)
+			err := runDeploymentIsolationCheck(good, unit, io.Discard)
 			if tc.wantErr == "" {
 				if err != nil {
-					t.Fatalf("runComposeIsolationCheck = %v, want no error", err)
+					t.Fatalf("runDeploymentIsolationCheck = %v, want no error", err)
 				}
 				return
 			}
 			if err == nil {
-				t.Fatalf("runComposeIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
+				t.Fatalf("runDeploymentIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("runComposeIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
+				t.Errorf("runDeploymentIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
 			}
 		})
 	}
@@ -499,7 +501,7 @@ func TestTheUnitEndOfTheJobBoundary(t *testing.T) {
 // TestTheUnitFileIsFailClosed keeps the missing unit from being read as agreement.
 func TestTheUnitFileIsFailClosed(t *testing.T) {
 	good := jobFixture(t, "  peart-render:\n    image: example\n    volumes:\n      - work:/work:ro\n")
-	err := runComposeIsolationCheck(good, filepath.Join(t.TempDir(), "absent.service"), io.Discard)
+	err := runDeploymentIsolationCheck(good, filepath.Join(t.TempDir(), "absent.service"), io.Discard)
 	if err == nil {
 		t.Fatal("the unit is not there and the check passed")
 	}
@@ -511,9 +513,129 @@ func TestTheUnitFileIsFailClosed(t *testing.T) {
 // TestTheCommittedUnitAndComposeAgree is the pair run where they will actually run: the real file and
 // the real unit, which is the half no fixture can stand in for.
 func TestTheCommittedUnitAndComposeAgree(t *testing.T) {
-	err := runComposeIsolationCheck(
+	err := runDeploymentIsolationCheck(
 		filepath.Join("..", "..", "compose.yaml"), realRenderUnit, io.Discard)
 	if err != nil {
 		t.Errorf("the committed deployment artefacts disagree about the job directory: %v", err)
+	}
+}
+
+// threeServiceFixture builds a compose file in which all three services the check reads are correct,
+// then injects extra service-level lines into the one named. Flow style for the injected values, so a
+// top-level secrets or configs block is not needed: this check asks whether the key is declared on the
+// service, never what it points at.
+func threeServiceFixture(t *testing.T, service, extra string) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("services:\n")
+
+	write := func(name, body string) {
+		b.WriteString("  " + name + ":\n    image: example\n")
+		if name == service {
+			b.WriteString(extra)
+		}
+		b.WriteString(body)
+	}
+	portal := "    volumes:\n"
+	for _, e := range theLegitimateFour {
+		portal += "      " + e + "\n"
+	}
+	write("peart-portal", portal)
+	write("peart", "    volumes:\n      - evidence:/var/lib/peart/evidence\n      - work:/work\n")
+	write("peart-render", "    volumes:\n      - work:/work:ro\n")
+	return writeTemp(t, "compose.yaml", b.String())
+}
+
+// unmodelledKeyLines is the four doors, each written as one service-level key.
+var unmodelledKeyLines = map[string]string{
+	"secrets":      "    secrets: [master_key]\n",
+	"configs":      "    configs: [tuning]\n",
+	"volumes_from": "    volumes_from: [peart]\n",
+	"extends":      "    extends: {service: peart}\n",
+}
+
+// TestEveryServiceRefusesEveryUnmodelledKey is the rule applied where the check actually draws
+// conclusions, which is three services and not one.
+//
+// The case that is not hypothetical is volumes_from on peart-render: with the read-only entry left in
+// place, the volumes loop finds it and returns satisfied while the imported writable job mount goes
+// unread. Measured green before this change, which is what made it worth closing.
+//
+// Each failure has to name the service as well as the key: twelve ways in, and a red that says only
+// which key leaves the reader to find out where.
+func TestEveryServiceRefusesEveryUnmodelledKey(t *testing.T) {
+	for _, service := range []string{composePortalService, composeInternalService, composeRenderService} {
+		for key, line := range unmodelledKeyLines {
+			t.Run(service+"/"+key, func(t *testing.T) {
+				err := runDeploymentIsolationCheck(
+					threeServiceFixture(t, service, line), realRenderUnit, io.Discard)
+				if err == nil {
+					t.Fatalf("the %q service declares %s and the check passed", service, key)
+				}
+				if !strings.Contains(err.Error(), key) {
+					t.Errorf("the failure does not name the key %q:\n%v", key, err)
+				}
+				if !strings.Contains(err.Error(), service) {
+					t.Errorf("the failure does not name the service %q, so the red says which door"+
+						" opened and not where:\n%v", service, err)
+				}
+			})
+		}
+	}
+}
+
+// TestTheThreeServiceFixtureIsOtherwiseClean is what keeps the twelve cases above honest: with nothing
+// injected, the same builder passes. Without this, a fixture broken in some unrelated way would make
+// all twelve pass for the wrong reason.
+func TestTheThreeServiceFixtureIsOtherwiseClean(t *testing.T) {
+	if err := runDeploymentIsolationCheck(
+		threeServiceFixture(t, "", ""), realRenderUnit, io.Discard); err != nil {
+		t.Fatalf("the fixture with no key injected does not pass, so the twelve cases above prove"+
+			" nothing about the keys: %v", err)
+	}
+}
+
+// TestAnOverrideFileIsRefused covers the door with no key to refuse: Compose merges these four into the
+// project because they exist, with no flag and nothing in the compose file pointing at them.
+func TestAnOverrideFileIsRefused(t *testing.T) {
+	for _, name := range overrideNames {
+		t.Run(name, func(t *testing.T) {
+			composePath := threeServiceFixture(t, "", "")
+			override := filepath.Join(filepath.Dir(composePath), name)
+			if err := os.WriteFile(override, []byte("services:\n  peart-render:\n    volumes:\n"+
+				"      - evidence:/var/lib/peart/evidence\n"), 0o600); err != nil {
+				t.Fatalf("write the override: %v", err)
+			}
+			err := runDeploymentIsolationCheck(composePath, realRenderUnit, io.Discard)
+			if err == nil {
+				t.Fatalf("%s sits beside the compose file and the check passed, having read a project"+
+					" that is not the one Compose would assemble", name)
+			}
+			if !strings.Contains(err.Error(), name) {
+				t.Errorf("the failure does not name the file it found:\n%v", err)
+			}
+		})
+	}
+}
+
+// TestTheDirectoryLookedAtIsTheComposeFilesOwn pins the direction that makes the filesystem check
+// usable at all. The repository has no override file, and a temporary directory that does must not be
+// judged by the repository's absence of one, nor the repository by a test's leftovers.
+func TestTheDirectoryLookedAtIsTheComposeFilesOwn(t *testing.T) {
+	// An override in a directory that is not the compose file's own is not this file's business.
+	elsewhere := t.TempDir()
+	if err := os.WriteFile(filepath.Join(elsewhere, overrideNames[0]), []byte("services: {}\n"),
+		0o600); err != nil {
+		t.Fatalf("write the override: %v", err)
+	}
+	if err := runDeploymentIsolationCheck(
+		threeServiceFixture(t, "", ""), realRenderUnit, io.Discard); err != nil {
+		t.Errorf("an override in an unrelated directory failed the check: %v", err)
+	}
+
+	// And the committed tree, which has none of the four, passes.
+	if err := runDeploymentIsolationCheck(
+		filepath.Join("..", "..", "compose.yaml"), realRenderUnit, io.Discard); err != nil {
+		t.Errorf("the committed compose file was refused: %v", err)
 	}
 }

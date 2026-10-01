@@ -166,13 +166,13 @@ jobs:
         # client would read an order the report does not have.
         run: make severity-rank-guard
 
-      - name: The compose portal is as isolated as the systemd unit
-        # `make compose-isolation-guard`: the Makefile target, not a copy of its logic. The portal
+      - name: Both deployment artefacts agree on what the portal and the sidecar may reach
+        # `make deployment-isolation-guard`: the Makefile target, not a copy of its logic. The portal
         # must not reach original evidence or the master key, and that boundary is declared twice --
         # as InaccessiblePaths= in the systemd unit, which portal-isolation-guard checks, and as the
         # absence of two mounts in compose.yaml, which nothing checked until this. A comment is not a
         # gate: adding an evidence volume to that service used to pass everything.
-        run: make compose-isolation-guard
+        run: make deployment-isolation-guard
 
   browser:
     name: Browser tests (isolated, retried)
