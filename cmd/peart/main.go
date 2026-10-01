@@ -83,6 +83,10 @@ var commands = []command{
 		kindChecking, cmdUndeclaredCheck,
 	},
 	{
+		"compose-isolation-check", "Check the compose portal mounts neither evidence nor the key",
+		kindChecking, cmdComposeIsolationCheck,
+	},
+	{
 		"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite",
 		kindChecking, cmdJSSyntax,
 	},

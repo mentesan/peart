@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check severity-rank-guard binary-guard undeclared-guard ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard compose-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check severity-rank-guard binary-guard undeclared-guard ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check severity-rank-guard binary-guard undeclared-guard ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard compose-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check severity-rank-guard binary-guard undeclared-guard ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -794,6 +794,10 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 		exit 1; \
 	fi
 
+.PHONY: compose-isolation-guard
+compose-isolation-guard: ## Fail if the compose portal service mounts the evidence volume or the master key
+	@$(GO) run ./cmd/peart compose-isolation-check
+
 .PHONY: portal-isolation-guard
 portal-isolation-guard: ## Fail if the portal unit stops denying itself the evidence directory or the master key
 	@bad=0; \
@@ -1309,6 +1313,13 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		red portal-isolation-guard "no longer declares InaccessiblePaths=/etc/peart/master.key"; restore $$f; green portal-isolation-guard; \
 	fi; \
 	verdict portal-isolation-guard "the portal unit drops the master key denial"; \
+	if ready compose-isolation-guard; then \
+	f=compose.yaml; save $$f; \
+	mutate $$f 's|- reports:/var/lib/peart/reports:ro|- evidence:/var/lib/peart/evidence|'; \
+	red compose-isolation-guard "its source is the evidence volume"; restore $$f; \
+	green compose-isolation-guard; \
+	fi; \
+	verdict compose-isolation-guard "the compose portal mounting the evidence volume"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-work$$/d'; \
