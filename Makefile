@@ -896,8 +896,10 @@ mount-guard: ## Fail on a systemd unit path under /var/lib/peart that no Require
 	fi
 
 .PHONY: chain-guard
-chain-guard: ## Fail on a browser expression chaining off a search by predicate; those have no wait
-	@hits=$$(awk ' \
+chain-guard: ## Fail on a browser expression chaining off a search by predicate, in all three browser suites
+	@files=$$(ls internal/webtest/*.go internal/portaltest/*.go 2>/dev/null; \
+		grep -l chromedp internal/httpapi/*.go 2>/dev/null || true); \
+	hits=$$(awk ' \
 		FNR == 1 { if (NR > 1) scan(); src = ""; nm = FILENAME } \
 		{ src = src $$0 "\n" } \
 		function scan(   n, i, c, depth, want, line, j) { \
@@ -924,9 +926,9 @@ chain-guard: ## Fail on a browser expression chaining off a search by predicate;
 			} \
 		} \
 		END { scan() } \
-	' internal/webtest/*.go internal/portaltest/*.go); \
-	clicks=$$(grep -rnE '\+ ?("\.([^"]*\.)?click\(\)|`\.([^`]*\.)?click\(\))' \
-		internal/webtest internal/portaltest --include='*.go' | sed 's/^/  /' || true); \
+	' $$files); \
+	clicks=$$(grep -nE '\+ ?("\.([^"]*\.)?click\(\)|`\.([^`]*\.)?click\(\))' \
+		$$files | sed 's/^/  /' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "a browser expression chains straight off a search by predicate (see the Makefile's"; \
 		echo "'chain-guard' target):"; \
@@ -951,8 +953,9 @@ chain-guard: ## Fail on a browser expression chaining off a search by predicate;
 	if [ -n "$$hits" ] || [ -n "$$clicks" ]; then exit 1; fi
 
 .PHONY: wait-guard
-wait-guard: ## Fail on a private poll deadline in internal/webtest; waits use the package's own limit
-	@hits=$$(grep -rn 'WithPollingTimeout' internal/webtest --include='*.go' || true); \
+wait-guard: ## Fail on a private poll deadline in any of the three browser suites; waits use the shared limit
+	@hits=$$(grep -rn 'WithPollingTimeout' internal/webtest internal/portaltest internal/httpapi \
+		--include='*.go' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "a wait with its own deadline in the browser suite (see the Makefile's 'wait-guard' target):"; \
 		printf '%s\n' "$$hits" | sed 's/^/  /'; \
@@ -1228,12 +1231,30 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	green chain-guard; \
 	fi; \
 	verdict chain-guard "a .click() appended to an expression in Go"; \
+	if ready chain-guard; then \
+	f=internal/httpapi/zz_guards_selftest_chain.go; track $$f; \
+	printf 'package httpapi\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click\n\nvar _ = "rows.find((r) => r.ok).querySelectorAll(x)"\n' > $$f; \
+	red chain-guard "chains straight off a search by predicate"; rm -f $$f; green chain-guard; \
+	fi; \
+	verdict chain-guard "the same chain in internal/httpapi, the third suite"; \
 	if ready wait-guard; then \
 	f=internal/webtest/zz_guards_selftest_wait.go; track $$f; \
 	printf 'package webtest\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
 	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
 	fi; \
 	verdict wait-guard "a wait carrying its own deadline"; \
+	if ready wait-guard; then \
+	f=internal/portaltest/zz_guards_selftest_wait.go; track $$f; \
+	printf 'package portaltest\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
+	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
+	fi; \
+	verdict wait-guard "the same deadline in internal/portaltest"; \
+	if ready wait-guard; then \
+	f=internal/httpapi/zz_guards_selftest_wait.go; track $$f; \
+	printf 'package httpapi\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
+	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
+	fi; \
+	verdict wait-guard "the same deadline in internal/httpapi, the third suite"; \
 	if ready mount-guard; then \
 	f=deploy/systemd/peart-portal.service; save $$f; \
 	printf 'ReadWritePaths=/var/lib/peart/zz-guards-selftest\n' >> $$f; \
