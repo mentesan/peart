@@ -795,7 +795,7 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 	fi
 
 .PHONY: compose-isolation-guard
-compose-isolation-guard: ## The compose boundary, both ends: what the portal must not mount, and the evidence volume the peart service must pin so that what the portal does mount stays safe
+compose-isolation-guard: ## Two deployment boundaries, both ends of each: what the portal must not mount and what peart must pin, plus the job directory the render sidecar may only read, in the compose file and in the systemd unit
 	@$(GO) run ./cmd/peart compose-isolation-check
 
 .PHONY: portal-isolation-guard
@@ -1334,6 +1334,20 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	green compose-isolation-guard; \
 	fi; \
 	verdict compose-isolation-guard "a way into the portal container this check does not model"; \
+	if ready compose-isolation-guard; then \
+	f=compose.yaml; save $$f; \
+	mutate $$f 's|^      - work:/work:ro$$|      - work:/work|'; \
+	red compose-isolation-guard "volume writable"; restore $$f; \
+	green compose-isolation-guard; \
+	fi; \
+	verdict compose-isolation-guard "the render sidecar given the job directory writable"; \
+	if ready compose-isolation-guard; then \
+	f=deploy/systemd/peart-render.service; save $$f; \
+	mutate $$f '/^ReadOnlyPaths=\/var\/lib\/peart\/work$$/d'; \
+	red compose-isolation-guard "declares no ReadOnlyPaths"; restore $$f; \
+	green compose-isolation-guard; \
+	fi; \
+	verdict compose-isolation-guard "the unit dropping the directive that keeps the job read-only"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-work$$/d'; \

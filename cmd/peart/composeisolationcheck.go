@@ -37,6 +37,19 @@ const (
 	masterKeyFile          = "master.key"
 )
 
+// The second boundary in the same two artefacts: the render sidecar is the process that opens HTML
+// derived from hostile content, and it must not be able to write the job directory that feeds it.
+// render/app.py reads index.html and the assets and writes the PDF into a buffer that becomes the
+// response body; the only call under the work root is a mkdir at startup, which writes nothing when
+// the directory already exists, as it does on both installation paths because the volume is mounted
+// there. peart stages the job, peart-render reads it, and the shared group exists for that reading.
+const (
+	composeRenderService = "peart-render"
+	jobVolume            = "work"
+	renderUnitPath       = "deploy/systemd/peart-render.service"
+	jobReadOnlyDirective = "ReadOnlyPaths=/var/lib/peart/work"
+)
+
 // cmdComposeIsolationCheck parses the compose-isolation-check subcommand's flags and runs it.
 //
 // It is the compose half of a boundary whose systemd half portal-isolation-guard already defends.
@@ -46,13 +59,14 @@ func cmdComposeIsolationCheck(args []string) int {
 	fs := flag.NewFlagSet("compose-isolation-check", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	composePath := fs.String("compose", "compose.yaml", "path to the compose file")
+	renderUnit := fs.String("render-unit", renderUnitPath, "path to the render sidecar's systemd unit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if err := runComposeIsolationCheck(*composePath, os.Stdout); err != nil {
+	if err := runComposeIsolationCheck(*composePath, *renderUnit, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "compose-isolation-check: %v\n", err)
 		return 1
 	}
@@ -103,9 +117,10 @@ func (s composeService) unmodelledKeys() []string {
 
 // composeMount is one volume entry, reduced to the two sides that decide this question.
 type composeMount struct {
-	source string
-	target string
-	raw    string
+	source   string
+	target   string
+	readOnly bool
+	raw      string
 }
 
 // runComposeIsolationCheck fails when the compose file's portal service mounts the original
@@ -119,7 +134,7 @@ type composeMount struct {
 // is some host directory that happens to be where the evidence volume's data lives, or a differently
 // named volume an operator has pointed at the same storage. The file cannot tell, and neither can
 // this. It governs what this repository publishes.
-func runComposeIsolationCheck(composePath string, out io.Writer) error {
+func runComposeIsolationCheck(composePath, renderUnit string, out io.Writer) error {
 	raw, err := os.ReadFile(composePath) //nolint:gosec // path is this subcommand's own -compose flag
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -201,10 +216,85 @@ func runComposeIsolationCheck(composePath string, out io.Writer) error {
 			composeInternalService)
 	}
 
+	if err := checkJobDirectoryIsReadOnly(doc, composePath, renderUnit); err != nil {
+		return err
+	}
+
 	_, _ = fmt.Fprintf(out, "compose-isolation-check: the %q service mounts %d volume(s), none of them"+
-		" the evidence or the master key, and %q pins the evidence volume at %s\n",
-		composePortalService, len(service.Volumes), composeInternalService, evidenceDir)
+		" the evidence or the master key, %q pins the evidence volume at %s, and the %q job mount is"+
+		" read-only in both deployment paths\n",
+		composePortalService, len(service.Volumes), composeInternalService, evidenceDir, jobVolume)
 	return nil
+}
+
+// checkJobDirectoryIsReadOnly judges the second boundary at both of its ends: the systemd unit's
+// ReadOnlyPaths directive and the compose mount of the job volume into the sidecar.
+//
+// Both, and not whichever one is convenient, because hardening one leaves the asymmetry pointing the
+// other way: the two installations disagreed on exactly this for as long as the compose file existed,
+// and the unit's directive would become decoration the first time somebody decided the container
+// already covered it.
+//
+// The compose end goes through the parser, never a grep: a mount is read-only in short syntax with a
+// mode field and in long syntax with read_only, and a grep for "work:/work:ro" approves the long
+// spelling without looking at it.
+func checkJobDirectoryIsReadOnly(doc composeDoc, composePath, renderUnit string) error {
+	unit, err := os.ReadFile(renderUnit) //nolint:gosec // path is this subcommand's own -render-unit flag
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("%s is missing: it is the systemd end of the job-directory boundary, and"+
+			" without it there is nothing to confirm. Restore it rather than removing this check",
+			renderUnit)
+	case err != nil:
+		return fmt.Errorf("read %s: %w", renderUnit, err)
+	}
+	if !declaresDirective(unit, jobReadOnlyDirective) {
+		return fmt.Errorf("%s declares no %s: that directive is what keeps the sidecar -- the process"+
+			" that opens HTML derived from hostile content -- from writing the job directory that feeds"+
+			" it. The compose path declares the same thing as a read-only mount, and the two installing"+
+			" paths must not disagree about it, because they already did once", renderUnit,
+			jobReadOnlyDirective)
+	}
+
+	render, ok := doc.Services[composeRenderService]
+	if !ok {
+		return fmt.Errorf("%s declares no %q service: it is the compose end of the job-directory"+
+			" boundary, and a service that is gone is not a service whose mounts can be confirmed",
+			composePath, composeRenderService)
+	}
+	for _, node := range render.Volumes {
+		mount, err := readMount(node)
+		if err != nil {
+			return fmt.Errorf("the %q service in %s has a volume entry this check cannot read (%v):"+
+				" failing rather than passing over an entry nobody understood", composeRenderService,
+				composePath, err)
+		}
+		if mount.source != jobVolume {
+			continue
+		}
+		if !mount.readOnly {
+			return fmt.Errorf("the %q service in %s mounts the %q volume writable (%s): the sidecar"+
+				" opens HTML derived from hostile content and must only read the job directory. %s"+
+				" already declares %s for the other installation path; add :ro to the short form, or"+
+				" read_only: true to the long one", composeRenderService, composePath, jobVolume,
+				mount.raw, renderUnit, jobReadOnlyDirective)
+		}
+		return nil
+	}
+	return fmt.Errorf("the %q service in %s mounts no %q volume: approval by absence is the one thing"+
+		" this must never give, because a mount that is not there today is a mount somebody adds"+
+		" tomorrow without this check having an opinion", composeRenderService, composePath, jobVolume)
+}
+
+// declaresDirective reports whether the unit carries the directive as a line of its own, so a mention
+// inside a comment is not mistaken for a declaration.
+func declaresDirective(unit []byte, directive string) bool {
+	for _, line := range strings.Split(string(unit), "\n") {
+		if strings.TrimSpace(line) == directive {
+			return true
+		}
+	}
+	return false
 }
 
 // pinsEvidence reports whether the service mounts the evidence volume at the evidence directory.
@@ -232,15 +322,17 @@ func readMount(node yaml.Node) (composeMount, error) {
 		return shortMount(node.Value), nil
 	case yaml.MappingNode:
 		var long struct {
-			Source string `yaml:"source"`
-			Target string `yaml:"target"`
+			Source   string `yaml:"source"`
+			Target   string `yaml:"target"`
+			ReadOnly bool   `yaml:"read_only"`
 		}
 		if err := node.Decode(&long); err != nil {
 			return composeMount{}, err
 		}
 		return composeMount{
-			source: long.Source, target: long.Target,
-			raw: fmt.Sprintf("source: %s, target: %s", long.Source, long.Target),
+			source: long.Source, target: long.Target, readOnly: long.ReadOnly,
+			raw: fmt.Sprintf("source: %s, target: %s, read_only: %t",
+				long.Source, long.Target, long.ReadOnly),
 		}, nil
 	default:
 		return composeMount{}, fmt.Errorf("a volume entry is neither a string nor a mapping")
@@ -249,14 +341,31 @@ func readMount(node yaml.Node) (composeMount, error) {
 
 // shortMount splits the "source:target:mode" spelling. One field is an anonymous volume, which has a
 // target and no source.
+//
+// The mode field carries a comma-separated list, so "ro" is looked for among options rather than
+// compared to the whole field: "ro,z" is read-only just as much as "ro" is.
 func shortMount(value string) composeMount {
 	parts := strings.Split(value, ":")
 	switch len(parts) {
 	case 1:
 		return composeMount{target: parts[0], raw: value}
-	default:
+	case 2:
 		return composeMount{source: parts[0], target: parts[1], raw: value}
+	default:
+		return composeMount{
+			source: parts[0], target: parts[1], readOnly: hasReadOnlyOption(parts[2]), raw: value,
+		}
 	}
+}
+
+// hasReadOnlyOption reports whether a short-syntax mode field asks for a read-only mount.
+func hasReadOnlyOption(mode string) bool {
+	for _, option := range strings.Split(mode, ",") {
+		if strings.TrimSpace(option) == "ro" {
+			return true
+		}
+	}
+	return false
 }
 
 // mountCrossesTheBoundary returns why a mount reaches evidence or the key, or "" when it does not.

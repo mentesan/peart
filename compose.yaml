@@ -118,7 +118,7 @@ services:
       # No group_add here on purpose: gid 10001 is already this image's primary group, so it holds
       # the shared group without a second declaration. The peart service is the one that needs it
       # granted.
-      - work:/work
+      - work:/work:ro
     environment:
       PEART_RENDER_TOKEN: ${PEART_RENDER_TOKEN:?set PEART_RENDER_TOKEN in .env}
       PEART_RENDER_CONCURRENCY: "2"

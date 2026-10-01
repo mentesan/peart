@@ -24,12 +24,24 @@ func composeWith(t *testing.T, entries ...string) string {
 	// service's own absence has its own case, in the fail-closed test.
 	b.WriteString("  peart:\n    image: example\n    volumes:\n")
 	b.WriteString("      - evidence:/var/lib/peart/evidence\n")
+	b.WriteString(validRenderService)
 	return writeTemp(t, "compose.yaml", b.String())
 }
 
 // theLegitimateFour is what the real file mounts today, including the data volume mounted read-write
 // at the directory ABOVE the evidence one. It passing is half of what this check has to get right:
 // a guard that fails the file as it stands is a guard nobody keeps.
+// realRenderUnit is the committed systemd unit, used by every case that is not about the unit end:
+// those cases are about the compose file, and a fixture unit per case would make each of them measure
+// two things at once. The unit end has cases of its own.
+var realRenderUnit = filepath.Join("..", "..", renderUnitPath)
+
+// validRenderService is the other service the check now requires, in the shape the committed file
+// uses: the job volume mounted read-only. Every fixture that is not about the job boundary carries it
+// for the same reason composeWith carries the peart service -- a case failing for its absence would be
+// measuring the fixture. The job boundary has cases of its own, below.
+const validRenderService = "  peart-render:\n    image: example\n    volumes:\n      - work:/work:ro\n"
+
 var theLegitimateFour = []string{
 	"- ./config.yaml:/etc/peart/config.yaml:ro",
 	"- data:/var/lib/peart",
@@ -102,7 +114,7 @@ func TestComposeIsolationCheck(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runComposeIsolationCheck(composeWith(t, tc.entries...), io.Discard)
+			err := runComposeIsolationCheck(composeWith(t, tc.entries...), realRenderUnit, io.Discard)
 			if tc.wantErr == "" {
 				if err != nil {
 					t.Fatalf("runComposeIsolationCheck = %v, want no error", err)
@@ -163,7 +175,7 @@ func TestComposeIsolationCheckFailsClosed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runComposeIsolationCheck(tc.write(t), io.Discard)
+			err := runComposeIsolationCheck(tc.write(t), realRenderUnit, io.Discard)
 			if err == nil {
 				t.Fatalf("runComposeIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
 			}
@@ -178,7 +190,7 @@ func TestComposeIsolationCheckFailsClosed(t *testing.T) {
 // proves the comparison; this proves the default path is the file that exists and that the file this
 // repository publishes satisfies its own boundary.
 func TestComposeIsolationCheckAgainstTheRealFile(t *testing.T) {
-	if err := runComposeIsolationCheck(filepath.Join("..", "..", "compose.yaml"), io.Discard); err != nil {
+	if err := runComposeIsolationCheck(filepath.Join("..", "..", "compose.yaml"), realRenderUnit, io.Discard); err != nil {
 		t.Errorf("the committed compose file does not satisfy the portal's own isolation: %v", err)
 	}
 }
@@ -197,6 +209,7 @@ func portalPlus(t *testing.T, serviceExtra, trailing string, pinEvidence bool) s
 	if pinEvidence {
 		b.WriteString("      - evidence:/var/lib/peart/evidence\n")
 	}
+	b.WriteString(validRenderService)
 	b.WriteString(trailing)
 	return writeTemp(t, "compose.yaml", b.String())
 }
@@ -205,7 +218,7 @@ func portalPlus(t *testing.T, serviceExtra, trailing string, pinEvidence bool) s
 // mounts are unchanged and correct, and the boundary is gone anyway because the one line that keeps
 // the evidence out of the data volume was deleted from the other service.
 func TestTheEvidenceIsPinnedByTheInternalService(t *testing.T) {
-	err := runComposeIsolationCheck(portalPlus(t, "", "", false), io.Discard)
+	err := runComposeIsolationCheck(portalPlus(t, "", "", false), realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("the peart service does not pin the evidence volume and the check passed: the portal" +
 			" mounts the data volume read-write at the directory above, so original evidence now lands" +
@@ -224,7 +237,7 @@ func TestPinningElsewhereIsNotPinning(t *testing.T) {
 	path := writeTemp(t, "compose.yaml",
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n"+
 			"  peart:\n    image: example\n    volumes:\n      - evidence:/mnt/elsewhere\n")
-	if err := runComposeIsolationCheck(path, io.Discard); err == nil {
+	if err := runComposeIsolationCheck(path, realRenderUnit, io.Discard); err == nil {
 		t.Error("the evidence volume mounted somewhere other than the evidence directory counted as" +
 			" pinning it, which leaves the directory inside the data volume the portal reads")
 	}
@@ -235,8 +248,9 @@ func TestPinningElsewhereIsNotPinning(t *testing.T) {
 func TestPinningSurvivesADirtyPath(t *testing.T) {
 	path := writeTemp(t, "compose.yaml",
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n"+
-			"  peart:\n    image: example\n    volumes:\n      - evidence:/var/lib/peart/./reports/../evidence\n")
-	if err := runComposeIsolationCheck(path, io.Discard); err != nil {
+			"  peart:\n    image: example\n    volumes:\n      - evidence:/var/lib/peart/./reports/../evidence\n"+
+			validRenderService)
+	if err := runComposeIsolationCheck(path, realRenderUnit, io.Discard); err != nil {
 		t.Errorf("the evidence volume is pinned at the evidence directory, spelled the long way round,"+
 			" and the check refused it: %v", err)
 	}
@@ -277,7 +291,7 @@ func TestUnmodelledWaysInAreRefused(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runComposeIsolationCheck(portalPlus(t, tc.serviceExtra, tc.trailing, true), io.Discard)
+			err := runComposeIsolationCheck(portalPlus(t, tc.serviceExtra, tc.trailing, true), realRenderUnit, io.Discard)
 			if err == nil {
 				t.Fatalf("the portal service declares %s and the check passed: that key puts content in"+
 					" the container by a route this check does not read", tc.name)
@@ -296,7 +310,7 @@ func TestIncludeIsRefused(t *testing.T) {
 		"include:\n  - ./compose.extra.yaml\nservices:\n  peart-portal:\n    image: example\n"+
 			"    volumes:\n      - data:/var/lib/peart\n  peart:\n    image: example\n"+
 			"    volumes:\n      - evidence:/var/lib/peart/evidence\n")
-	err := runComposeIsolationCheck(path, io.Discard)
+	err := runComposeIsolationCheck(path, realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("the file declares include and the check passed, having read only what is in front of it")
 	}
@@ -310,7 +324,7 @@ func TestIncludeIsRefused(t *testing.T) {
 func TestTheInternalServiceIsAlsoFailClosed(t *testing.T) {
 	path := writeTemp(t, "compose.yaml",
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n")
-	err := runComposeIsolationCheck(path, io.Discard)
+	err := runComposeIsolationCheck(path, realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("the peart service is not in the file and the check passed")
 	}
@@ -327,11 +341,179 @@ func TestThePortalsOwnProblemsComeFirst(t *testing.T) {
 		"services:\n  peart-portal:\n    image: example\n    volumes:\n"+
 			"      - evidence:/var/lib/peart/evidence\n  peart:\n    image: example\n"+
 			"    volumes:\n      - data:/var/lib/peart\n")
-	err := runComposeIsolationCheck(path, io.Discard)
+	err := runComposeIsolationCheck(path, realRenderUnit, io.Discard)
 	if err == nil {
 		t.Fatal("a portal mounting the evidence volume passed")
 	}
 	if !strings.Contains(err.Error(), "its source is the evidence volume") {
 		t.Errorf("the portal's own mount was not what the failure reported:\n%v", err)
+	}
+}
+
+// jobFixture builds a compose file whose portal and peart services are both correct, and whose
+// peart-render service carries exactly the given lines, so each case below varies only the job mount.
+func jobFixture(t *testing.T, renderService string) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("services:\n  peart-portal:\n    image: example\n    volumes:\n")
+	for _, e := range theLegitimateFour {
+		b.WriteString("      " + e + "\n")
+	}
+	b.WriteString("  peart:\n    image: example\n    volumes:\n")
+	b.WriteString("      - evidence:/var/lib/peart/evidence\n      - work:/work\n")
+	b.WriteString(renderService)
+	return writeTemp(t, "compose.yaml", b.String())
+}
+
+// TestTheJobMountIsReadOnlyInCompose is the boundary the two installations disagreed on: the unit
+// declares ReadOnlyPaths for the job directory and the compose file mounted the same volume writable.
+//
+// The long-syntax cases are why this reads YAML and not text. A grep for "work:/work:ro" approves
+// `type/source/target` with read_only absent without ever looking at it, and that spelling is the one
+// a reader would reach for when the mount grows an option.
+func TestTheJobMountIsReadOnlyInCompose(t *testing.T) {
+	cases := []struct {
+		name    string
+		render  string
+		wantErr string
+	}{
+		{
+			name:   "short syntax, read-only",
+			render: "  peart-render:\n    image: example\n    volumes:\n      - work:/work:ro\n",
+		},
+		{
+			name:   "short syntax, read-only with another option",
+			render: "  peart-render:\n    image: example\n    volumes:\n      - work:/work:ro,z\n",
+		},
+		{
+			name:    "short syntax, writable",
+			render:  "  peart-render:\n    image: example\n    volumes:\n      - work:/work\n",
+			wantErr: "mounts the \"work\" volume writable",
+		},
+		{
+			name:    "short syntax, explicitly read-write",
+			render:  "  peart-render:\n    image: example\n    volumes:\n      - work:/work:rw\n",
+			wantErr: "mounts the \"work\" volume writable",
+		},
+		{
+			name: "long syntax, read_only true",
+			render: "  peart-render:\n    image: example\n    volumes:\n" +
+				"      - type: volume\n        source: work\n        target: /work\n        read_only: true\n",
+		},
+		{
+			name: "long syntax, read_only false",
+			render: "  peart-render:\n    image: example\n    volumes:\n" +
+				"      - type: volume\n        source: work\n        target: /work\n        read_only: false\n",
+			wantErr: "mounts the \"work\" volume writable",
+		},
+		{
+			// The spelling a textual check is most likely to wave through: nothing to grep for.
+			name: "long syntax, read_only absent",
+			render: "  peart-render:\n    image: example\n    volumes:\n" +
+				"      - type: volume\n        source: work\n        target: /work\n",
+			wantErr: "mounts the \"work\" volume writable",
+		},
+		{
+			name:    "the service mounts no job volume at all",
+			render:  "  peart-render:\n    image: example\n    volumes:\n      - ./other:/elsewhere:ro\n",
+			wantErr: "mounts no \"work\" volume",
+		},
+		{
+			name:    "the service is not in the file",
+			render:  "",
+			wantErr: `declares no "peart-render" service`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runComposeIsolationCheck(jobFixture(t, tc.render), realRenderUnit, io.Discard)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("runComposeIsolationCheck = %v, want no error", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("runComposeIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("runComposeIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestTheUnitEndOfTheJobBoundary covers the other end. Judging only the compose file would leave the
+// asymmetry pointing the other way: somebody removes the directive believing the container already
+// covers it, and the bare-metal install goes back to a writable job directory in silence.
+func TestTheUnitEndOfTheJobBoundary(t *testing.T) {
+	good := jobFixture(t, "  peart-render:\n    image: example\n    volumes:\n      - work:/work:ro\n")
+
+	cases := []struct {
+		name    string
+		unit    string
+		wantErr string
+	}{
+		{
+			name: "the directive is there",
+			unit: "[Service]\nProtectSystem=strict\n" + jobReadOnlyDirective + "\nMemoryMax=1G\n",
+		},
+		{
+			name:    "the directive is gone",
+			unit:    "[Service]\nProtectSystem=strict\nMemoryMax=1G\n",
+			wantErr: "declares no " + jobReadOnlyDirective,
+		},
+		{
+			// A comment is not a declaration, which is the whole lesson of the comments this task
+			// rewrote: three of them claimed the sidecar writes the job directory.
+			name:    "only a comment mentions it",
+			unit:    "[Service]\n# " + jobReadOnlyDirective + " used to be here\nMemoryMax=1G\n",
+			wantErr: "declares no " + jobReadOnlyDirective,
+		},
+		{
+			name:    "a different path is read-only",
+			unit:    "[Service]\nReadOnlyPaths=/var/lib/peart/reports\n",
+			wantErr: "declares no " + jobReadOnlyDirective,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			unit := writeTemp(t, "peart-render.service", tc.unit)
+			err := runComposeIsolationCheck(good, unit, io.Discard)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("runComposeIsolationCheck = %v, want no error", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("runComposeIsolationCheck = nil, want an error mentioning %q", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("runComposeIsolationCheck = %q, want it to mention %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestTheUnitFileIsFailClosed keeps the missing unit from being read as agreement.
+func TestTheUnitFileIsFailClosed(t *testing.T) {
+	good := jobFixture(t, "  peart-render:\n    image: example\n    volumes:\n      - work:/work:ro\n")
+	err := runComposeIsolationCheck(good, filepath.Join(t.TempDir(), "absent.service"), io.Discard)
+	if err == nil {
+		t.Fatal("the unit is not there and the check passed")
+	}
+	if !strings.Contains(err.Error(), "is missing") {
+		t.Errorf("the failure does not say the unit is missing:\n%v", err)
+	}
+}
+
+// TestTheCommittedUnitAndComposeAgree is the pair run where they will actually run: the real file and
+// the real unit, which is the half no fixture can stand in for.
+func TestTheCommittedUnitAndComposeAgree(t *testing.T) {
+	err := runComposeIsolationCheck(
+		filepath.Join("..", "..", "compose.yaml"), realRenderUnit, io.Discard)
+	if err != nil {
+		t.Errorf("the committed deployment artefacts disagree about the job directory: %v", err)
 	}
 }
