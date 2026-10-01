@@ -54,7 +54,7 @@ def _second_level_headings(path):
     """Counts '## ' lines outside code fences.
 
     Fenced, because a shell comment is not a heading -- the same edge the Makefile's
-    verifying-modes-guard had to be corrected for.
+    handbook-modes-guard had to be corrected for.
     """
     count = 0
     fenced = False

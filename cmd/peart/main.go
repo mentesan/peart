@@ -91,6 +91,10 @@ var commands = []command{
 		kindChecking, cmdCIParityCheck,
 	},
 	{
+		"handbook-modes-check", "Check handbook mode commands against what the install creates",
+		kindChecking, cmdHandbookModesCheck,
+	},
+	{
 		"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite",
 		kindChecking, cmdJSSyntax,
 	},

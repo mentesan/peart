@@ -56,7 +56,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -507,93 +507,32 @@ emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
 		exit 1; \
 	fi
 
-.PHONY: verifying-modes-guard
-verifying-modes-guard: ## Fail if the verification pages state a directory mode configuration.md does not install
-	@hits=$$(awk ' \
-		function isword(s, i,   before, after) { \
-			before = (i > 1) ? substr(s, i-1, 1) : " "; \
-			after  = substr(s, i+4, 1); \
-			return (before !~ /[0-9A-Za-z]/) && (after !~ /[0-9A-Za-z]/) \
-		} \
-		function flush(   i, want) { \
-			for (i = 1; i <= nm; i++) { \
-				if (best == "") { \
-					printf "  %s:%d: mode %s sits in a section that names no path configuration.md governs\n", \
-						mfile[i], mline[i], mode[i]; \
-					bad = 1; \
-					continue \
-				} \
-				want = dpath[best]; \
-				if (mode[i] != want) { \
-					printf "  %s:%d: %s reads %s here, and configuration.md installs it %s\n", \
-						mfile[i], mline[i], best, mode[i], want; \
-					bad = 1 \
-				} \
-			} \
-			nm = 0; best = "" \
-		} \
-		NR == FNR { \
-			if (match($$0, /^sudo install -d .*-m [0-7]+ \/[^ ]+$$/)) { \
-				for (i = 1; i <= NF; i++) if ($$i == "-m") m = $$(i+1); \
-				if (!($$NF in dpath)) ndpath++; \
-				dpath[$$NF] = m \
-			} \
-			next \
-		} \
-		FNR == 1 { \
-			if (!sourcechecked) { sourcechecked = 1; if (ndpath == 0) { emptysource = 1; exit } } \
-			flush(); infence = 0 \
-		} \
-		/^```/ { infence = !infence; next } \
-		/^#/ { if (!infence) { flush(); next } } \
-		{ \
-			for (p in dpath) if (index($$0, p) > 0 && length(p) > length(best)) best = p; \
-			line = $$0; off = 0; \
-			while (match(line, /[0-7][0-7][0-7][0-7]/)) { \
-				if (isword($$0, off + RSTART)) { \
-					nm++; mode[nm] = substr(line, RSTART, 4); mline[nm] = FNR; mfile[nm] = FILENAME \
-				} \
-				off += RSTART + 3; \
-				line = substr(line, RSTART + 4) \
-			} \
-		} \
-		END { if (emptysource) exit 3; flush(); exit bad } \
-	' handbook/installation/configuration.md \
-	  handbook/installation/verifying.md handbook/installation/verifying.pt.md); \
-	rc=$$?; \
-	if [ $$rc -eq 3 ]; then \
-		echo "(see the Makefile's 'verifying-modes-guard' target) The sweep is broken, not clean:"; \
-		echo "handbook/installation/configuration.md yielded no 'sudo install -d ... -m MODE PATH' line,"; \
-		echo "so this guard has no source to judge the verification pages against and would have passed"; \
-		echo "them whatever they said. Nothing to judge is not the same as nothing wrong. Either that"; \
-		echo "page's permissions block moved, in which case point the guard at where it went, or it lost"; \
-		echo "its install -d form, in which case the reader lost the commands too."; \
-		exit 1; \
-	fi; \
-	if [ $$rc -ne 0 ]; then \
-		printf '%s\n' "$$hits"; \
-		echo; \
-		echo "(see the Makefile's 'verifying-modes-guard' target) The verification pages exist to restate"; \
-		echo "what the installation creates, so a mode there that configuration.md does not install sends"; \
-		echo "an operator to repair a correct install -- and the obvious repair is to widen the mode,"; \
-		echo "undoing whatever hardening narrowed it. configuration.md's own install -d lines are the"; \
-		echo "source; fix the page, never the source."; \
-		echo; \
-		echo "A mode with no governed path in its section fails too, rather than being skipped: skipping"; \
-		echo "is silent approval. Name the path in the same section, which is the only fix this guard"; \
-		echo "accepts: there is no dispensation, no allowlist and no annotation, by decision. A number"; \
-		echo "that is genuinely not a mode this source governs does not belong in a section that restates"; \
-		echo "what the installation creates."; \
-		echo; \
-		echo "It covers these two pages and nothing else, by measurement rather than by oversight. The"; \
-		echo "universal version -- any handbook page, any mode -- was built and thrown away: scoped to a"; \
-		echo "line it produced 14 false positives and caught none of the real defect, because there the"; \
-		echo "mode is in prose and the path is in a code block above it; widened to a six-line window it"; \
-		echo "produced 32. A mode in service.md or upgrading.md is therefore unguarded on purpose. If"; \
-		echo "another page starts restating modes, add it to the file list here; do not reach for the"; \
-		echo "universal rule again without redoing that measurement."; \
-		exit 1; \
-	fi
+# What this judges is a command, not a number, and the difference is the whole target.
+#
+# It used to take any isolated four-digit octal token and compare it against whichever path appeared
+# anywhere in the same section, longest one winning. Proximity is not grammar: ADR numbers and a CVE
+# year were read as directory modes, a path cited thirty lines after a mode judged that mode, and every
+# legitimate file mode became a finding because configuration.md declares directory modes only. Over
+# the handbook, that rule reported 25 findings on 8 pages with 1 real; this one reports 2 over all 18
+# pages that carry an octal token, and both are real.
+#
+# The rule: an introducer (chmod, -m, or the word mode), a four-digit octal immediately after it, and
+# within the next four tokens a token that is EXACTLY one of configuration.md's install -d paths.
+# Whole-token comparison, so /var/lib/peart/db/peart.db is not /var/lib/peart/db and a file's mode is
+# never judged against its directory's.
+#
+# A mode asserted in prose with no command is deliberately NOT judged. That was measured too: judging
+# it adds three false positives and no true finding. Whoever is tempted to widen this rule again should
+# read that sentence first -- the noise is what kept the old guard pointed at two pages instead of all
+# of them.
+#
+# Coverage comes from git ls-files, so a page new to the handbook is judged for existing, with no edit
+# here. configuration.md and configuration.pt.md are the source and are checked against each other:
+# they are one source in two languages, and a reader following either must end up with the same
+# install. The repair for a finding is always the page, never the source.
+.PHONY: handbook-modes-guard
+handbook-modes-guard: ## Fail if any handbook page sets a directory to a mode the install does not create
+	@$(GO) run ./cmd/peart handbook-modes-check
 
 .PHONY: group-contract-guard
 group-contract-guard: ## Fail if either deployment stops declaring the group peart and peart-render share
@@ -1065,7 +1004,7 @@ portal-guard: ## Portal contract fields and write operations both come from revi
 # lines are records, so the idiom works and the table simply comes out empty. Zero bytes is the one
 # case where the mechanism itself stops working, and it is the one this catches.
 #
-# verifying-modes-guard, two hundred lines above, already refuses its own empty source with exit 3.
+# handbook-modes-guard, two hundred lines above, already refuses its own empty source with exit 3.
 # The pattern was in this file before this target was written.
 	@if [ ! -e $(PORTAL_WRITE_ALLOWLIST) ]; then \
 		echo "$(PORTAL_WRITE_ALLOWLIST) is missing: it is the reviewed list of every write the portal"; \
@@ -1412,12 +1351,24 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "no longer declares SupplementaryGroups=peart-work"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "a unit drops the shared group"; \
-	if ready verifying-modes-guard; then \
-		f=handbook/installation/verifying.md; save $$f; \
-		mutate $$f 's/`2750` -- `drwxr-s---`/`2770` -- `drwxrws---`/'; \
-		red verifying-modes-guard "configuration.md installs it"; restore $$f; green verifying-modes-guard; \
+	if ready handbook-modes-guard; then \
+		f=handbook/installation/upgrading.md; save $$f; \
+		mutate $$f 's|^sudo chmod 2750 /var/lib/peart/work$$|sudo chmod 2770 /var/lib/peart/work|'; \
+		red handbook-modes-guard "configuration.md installs it"; restore $$f; green handbook-modes-guard; \
 	fi; \
-	verdict verifying-modes-guard "a verification page restates a mode the install does not create"; \
+	verdict handbook-modes-guard "a page setting a governed directory to the wrong mode"; \
+	if ready handbook-modes-guard; then \
+		f=handbook/installation/configuration.pt.md; save $$f; \
+		mutate $$f 's|-m 2750 /var/lib/peart/work$$|-m 2770 /var/lib/peart/work|'; \
+		red handbook-modes-guard "do not install the same thing"; restore $$f; green handbook-modes-guard; \
+	fi; \
+	verdict handbook-modes-guard "the two source pages installing different modes"; \
+	if ready handbook-modes-guard; then \
+		f=handbook/installation/configuration.md; save $$f; \
+		mutate $$f '/^sudo install -d /d'; \
+		red handbook-modes-guard "yielded no 'sudo install -d"; restore $$f; green handbook-modes-guard; \
+	fi; \
+	verdict handbook-modes-guard "the source with no install -d line left in it"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-portal$$/d'; \
