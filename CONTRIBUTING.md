@@ -31,6 +31,14 @@ versão diferente pode ativar ou desativar linters inteiros que o CI não roda, 
 resolve, se `golangci-lint` está na versão errada, ou se uma das ferramentas está ausente -- em vez
 de o gate simplesmente não rodar, ou rodar contra o alvo errado, em silêncio.
 
+Se você quiser um override local do Compose, não o chame de `compose.override.yaml` nem de nenhum dos
+outros três nomes que o Compose mescla sozinho (`compose.override.yml`,
+`docker-compose.override.yaml`, `docker-compose.override.yml`): o `deployment-isolation-guard` recusa
+esses quatro, porque um arquivo que entra no projeto sem flag e sem menção no `compose.yaml` muda os
+serviços que a checagem acabou de ler. Dê a ele qualquer outro nome e passe explícito,
+`docker compose -f compose.yaml -f local.yaml up`, que é a forma suportada pelo próprio Compose e a
+única em que o que você roda está escrito na linha de comando.
+
 ## DCO
 
 Todo commit precisa de `Signed-off-by`, o que se obtém com `git commit -s`. Isso é o Developer

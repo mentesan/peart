@@ -151,8 +151,12 @@ func refuseOverrideFiles(composePath string) error {
 		if _, err := os.Stat(found); err == nil {
 			return fmt.Errorf("%s exists beside %s: Docker Compose merges that file into the project"+
 				" with no flag and no mention in the compose file, just for being there, so every"+
-				" service this check read may be something else by the time it runs. Either this check"+
-				" learns to read the override, or the file does not exist", found, composePath)
+				" service this check read may be something else by the time it runs. Three ways out,"+
+				" and the middle one is probably what you want: this check learns to read the override;"+
+				" or the file is named something outside the four Compose merges on its own and is"+
+				" passed explicitly, as in `docker compose -f compose.yaml -f local.yaml up`, which"+
+				" Compose supports and this check does not have to know about; or the file does not"+
+				" exist", found, composePath)
 		}
 	}
 	return nil

@@ -260,8 +260,9 @@ Consequências práticas, que é o que muda no dia a dia: acrescentar um check �
 grupo certo, e nada na `ci.yml` precisa ser tocado, porque nenhum passo lá nomeia alvos individuais.
 Um job da CI roda o grupo do ambiente que ele monta e mais nada. Reimplementar um alvo em shell num
 workflow é proibido, não por convenção, mas porque uma cópia checa menos que o alvo e a divergência
-não aparece: as três que existiam checavam menos, e a do `spec` deixava o contrato do portal sem
-validação na CI.
+não aparece: as três que existiam checavam menos, e a do `spec` validava o contrato do portal com o
+`openapi-spec-validator` e nunca o diffava contra as rotas registradas, porque o passo em shell rodava
+o `spec-diff` sem o `-portal-spec` que o alvo passa.
 
 A suíte de navegador é a única exceção deliberada, e está dita no comentário acima da linha de
 `check`: a CI a roda pelo invólucro próprio dela, com três tentativas e uma lista explícita de testes

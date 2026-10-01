@@ -146,7 +146,24 @@ func prerequisitesOf(makefile, target string) ([]string, bool) {
 	return nil, false
 }
 
-// invokedTargets collects every target any workflow runs as `make <name>`, and counts the files read.
+// invokedTargets collects every target any workflow MENTIONS as `make <name>` outside a comment, and
+// counts the files read.
+//
+// Mentions, not invocations, and the word is chosen. Comment lines and trailing comments are dropped,
+// because several workflows here name `make check` in prose and counting those would make this agree
+// with itself about a job that does not exist. What survives is any remaining text, so a step called
+// `- name: Run make check-spec in the spec job` would satisfy this guard without running anything. No
+// workflow's name: cites make today.
+//
+// Not closed with a parser, deliberately. The legitimate make lives inside the scalar block of a
+// `run: |`, two or more lines below the key, so telling a name: from a run: means understanding YAML
+// block scalars -- disproportionate to the risk, because the worst case here is a false green on one
+// group, not a boundary down: every check inside that group still runs locally and the gate still
+// fails on it.
+//
+// Reachability is the other thing this does not judge. A workflow no trigger ever fires counts as an
+// invocation if it names the group. Closing that means reading `on:` and deciding what reaches
+// production, which is a different question from the one this guard asks.
 func invokedTargets(workflows string) (map[string]bool, int, error) {
 	info, err := os.Stat(workflows)
 	switch {

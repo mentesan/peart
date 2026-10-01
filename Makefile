@@ -531,7 +531,7 @@ emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
 # they are one source in two languages, and a reader following either must end up with the same
 # install. The repair for a finding is always the page, never the source.
 .PHONY: handbook-modes-guard
-handbook-modes-guard: ## Fail if any handbook page sets a directory to a mode the install does not create
+handbook-modes-guard: ## Fail on a handbook command setting a governed directory to a mode the install does not create
 	@$(GO) run ./cmd/peart handbook-modes-check
 
 .PHONY: group-contract-guard
@@ -781,11 +781,11 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 # because the CI runs it through its own wrapper with retries and a list of internal/httpapi tests that
 # no Makefile target expresses.
 .PHONY: ci-parity-guard
-ci-parity-guard: ## Every gate group is invoked by some workflow under .github/workflows
+ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow under .github/workflows
 	@$(GO) run ./cmd/peart ci-parity-check
 
 .PHONY: deployment-isolation-guard
-deployment-isolation-guard: ## Both deployment artefacts agree on what the portal and the sidecar may reach
+deployment-isolation-guard: ## compose.yaml for the portal, and compose.yaml plus the render unit for the job directory
 	@$(GO) run ./cmd/peart deployment-isolation-check
 
 .PHONY: portal-isolation-guard
@@ -1004,8 +1004,8 @@ portal-guard: ## Portal contract fields and write operations both come from revi
 # lines are records, so the idiom works and the table simply comes out empty. Zero bytes is the one
 # case where the mechanism itself stops working, and it is the one this catches.
 #
-# handbook-modes-guard, two hundred lines above, already refuses its own empty source with exit 3.
-# The pattern was in this file before this target was written.
+# handbook-modes-guard refuses its own empty source the same way, now from Go rather than from awk in
+# this file: the pattern predates this target, and what carried over is the rule, not the mechanism.
 	@if [ ! -e $(PORTAL_WRITE_ALLOWLIST) ]; then \
 		echo "$(PORTAL_WRITE_ALLOWLIST) is missing: it is the reviewed list of every write the portal"; \
 		echo "contract may declare, and without it nothing here is checked. Restore it rather than"; \

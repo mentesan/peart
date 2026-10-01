@@ -113,8 +113,8 @@ func runHandbookModesCheck(sourceEN, sourcePT, pages string) error {
 
 	if len(findings) > 0 {
 		var b strings.Builder
-		b.WriteString("a handbook page tells the operator to set a directory to a mode the installation" +
-			" does not create:\n")
+		b.WriteString("a handbook page runs a command that sets a governed directory to a mode the" +
+			" installation does not create:\n")
 		for _, f := range findings {
 			fmt.Fprintf(&b, "  %s:%d: %s is set to %s here, and %s installs it %s\n",
 				f.page, f.line, f.path, f.stated, sourceEN, f.installs)
@@ -229,6 +229,18 @@ func judgePage(page string, installed map[string]string) ([]modeFinding, error) 
 // /var/lib/peart/db, so the mode of a file inside a governed directory is never judged against the
 // directory's own. Trailing punctuation is trimmed, because a path at the end of a sentence in prose
 // carries a comma or a full stop that is not part of it.
+//
+// Forward only, and that is a limit with a price already paid. A command whose path comes BEFORE the
+// mode is out of reach -- `sudo find /var/lib/peart/renditions /var/lib/peart/reports -type d -exec
+// chmod 2750 {} +`, which is in handbook/installation/upgrading.md, is not judged by this guard. The
+// mode there is correct today, so nothing is wrong; what is missing is the judgement.
+//
+// Do not close that by also looking backwards, however obvious it seems. It was measured: the very
+// next line of that same page is the file half of the pair, `-type f -exec chmod 0640`, and a backward
+// scan reaches /var/lib/peart/renditions (installed 2750) and reports a file mode as a wrong directory
+// mode. That is the file-against-directory confusion the forward window removes without needing a
+// single exception, and an exception list is what stopped the guard this replaced from being pointable
+// at the handbook at all. The price of the limit is paid in what the message claims, not in noise.
 func governedPathAfter(rest string, installed map[string]string) (string, bool) {
 	for i, token := range strings.Fields(rest) {
 		if i >= introducerDistance {

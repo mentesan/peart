@@ -51,6 +51,18 @@ const (
 // Unlike the two above it has no row in notification: that table is what the client's own portal
 // reads, and a client does not need to be notified of what a client just did. This event exists for
 // the pentester, through whatever the operator has routed the webhook to.
+//
+// Nothing dispatches it, and that is a refusal rather than an unfinished job -- do not read this as a
+// gap to close. The declaration is written by internal/portal (ADR 0021), so the only process that
+// knows it happened is the internet-facing one, and announcing it would mean that process holding the
+// webhook signing secret. The handbook names webhook.secret as a field the exposed surface must not be
+// able to read, PEART_WEBHOOK_SECRET is documented as belonging to the internal surface alone, and
+// cmd/peart's own comment on reading it says the portal never sees it. A portal that dispatched would
+// sign with the placeholder and have every event rejected, or refuse to boot.
+//
+// So the type and State exist, carrying the payload shape the decision will need whichever way it
+// goes, and the dispatch waits on a decision that is the architect's: move the secret, give the portal
+// a secret of its own, or drain an outbound queue from the internal surface.
 const TypeClientFixDeclared = "client_fix_declared"
 
 // Event is the identifier-only payload a Dispatcher sends -- json field names are the wire
