@@ -853,3 +853,66 @@
 .peart-declaration-empty {
   color: var(--color-text-muted);
 }
+
+/* The label above its control, and the control the width of the card it sits in.
+   
+   .peart-field is emitted by the declaration form and by the enrolment form, and until now the portal
+   had no rule for it at all: the class is defined in web/components.css, which is the internal
+   surface's sheet, and ADR 0007 keeps the two apart. So in the portal the div was unstyled -- the
+   label flowed inline, the control flowed beside it, and the textarea sat at the intrinsic size of
+   rows="3" instead of filling the card. Both reported symptoms, one cause.
+   
+   Written for the portal rather than copied from the internal sheet, which is what ADR 0007 asks and
+   is also the smaller thing: the portal has two of these forms and needs no highlight animation, no
+   error state and no inline variant.
+   
+   box-sizing on the controls because this sheet sets none globally: without it, width 100% plus the
+   padding below overflows the card by exactly the padding and the border. */
+.peart-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.peart-field > label {
+  font-weight: 600;
+}
+
+.peart-field > input,
+.peart-field > select,
+.peart-field > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+/* Taller than rows="3" because a declaration is usually a sentence or three about what was changed,
+   and a box that needs scrolling to re-read what you just wrote is a box people write less in.
+   Vertical resize stays, for the ones who write more. */
+.peart-field > textarea {
+  min-height: 7.5rem;
+  resize: vertical;
+}
+
+/* What the client is told once the declaration is stored. Set apart from the form below it, and
+   quiet: it is a receipt, not an alert. */
+.peart-declaration-confirmed {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border-left: 3px solid var(--color-border);
+  font-size: var(--font-size-sm);
+}
+
+.peart-declaration-confirmed p {
+  margin: 0;
+}
+
+.peart-declaration-confirmed p + p {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+}

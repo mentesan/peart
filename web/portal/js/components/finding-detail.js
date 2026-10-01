@@ -41,12 +41,17 @@ export class PeartFindingDetail extends BaseElement {
     _nextId: { state: true },
     _declaring: { state: true },
     _declareError: { state: true },
+    _declared: { state: true },
   };
 
   constructor() {
     super();
     /** @type {"loading"|"loaded"|"not-found"|"error"} */
     this._state = "loading";
+    // Whether the last declaration this screen sent was stored. Local state and nothing more: the
+    // portal gains no route and no response field for it (task PORTAL-ALLOWLIST), because what it
+    // says is about what just happened here, not about anything the server would have to remember.
+    this._declared = false;
     /** @type {import("/js/api.js").PortalFinding | null} */
     this._finding = null;
     // Position among every published finding of the same engagement, in the same order the
@@ -273,7 +278,14 @@ export class PeartFindingDetail extends BaseElement {
           : html`<p class="peart-declaration-empty">${this.t("declaration.none")}</p>`}
 
         ${this._declareError ? this.formError(this.t(this._declareError)) : ""}
-        <form @submit=${this._submitDeclaration}>
+        ${this._declared
+          ? html`<div class="peart-declaration-confirmed" role="status">
+              <p>${this.t("declaration.confirmedRecorded")}</p>
+              <p>${this.t("declaration.confirmedReverify")}</p>
+              <p>${this.t("declaration.confirmedNoChange")}</p>
+            </div>`
+          : ""}
+        <form @submit=${this._submitDeclaration} @input=${this._clearConfirmation}>
           <div class="peart-field">
             <label for="declaration-state">${this.t("declaration.stateLabel")}</label>
             <select id="declaration-state" required>
@@ -309,14 +321,29 @@ export class PeartFindingDetail extends BaseElement {
 
     this._declaring = true;
     this._declareError = "";
+    this._declared = false;
     try {
       await api.declareFix(this._findingId, { state, note });
       await this._load();
+      this._declared = true;
     } catch {
       this._declareError = "declaration.failed";
     } finally {
       this._declaring = false;
     }
+  }
+
+  /**
+   * Drops the confirmation the moment the client starts writing again.
+   *
+   * It is a receipt for the declaration that was stored, and once a new one is being typed it refers
+   * to a state that is no longer the one on screen. Bound to the form rather than to the textarea so
+   * that changing the state select counts as starting over too -- a select fires input on change.
+   * No timer: a message that disappears while someone is still reading it is worse than one that
+   * stays, and the event that makes it wrong is the one that should remove it.
+   */
+  _clearConfirmation() {
+    this._declared = false;
   }
 
   /** @param {import("/js/api.js").PortalRetest[]} retests */
