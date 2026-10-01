@@ -87,6 +87,10 @@ var commands = []command{
 		kindChecking, cmdDeploymentIsolationCheck,
 	},
 	{
+		"ci-parity-check", "Check every gate group is invoked by a CI workflow",
+		kindChecking, cmdCIParityCheck,
+	},
+	{
 		"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite",
 		kindChecking, cmdJSSyntax,
 	},

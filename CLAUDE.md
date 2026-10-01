@@ -243,12 +243,34 @@ motivo. Não edite o antigo: o histórico de por que se pensava diferente é par
 
 # Paridade entre `make check` e a CI
 
-`make check` deve rodar exatamente o que a CI roda; verde local tem que significar verde na CI. Todo
-check que a CI reprova é um alvo do Makefile e entra no `make check`; a CI invoca os alvos do
-Makefile, nunca duplica a lógica em shell. Ao adicionar um check novo ao pipeline, adicione-o nos dois
-no mesmo commit. Essa paridade já quebrou uma vez, com o line-length e os guards de contrato do portal
-morando só no `ci.yml`: a CI ficou vermelha por muitos commits sem que o `make check` local acusasse
-nada, e o sinal chegou como enxurrada de email em vez de falha visível no loop.
+Verde local tem que significar verde na CI, e isso deixou de ser disciplina para ser mecanismo. A
+paridade quebrou duas vezes por ser disciplina: primeiro com o line-length e os guards do portal
+morando só no `ci.yml`, e depois na direção oposta, com a `ci.yml` enumerando nove alvos à mão,
+reimplementando seis em shell e deixando doze sem rodar em lugar nenhum.
+
+O mecanismo tem duas metades. **`check` é a concatenação de alvos de grupo**, não uma lista plana:
+`check: check-go check-vuln check-spec test`. A divisão é pelo que o runner precisa ter instalado além
+do repositório — `check-go` o toolchain Go mais `golangci-lint` e `gitleaks`, `check-vuln` o
+`govulncheck`, `check-spec` o `openapi-spec-validator`. Um alvo não consegue estar no portão e fora de
+um grupo porque não existe outro lugar onde ele caiba. **E a `ci-parity-guard` reprova** quando um
+grupo de que o `check` depende não é invocado como `make <grupo>` por nenhum arquivo sob
+`.github/workflows/`, então apagar um job não encolhe o portão em silêncio.
+
+Consequências práticas, que é o que muda no dia a dia: acrescentar um check é acrescentar um alvo ao
+grupo certo, e nada na `ci.yml` precisa ser tocado, porque nenhum passo lá nomeia alvos individuais.
+Um job da CI roda o grupo do ambiente que ele monta e mais nada. Reimplementar um alvo em shell num
+workflow é proibido, não por convenção, mas porque uma cópia checa menos que o alvo e a divergência
+não aparece: as três que existiam checavam menos, e a do `spec` deixava o contrato do portal sem
+validação na CI.
+
+A suíte de navegador é a única exceção deliberada, e está dita no comentário acima da linha de
+`check`: a CI a roda pelo invólucro próprio dela, com três tentativas e uma lista explícita de testes
+de `internal/httpapi`, que alvo nenhum do Makefile expressa. Por isso `test` não é um grupo e a guarda
+não o exige de nenhum workflow.
+
+O pin do `golangci-lint` mora em `.golangci-lint-version`, lido pelo `Makefile` e pelo job `go` da CI.
+Antes ele morava na `ci.yml`, porque a action só aceitava a versão literal no YAML, e o `Makefile` o
+extraía de lá com `awk`: um pin que vive num workflow morre com o workflow.
 
 `make check-fast` é o loop rotineiro: os mesmos gates de `make check`, trocando `test` por
 `test-short` — a suíte de browser (`internal/webtest`, `internal/portaltest`) fica de fora, coberta

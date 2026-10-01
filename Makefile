@@ -16,13 +16,12 @@ CONFIG   ?= ./config.yaml
 # Read via `go mod edit -json`, the same parser `go` itself uses, rather than grepping go.mod by hand.
 GO_TOOLCHAIN_PIN := $(shell $(GO) mod edit -json 2>/dev/null | sed -n 's/.*"Toolchain": "\(go[0-9.]*\)".*/\1/p')
 
-# The golangci-lint version CI's own golangci-lint-action pins (task TOOLCHAIN-PARITY, gate-map
-# follow-up): unlike the Go toolchain, the action has no file-based pin to read (its own README only
-# takes a literal version in the workflow YAML), so ci.yml is the one place this can live without
-# duplicating it -- toolchain-check (below) reads it back from there rather than hardcoding a second
-# copy that can silently drift, the same failure this whole line of work exists to close.
-CI_GOLANGCI_LINT_VERSION := $(shell awk '/golangci-lint-action@/{f=1} f && /version:/{ \
-	gsub(/^[ \t]*version:[ \t]*v?/, ""); print; exit }' .github/workflows/ci.yml)
+# The golangci-lint pin, in a file of its own so that both sides read it instead of one of them
+# parsing the other. It used to be extracted from ci.yml with awk, because the action only took a
+# literal version in YAML; with the action replaced by a go install of this version, the YAML is no
+# longer the only place it can live, and a pin that lives in a workflow dies with the workflow.
+CI_GOLANGCI_LINT_VERSION := $(shell sed -n '1s/^v*//p' .golangci-lint-version 2>/dev/null)
+GOLANGCI_LINT_VERSION_FILE := .golangci-lint-version
 
 .PHONY: help
 help: ## Show this help
@@ -43,11 +42,33 @@ clean: ## Remove build output
 
 # ----------------------------------------------------------------- checks
 
+# One list, in three groups, and the groups are what the CI jobs run. The split is by what a runner
+# has to install beyond the repository, which is the only thing that forced the CI to enumerate
+# targets by hand in the first place: check-go needs the Go toolchain plus golangci-lint and gitleaks,
+# check-vuln needs govulncheck, check-spec needs Python's openapi-spec-validator.
+#
+# check is the concatenation of the groups plus the suite, so a target cannot be in the gate and
+# outside a group: there is nowhere else for it to be. ci-parity-guard, inside check-go, is the other
+# half -- it fails when a group this list depends on is not invoked by any workflow, so deleting a job
+# cannot quietly shrink what the CI runs.
+#
+# The browser suite is the one deliberate exception. The CI runs it through its own wrapper, with
+# three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
+# expresses; `test` here is the local full suite and the browser job is not expected to call it.
+.PHONY: check-go
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+
+.PHONY: check-vuln
+check-vuln: vuln ## The gate's share that needs govulncheck
+
+.PHONY: check-spec
+check-spec: spec ## The gate's share that needs Python's openapi-spec-validator
+
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check severity-rank-guard binary-guard undeclared-guard ## Everything CI runs
+check: check-go check-vuln check-spec test ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check severity-rank-guard binary-guard undeclared-guard ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: check-go check-vuln check-spec test-short ## Same gates as check, browser suite left to the browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -226,7 +247,8 @@ vet: ## go vet
 # found: a local `golangci-lint` newer or older than CI's own pin can enable or disable whole linters
 # CI never runs (or vice versa) -- a passing local `make lint` that still disagrees with CI, silently,
 # because nothing ever compared the two. Comparing against CI_GOLANGCI_LINT_VERSION (read from
-# ci.yml, not duplicated here) closes that the same way the toolchain pin closes the Go version one.
+# .golangci-lint-version, the one place both sides read) closes that the same way the toolchain pin
+# closes the Go version one.
 toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golangci-lint pinned version, govulncheck on PATH
 	@command -v $(GO) >/dev/null 2>&1 || { \
 		echo "$(GO) is not in PATH. The pinned toolchain is read out of go.mod with '$(GO) mod edit',"; \
@@ -249,13 +271,14 @@ toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golang
 		exit 1; \
 	}
 	@if [ -z "$(CI_GOLANGCI_LINT_VERSION)" ]; then \
-		echo ".github/workflows/ci.yml has no golangci-lint-action 'version:' line to pin against"; \
+		echo "$(GOLANGCI_LINT_VERSION_FILE) is missing or empty; there is no pin to compare against,"; \
+		echo "and not having checked is not the same as agreeing. Restore it: one version, first line."; \
 		exit 1; \
 	fi
 	@local_version=$$(golangci-lint version 2>/dev/null | sed -n 's/.*has version \([0-9][0-9.]*\).*/\1/p'); \
 	if [ "$$local_version" != "$(CI_GOLANGCI_LINT_VERSION)" ]; then \
 		echo "golangci-lint version mismatch: local=$$local_version, CI pins $(CI_GOLANGCI_LINT_VERSION)"; \
-		echo "(.github/workflows/ci.yml); a different linter set locally than in CI is exactly the"; \
+		echo "($(GOLANGCI_LINT_VERSION_FILE)); a different linter set locally than in CI is exactly the"; \
 		echo "silent drift this preflight exists to catch. Install golangci-lint $(CI_GOLANGCI_LINT_VERSION)"; \
 		echo "to match: https://golangci-lint.run/welcome/install/"; \
 		exit 1; \
@@ -808,6 +831,20 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 # Read with the YAML parser and never with grep: a mount is read-only in short syntax with a mode
 # option and in long syntax with read_only, and a key that moves files in by another route is refused
 # rather than skipped, in every service this check draws a conclusion from.
+# The gate and the CI are one list, and this is the half the Makefile cannot guarantee by
+# construction. `check` being the concatenation of groups means a target cannot sit in the gate and
+# outside a group; nothing in the Makefile, though, can notice that a job stopped invoking a group. The
+# list used to diverge exactly that way: nine targets enumerated by hand in ci.yml, six reimplemented
+# in shell, and twelve that no job ran at all.
+#
+# Textual and without an exception list. A group is a prerequisite of `check` named check-<something>,
+# which is a construction rule; the browser suite is not a group and is not demanded of a workflow,
+# because the CI runs it through its own wrapper with retries and a list of internal/httpapi tests that
+# no Makefile target expresses.
+.PHONY: ci-parity-guard
+ci-parity-guard: ## Every gate group is invoked by some workflow under .github/workflows
+	@$(GO) run ./cmd/peart ci-parity-check
+
 .PHONY: deployment-isolation-guard
 deployment-isolation-guard: ## Both deployment artefacts agree on what the portal and the sidecar may reach
 	@$(GO) run ./cmd/peart deployment-isolation-check
@@ -1362,6 +1399,13 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	green deployment-isolation-guard; \
 	fi; \
 	verdict deployment-isolation-guard "the unit dropping the directive that keeps the job read-only"; \
+	if ready ci-parity-guard; then \
+	f=.github/workflows/ci.yml; save $$f; \
+	mutate $$f 's|^        run: make check-spec$$|        run: echo skipped|'; \
+	red ci-parity-guard "check-spec"; restore $$f; \
+	green ci-parity-guard; \
+	fi; \
+	verdict ci-parity-guard "a gate group no workflow invokes any more"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-work$$/d'; \

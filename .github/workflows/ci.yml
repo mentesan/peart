@@ -89,90 +89,46 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Formatting
+      - name: Install golangci-lint
+        # Pinned from .golangci-lint-version, the one file both sides read. It replaces the upstream
+        # setup action, which could only take the version as a YAML literal and so made this workflow
+        # the source of a pin the Makefile had to parse back out with awk. The cost is real and
+        # deliberate: that action's PR annotations and its own cache are gone. gosec runs as one of the
+        # linters .golangci.yml enables, so there is still no separate step or tool for it.
         run: |
-          out=$(gofmt -l .)
-          if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
-
-      - name: Line length
-        # `make line-length`: 120 columns, grandfathering .line-length-allow's pre-existing
-        # violations (see the Makefile target's own comment) so this is the same check `make
-        # check` runs locally, not a second copy that can drift from it.
-        run: make line-length
-
-      - name: Dead CSS
-        # `make dead-css`: a class selector in web/*.css that nothing in web/js or web/*.html emits,
-        # which is what commit 5061d4e's half-finished rename left behind -- five background rules
-        # matching nothing, and a severity bar drawn as an empty outline on two screens while every
-        # test stayed green. The Makefile target, not a copy of it, so the two cannot drift.
-        run: make dead-css
-
-      - run: go vet ./...
-
-      - uses: golangci/golangci-lint-action@v8
-        with:
-          version: v2.12.2
-        # gosec runs as one of this action's own linters, enabled by .golangci.yml -- no separate
-        # step or tool for it, task SECURITY-MAKE-CHECK's own point.
+          version=$(sed -n '1s/^v*//p' .golangci-lint-version)
+          test -n "$version" || { echo ".golangci-lint-version is empty"; exit 1; }
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$version"
 
       - name: Install gitleaks
         # Reproducible, cache-friendly install; @latest re-resolves on every run, same convention
-        # "Install govulncheck" below already uses.
+        # "Install govulncheck" in the vuln job uses.
         run: go install github.com/zricethezav/gitleaks/v8@latest
-      - name: Secret scan
-        # `make secrets`: gitleaks over the working tree, offline, no git history walk -- the same
-        # command this runs locally, not a second copy that can drift from it.
-        run: make secrets
 
-      - name: Vendor byte-integrity
-        # `make vendor-guard`: recomputes sha256 for every file under web/vendor and
-        # web/portal/vendor and compares against web/vendor/SHA256SUMS -- offline, no npm, no
-        # network (ADR-0014's own "no build step" boundary), the same command this runs locally.
-        run: make vendor-guard
+      - name: Gate checks that need only the Go toolchain
+        # `make check-go`: the group, not a list of targets copied into this file. Everything the gate
+        # checks with the Go toolchain plus the two binaries installed above -- twenty-eight targets,
+        # including the twelve that no job ran until this task, and ci-parity-guard, which fails if a
+        # group the gate depends on stops being invoked by any workflow. A target cannot be added to the
+        # gate and forgotten here, because this step does not name targets.
+        run: make check-go
 
       - name: Tests (unit + integration, browser skipped)
-        # `make test-short` runs js-syntax (every web/js and web/portal/js module parses as ESM,
-        # about a second) and then `go test -short -race ./...`: every browser test honours
-        # testing.Short() and skips itself, so this is the whole non-browser suite under -race,
-        # including TestPayload and TestBackupRoundTrip. The browser suite runs in the `browser`
-        # job below. This gives fast, non-flaky signal on the bulk of the code.
+        # `make test-short` runs js-syntax and then `go test -short -race ./...`: every browser test
+        # honours testing.Short() and skips itself, so this is the whole non-browser suite under -race,
+        # including TestPayload and TestBackupRoundTrip. The browser suite runs in the `browser` job
+        # below, through its own wrapper.
         run: make test-short
 
       - name: Hostile content corpus
-        # Re-run of the payload corpus on its own, as a named, visible security gate: this failing
-        # is a security regression, not a flaky test. Overlaps test-short above; kept separate for
-        # the explicit signal in the CI log, at the cost of a few seconds.
+        # Re-run of the payload corpus on its own, as a named, visible security gate: this failing is a
+        # security regression, not a flaky test. Overlaps test-short above; kept separate for the
+        # explicit signal in the CI log, at the cost of a few seconds.
         run: go test -race -run 'TestPayload' ./...
 
       - name: Backup and restore round trip
         # An untested backup is not a backup. Same rationale as the corpus gate above.
         run: go test -race -run 'TestBackupRoundTrip' ./...
-
-      - name: Interface catalogue completeness
-        # A key missing from a translation falls back to English by design (docs/prd.md section
-        # 16); this is a warning surfaced in the job log, never a reason to fail the build.
-        run: go run ./cmd/peart i18n-check -locales locales
-
-      - name: No JS identifier referenced and declared nowhere
-        # `make undeclared-guard`: the Makefile target, not a copy of its logic. It catches the class
-        # of defect that shipped in September -- a valid name that exists nowhere -- which js-syntax
-        # cannot see, because there is nothing syntactically wrong with it.
-        run: make undeclared-guard
-
-      - name: Portal gravity table matches the contract
-        # `make severity-rank-guard`: the Makefile target, not a second copy of its logic here. The
-        # portal's findings table is ordered by the browser from the moment it loads, so a severity
-        # the component does not rank would sort to the end with nothing on screen saying so, and the
-        # client would read an order the report does not have.
-        run: make severity-rank-guard
-
-      - name: Both deployment artefacts agree on what the portal and the sidecar may reach
-        # `make deployment-isolation-guard`: the Makefile target, not a copy of its logic. The portal
-        # must not reach original evidence or the master key, and that boundary is declared twice --
-        # as InaccessiblePaths= in the systemd unit, which portal-isolation-guard checks, and as the
-        # absence of two mounts in compose.yaml, which nothing checked until this. A comment is not a
-        # gate: adding an evidence volume to that service used to pass everything.
-        run: make deployment-isolation-guard
 
   browser:
     name: Browser tests (isolated, retried)
@@ -268,7 +224,11 @@ jobs:
         # Consider pinning to a released version (e.g. @v1.1.4) instead of @latest for a fully
         # reproducible, cache-friendly install; @latest re-resolves on every run.
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
-      - run: govulncheck ./...
+      - name: Gate checks that need govulncheck
+        # `make check-vuln`: the group, which runs the Makefile's own vuln target under the pinned
+        # toolchain its toolchain-check preflight resolves. The bare `govulncheck ./...` that stood here
+        # ran under whatever Go the runner had, which is not the same check.
+        run: make check-vuln
 
   spec:
     name: API contracts
@@ -284,20 +244,13 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: pip install openapi-spec-validator
-      - run: openapi-spec-validator api/openapi.yaml
-      - run: openapi-spec-validator api/openapi-portal.yaml
-
-      - name: Internal surface matches its contract, and the contract matches the schema
-        # -strict (task EVIDENCE-CAPTION-EDIT): the Makefile's own spec target runs the identical
-        # invocation locally -- see its comment for what -strict adds and why.
-        run: go run ./cmd/peart spec-diff -spec api/openapi.yaml -strict
-
-      - name: Portal contract guards (fields from a reviewed allowlist, writes only under /auth)
-        # `make portal-guard`: the same checks `make check` runs locally, not a second copy that
-        # can drift from it. See the Makefile target's own comment for the allowlist's own
-        # fail-closed rationale (task PORTAL-ALLOWLIST) and for why the old read-only guard here
-        # was a permanent false positive on the legitimate DELETE /auth/session (logout).
-        run: make portal-guard
+      - name: Gate checks that need openapi-spec-validator
+        # `make check-spec`: the group, which validates BOTH contracts and diffs BOTH surfaces against
+        # their own routes. The steps that stood here validated the two files but diffed only the
+        # internal surface: the portal contract was never diffed in CI, which is the kind of gap a copy
+        # of a target grows and the target itself cannot. portal-guard moved to check-go, where it
+        # belongs -- it needs nothing but Go.
+        run: make check-spec
 
   schema:
     name: Migrations

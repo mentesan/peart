@@ -23,7 +23,8 @@ pré-compilados com o próprio `go/types`; se o `go` do PATH da sua máquina for
 mais nova que a deles, eles travam ao analisar o GOROOT dessa versão em vez de simplesmente rodar.
 Por isso `lint` e `vuln` forçam `GOTOOLCHAIN` para o valor exato da linha `toolchain` do `go.mod`
 (ver o comentário dessa linha para a história completa). `golangci-lint` precisa além disso ser
-exatamente a versão que `.github/workflows/ci.yml`'s `golangci-lint-action` fixa (hoje v2.12.2): uma
+exatamente a versão fixada em `.golangci-lint-version` (hoje 2.12.2), o arquivo que o `Makefile` e o
+job `go` da CI leem os dois, em vez de um deles extrair o valor do outro: uma
 versão diferente pode ativar ou desativar linters inteiros que o CI não roda, ou vice-versa, e um
 `make lint` local verde nada dizer sobre concordar com o CI. Um `make toolchain-check` isolado
 (dependência de `lint` e `vuln`) falha alto, com instrução do que fazer, se o toolchain pinado não
