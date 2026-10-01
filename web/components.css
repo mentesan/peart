@@ -6421,6 +6421,45 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   overflow-wrap: anywhere;
 }
 
+/* The mark on a findings row that says a client has declared something, one per state.
+
+   Three marks and not one: "the client withdrew what they said" is not the same news as "the client
+   says they fixed it", and a single dot would send the pentester into the finding to find out which --
+   which is the work the mark exists to remove. The colours borrow the severity scale's own vocabulary
+   rather than inventing a fourth: a claim is a good-news colour, a withdrawal is not. */
+.peart-declaration-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4em;
+  height: 1.4em;
+  padding: 0 0.2em;
+  border: 1px solid currentcolor;
+  border-radius: var(--radius);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.peart-declaration-mark--fixed {
+  color: var(--color-severity-low);
+}
+
+.peart-declaration-mark--mitigated {
+  color: var(--color-severity-medium);
+}
+
+.peart-declaration-mark--withdrawn {
+  color: var(--color-text-muted);
+}
+
+/* How many declarations arrived since this browser last opened the findings list. Distinct from
+   .peart-client-declared-count below, which is the server's count of findings currently claimed: one
+   answers "what is new", the other "what stands". */
+.peart-declaration-new {
+  color: var(--color-severity-medium);
+}
+
 .peart-client-declared-count {
   color: var(--color-text-muted);
 }

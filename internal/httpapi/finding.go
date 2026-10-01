@@ -107,6 +107,14 @@ type findingSummaryResponse struct {
 type findingListItemResponse struct {
 	findingSummaryResponse
 	TechniqueCount int `json:"technique_count"`
+	// What the client last said about this finding, and when. Both absent when they have said nothing.
+	//
+	// The state and the timestamp only: the note is the first text a client writes for a pentester to
+	// read, and it stays where its escape context is already decided and tested, which is the finding
+	// itself. These two are a closed vocabulary and a server stamp, so the list carries nothing a
+	// client typed.
+	ClientDeclarationState *string `json:"client_declaration_state,omitempty"`
+	ClientDeclarationAt    *string `json:"client_declaration_at,omitempty"`
 }
 
 // findingResponse is api/openapi.yaml's Finding schema: FindingSummary plus the long content
@@ -634,6 +642,14 @@ func listFindingsHandler(st *store.Store) http.HandlerFunc {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}
+		// One read for the page, like the technique counts above: a client declaration arriving is
+		// something the pentester has to be able to see without opening every finding in turn, and
+		// finding it out one row at a time is what made it invisible in the first place.
+		declarations, err := st.LatestClientDeclarationsByFinding(r.Context(), ids)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
 
 		items := make([]findingListItemResponse, len(page.Items))
 		for i, f := range page.Items {
@@ -643,6 +659,11 @@ func listFindingsHandler(st *store.Store) http.HandlerFunc {
 				return
 			}
 			items[i] = findingListItemResponse{findingSummaryResponse: summary, TechniqueCount: techniqueCounts[f.ID]}
+			if latest, ok := declarations[f.ID]; ok {
+				state, declaredAt := string(latest.State), latest.DeclaredAt.Format(time.RFC3339)
+				items[i].ClientDeclarationState = &state
+				items[i].ClientDeclarationAt = &declaredAt
+			}
 		}
 		writeJSON(w, http.StatusOK, Page[findingListItemResponse]{Items: items, NextCursor: page.NextCursor})
 	}

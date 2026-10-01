@@ -3,6 +3,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { countDeclarationsSince, lastSeenDeclaration } from "../declaration-watermark.js";
 import { renderCrumbs } from "../crumbs.js";
 import { engagementStatusLabels, severityLabels } from "../labels.js";
 import "./list-state.js";
@@ -411,6 +412,12 @@ export class PeartEngagementDashboard extends BaseElement {
                 <span class="peart-report-hash">${engagement.report_locale}</span>
               </span>
               <span class="peart-report-chip">${this._assets.length} ${this._assetWord()}</span>
+              ${this._newDeclarations() > 0
+                ? html`<span class="peart-declaration-new" role="status">
+                    ${this.t("dashboard.newDeclarations")}
+                    <span class="peart-report-hash">${this._newDeclarations()}</span>
+                  </span>`
+                : ""}
             </div>
           </div>
           <div class="peart-hero-cta">
@@ -439,6 +446,22 @@ export class PeartEngagementDashboard extends BaseElement {
   }
 
   /** @returns {string} "asset" or "assets", since this catalogue has no plural machinery. */
+  /**
+   * How many findings carry a client declaration this browser has not looked at yet.
+   *
+   * Computed from the findings this screen already loaded, so it costs no extra read: the dashboard
+   * collects every finding of the engagement for its own panels, and the declaration state and instant
+   * now ride along on each one.
+   *
+   * Different from the engagement's own client_fix_declared_findings, which the server counts and which
+   * answers a different question -- how many findings stand declared, not how many arrived since the
+   * last visit. The watermark behind this one is a timestamp in localStorage, with the cost that
+   * declaration-watermark.js records: a pentester on another machine sees the count full again.
+   */
+  _newDeclarations() {
+    return countDeclarationsSince(this._findings, lastSeenDeclaration(this._engagementId));
+  }
+
   _assetWord() {
     return this._assets.length === 1 ? this.t("dashboard.assetWord") : this.t("dashboard.assetsLabel");
   }

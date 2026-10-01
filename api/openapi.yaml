@@ -4610,6 +4610,27 @@ components:
               type: integer
               readOnly: true
               description: Total number of techniques linked to this finding.
+            client_declaration_state:
+              type: string
+              enum: [fixed, mitigated, withdrawn]
+              readOnly: true
+              description: |
+                State of this finding's newest client fix declaration, absent when the client has
+                declared nothing. It is what lets the findings list show that a declaration arrived
+                without the pentester opening every finding in turn (ADR 0021).
+
+                The note is deliberately not here. It is the first text a client writes for a
+                pentester to read, and it stays on the finding itself, where its escape context is
+                decided and tested; this field and the timestamp below are a closed vocabulary and a
+                server stamp, so the list carries nothing a client typed.
+            client_declaration_at:
+              type: string
+              format: date-time
+              readOnly: true
+              description: |
+                When that newest declaration was made, absent when there is none. Server stamped, and
+                resolved with the same ordering the single-finding read uses (declared_at DESC, id
+                DESC), so a list and a finding can never name different declarations.
 
     Finding:
       allOf:

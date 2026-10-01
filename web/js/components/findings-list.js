@@ -5,7 +5,8 @@ import { render } from "lit-html";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { applySeverityBarWidths, renderMetric, renderSeverityBar } from "./severity-rollup.js";
-import { classLabels, dispositionLabels, publicationLabels, severityLabels, verificationLabels } from "../labels.js";
+import { markDeclarationsSeen, newestDeclaration } from "../declaration-watermark.js";
+import { classLabels, clientFixStateLabels, dispositionLabels, publicationLabels, severityLabels, verificationLabels } from "../labels.js";
 import "./severity-badge.js";
 import "./list-state.js";
 import "./finding-editor.js";
@@ -259,6 +260,10 @@ export class PeartFindingsList extends BaseElement {
         const severity = finding.severity_adjusted ?? finding.severity;
         if (counts[severity] !== undefined) counts[severity] += 1;
       }
+      // Opening this list is what counts as having looked. The mark goes to the newest declaration
+      // seen rather than to the clock: a stamp slightly ahead of this machine's own time would be
+      // skipped forever by a "now" mark, and the declaration is the thing being acknowledged.
+      markDeclarationsSeen(this.engagementId, newestDeclaration(findings));
     } catch {
       this._headerRollupReady = false;
       return;
@@ -924,12 +929,36 @@ export class PeartFindingsList extends BaseElement {
           <div class="peart-findings-row-title">${f.title}</div>
         </div>
         <div class="peart-findings-row-right">
+          ${this._renderDeclarationBadge(f)}
           <peart-severity-badge severity=${severity}></peart-severity-badge>
           ${this._renderTechniqueBadge(f)}
         </div>
       </div>
       ${codesOpen ? this._renderTechniqueCodes(f.id) : ""}
     `;
+  }
+
+  /**
+   * The mark that says a client has declared something about this finding.
+   *
+   * Three states and three marks, not one: "the client withdrew what they said" is not the same news
+   * as "the client says they fixed it", and a single dot would make the pentester open the finding to
+   * find out which -- which is the work this mark exists to remove. The letter is the first of the
+   * translated state name, so it follows the language without a second string to keep in step, and
+   * the full name is in the title for a reader who needs it.
+   *
+   * No text the client wrote appears here. The state comes from a closed vocabulary and the instant
+   * is a server stamp; the note stays on the finding, where its escape context is decided and tested.
+   * @param {import("../api.js").FindingSummary} f
+   */
+  _renderDeclarationBadge(f) {
+    const state = f.client_declaration_state;
+    if (!state) return "";
+    const label = clientFixStateLabels()[state] ?? state;
+    return html`<span
+      class="peart-declaration-mark peart-declaration-mark--${state}"
+      title="${this.t("findingsList.declarationMark")}: ${label}"
+    >${label.slice(0, 1)}</span>`;
   }
 
   /** @param {import("../api.js").FindingSummary} f */
@@ -1026,6 +1055,7 @@ export class PeartFindingsList extends BaseElement {
                     <th>${this.t("field.title")}</th>
                     <th>${this.t("field.severity")}</th>
                     <th>${this.t("field.class")}</th>
+                    <th>${this.t("findingsList.declarationMark")}</th>
                     <th>${this.t("field.verificationStatus")}</th>
                     <th>${this.t("field.disposition")}</th>
                     <th>${this.t("findingsList.stateLabel")}</th>
@@ -1059,6 +1089,7 @@ export class PeartFindingsList extends BaseElement {
         <td>${f.title}</td>
         <td><peart-severity-badge severity=${severity}></peart-severity-badge></td>
         <td>${classLabels()[f.class] ?? f.class}</td>
+        <td>${this._renderDeclarationBadge(f)}</td>
         <td>${verificationLabels()[f.verification_status] ?? f.verification_status}</td>
         <td>${dispositionLabels()[f.disposition] ?? f.disposition}</td>
         <td>${publicationLabels()[f.publication_state] ?? f.publication_state}</td>

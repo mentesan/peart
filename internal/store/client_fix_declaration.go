@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -194,4 +195,80 @@ func scanClientFixDeclaration(sc rowScanner) (ClientFixDeclaration, error) {
 	}
 	rec.DeclaredAt = at
 	return rec, nil
+}
+
+// LatestClientDeclarationSummary is what a list of findings needs to know about a declaration: which
+// state the client last claimed, and when. Deliberately not the note.
+//
+// The note is the first text a client writes for a pentester to read, and it belongs where the escape
+// context is already decided and tested -- the finding itself. A list carries closed values and a
+// server timestamp, and nothing a client typed.
+type LatestClientDeclarationSummary struct {
+	State      ClientFixState
+	DeclaredAt time.Time
+}
+
+// LatestClientDeclarationsByFinding returns the newest declaration of each finding named, keyed by
+// finding id, with findings that have none simply absent from the map.
+//
+// One query for the page rather than one per row, in the shape TechniqueCountsByFinding already
+// established for the same list. The tie-break is the index's own -- declared_at DESC, id DESC, from
+// idx_client_fix_declaration_finding -- so this and LatestClientFixDeclaration can never name
+// different rows for the same finding, which is the one way a list and a detail screen could disagree
+// about what the client said.
+func (s *Store) LatestClientDeclarationsByFinding(
+	ctx context.Context, findingIDs []string,
+) (map[string]LatestClientDeclarationSummary, error) {
+	latest := make(map[string]LatestClientDeclarationSummary, len(findingIDs))
+	if len(findingIDs) == 0 {
+		return latest, nil
+	}
+
+	placeholders := make([]string, len(findingIDs))
+	args := make([]any, len(findingIDs))
+	for i, id := range findingIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	// The window function picks one row per finding with the same ORDER BY the single-finding read
+	// uses, so the two cannot disagree. A GROUP BY MAX(declared_at) could not express the id
+	// tie-break and would pick an arbitrary row among declarations made in the same instant.
+	// #nosec G201 -- the only thing interpolated is the placeholder list, which is built two loops
+	// above as one "?" per finding id and joined with commas: nothing from outside this function can
+	// reach the query text, and every identifier travels as a bound parameter in args. The identical
+	// pattern in techniqueCountsByFinding is not flagged only because it hands the query to a querier
+	// interface gosec cannot follow, which is an accident of the indirection rather than a difference
+	// in safety.
+	query := fmt.Sprintf(`
+		SELECT finding_id, state, declared_at FROM (
+			SELECT finding_id, state, declared_at,
+			       ROW_NUMBER() OVER (
+			           PARTITION BY finding_id ORDER BY declared_at DESC, id DESC
+			       ) AS rn
+			FROM client_fix_declaration
+			WHERE finding_id IN (%s)
+		) WHERE rn = 1`, strings.Join(placeholders, ","))
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: latest client declarations by finding: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var findingID, state, declaredAt string
+		if err := rows.Scan(&findingID, &state, &declaredAt); err != nil {
+			return nil, fmt.Errorf("store: latest client declarations by finding: scan: %w", err)
+		}
+		when, err := time.Parse(time.RFC3339, declaredAt)
+		if err != nil {
+			return nil, fmt.Errorf("store: latest client declarations by finding: parse declared_at %q: %w",
+				declaredAt, err)
+		}
+		latest[findingID] = LatestClientDeclarationSummary{State: ClientFixState(state), DeclaredAt: when}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: latest client declarations by finding: %w", err)
+	}
+	return latest, nil
 }
