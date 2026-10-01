@@ -18,6 +18,12 @@ func composeWith(t *testing.T, entries ...string) string {
 	for _, e := range entries {
 		b.WriteString("      " + e + "\n")
 	}
+	// The other end of the boundary, in every fixture, because the check now requires it and a case
+	// that failed for its absence would be measuring the fixture instead of its own subject. No
+	// expectation below changed: this is the file being valid, not the assertion being relaxed. The
+	// service's own absence has its own case, in the fail-closed test.
+	b.WriteString("  peart:\n    image: example\n    volumes:\n")
+	b.WriteString("      - evidence:/var/lib/peart/evidence\n")
 	return writeTemp(t, "compose.yaml", b.String())
 }
 
@@ -174,5 +180,158 @@ func TestComposeIsolationCheckFailsClosed(t *testing.T) {
 func TestComposeIsolationCheckAgainstTheRealFile(t *testing.T) {
 	if err := runComposeIsolationCheck(filepath.Join("..", "..", "compose.yaml"), io.Discard); err != nil {
 		t.Errorf("the committed compose file does not satisfy the portal's own isolation: %v", err)
+	}
+}
+
+// portalPlus builds a compose file whose portal service carries the legitimate four volumes plus the
+// given extra lines at service level, and whose peart service pins the evidence unless told not to.
+func portalPlus(t *testing.T, serviceExtra, trailing string, pinEvidence bool) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("services:\n  peart-portal:\n    image: example\n    volumes:\n")
+	for _, e := range theLegitimateFour {
+		b.WriteString("      " + e + "\n")
+	}
+	b.WriteString(serviceExtra)
+	b.WriteString("  peart:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n")
+	if pinEvidence {
+		b.WriteString("      - evidence:/var/lib/peart/evidence\n")
+	}
+	b.WriteString(trailing)
+	return writeTemp(t, "compose.yaml", b.String())
+}
+
+// TestTheEvidenceIsPinnedByTheInternalService is the hole the predecessor left open: the portal's own
+// mounts are unchanged and correct, and the boundary is gone anyway because the one line that keeps
+// the evidence out of the data volume was deleted from the other service.
+func TestTheEvidenceIsPinnedByTheInternalService(t *testing.T) {
+	err := runComposeIsolationCheck(portalPlus(t, "", "", false), io.Discard)
+	if err == nil {
+		t.Fatal("the peart service does not pin the evidence volume and the check passed: the portal" +
+			" mounts the data volume read-write at the directory above, so original evidence now lands" +
+			" inside what the internet-facing process reads")
+	}
+	for _, want := range []string{`"peart" service`, `"evidence" volume`, evidenceDir} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the failure does not mention %q, so it does not say what to put back:\n%v", want, err)
+		}
+	}
+}
+
+// TestPinningElsewhereIsNotPinning keeps the comparison honest: the volume mounted at some other path
+// does not keep it out of the data volume.
+func TestPinningElsewhereIsNotPinning(t *testing.T) {
+	path := writeTemp(t, "compose.yaml",
+		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n"+
+			"  peart:\n    image: example\n    volumes:\n      - evidence:/mnt/elsewhere\n")
+	if err := runComposeIsolationCheck(path, io.Discard); err == nil {
+		t.Error("the evidence volume mounted somewhere other than the evidence directory counted as" +
+			" pinning it, which leaves the directory inside the data volume the portal reads")
+	}
+}
+
+// TestPinningSurvivesADirtyPath is the other side of that: the same path written differently is the
+// same path, cleaned before comparing, exactly as the boundary check does it.
+func TestPinningSurvivesADirtyPath(t *testing.T) {
+	path := writeTemp(t, "compose.yaml",
+		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n"+
+			"  peart:\n    image: example\n    volumes:\n      - evidence:/var/lib/peart/./reports/../evidence\n")
+	if err := runComposeIsolationCheck(path, io.Discard); err != nil {
+		t.Errorf("the evidence volume is pinned at the evidence directory, spelled the long way round,"+
+			" and the check refused it: %v", err)
+	}
+}
+
+// TestUnmodelledWaysInAreRefused is the second hole: volumes is not the only door, and a key this
+// check does not read is a reason to refuse rather than to skip. Each one fails naming itself, so the
+// person reading the red knows which door opened.
+func TestUnmodelledWaysInAreRefused(t *testing.T) {
+	cases := []struct {
+		name         string
+		serviceExtra string
+		trailing     string
+		want         string
+	}{
+		{
+			name:         "secrets",
+			serviceExtra: "    secrets:\n      - master_key\n",
+			trailing:     "secrets:\n  master_key:\n    file: ./secrets/master.key\n",
+			want:         "declares secrets",
+		},
+		{
+			name:         "configs",
+			serviceExtra: "    configs:\n      - tuning\n",
+			trailing:     "configs:\n  tuning:\n    file: ./config.yaml\n",
+			want:         "declares configs",
+		},
+		{
+			name:         "volumes_from",
+			serviceExtra: "    volumes_from:\n      - peart\n",
+			want:         "declares volumes_from",
+		},
+		{
+			name:         "extends",
+			serviceExtra: "    extends:\n      service: peart\n",
+			want:         "declares extends",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runComposeIsolationCheck(portalPlus(t, tc.serviceExtra, tc.trailing, true), io.Discard)
+			if err == nil {
+				t.Fatalf("the portal service declares %s and the check passed: that key puts content in"+
+					" the container by a route this check does not read", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("the failure does not name the key (%q):\n%v", tc.want, err)
+			}
+		})
+	}
+}
+
+// TestIncludeIsRefused covers the file-level door: a service this check believes it read whole may be
+// assembled in a file it never opened.
+func TestIncludeIsRefused(t *testing.T) {
+	path := writeTemp(t, "compose.yaml",
+		"include:\n  - ./compose.extra.yaml\nservices:\n  peart-portal:\n    image: example\n"+
+			"    volumes:\n      - data:/var/lib/peart\n  peart:\n    image: example\n"+
+			"    volumes:\n      - evidence:/var/lib/peart/evidence\n")
+	err := runComposeIsolationCheck(path, io.Discard)
+	if err == nil {
+		t.Fatal("the file declares include and the check passed, having read only what is in front of it")
+	}
+	if !strings.Contains(err.Error(), "declares include") {
+		t.Errorf("the failure does not name include:\n%v", err)
+	}
+}
+
+// TestTheInternalServiceIsAlsoFailClosed is the counterpart of the portal's own absence: the other end
+// of the boundary going missing cannot be silence.
+func TestTheInternalServiceIsAlsoFailClosed(t *testing.T) {
+	path := writeTemp(t, "compose.yaml",
+		"services:\n  peart-portal:\n    image: example\n    volumes:\n      - data:/var/lib/peart\n")
+	err := runComposeIsolationCheck(path, io.Discard)
+	if err == nil {
+		t.Fatal("the peart service is not in the file and the check passed")
+	}
+	if !strings.Contains(err.Error(), `declares no "peart" service`) {
+		t.Errorf("the failure does not name the missing service:\n%v", err)
+	}
+}
+
+// TestThePortalsOwnProblemsComeFirst pins the order of the two halves. A portal mounting the evidence
+// AND a peart service that does not pin it is one file with two faults, and the one to report is the
+// portal's own: it is the subject, and the other is the supporting condition.
+func TestThePortalsOwnProblemsComeFirst(t *testing.T) {
+	path := writeTemp(t, "compose.yaml",
+		"services:\n  peart-portal:\n    image: example\n    volumes:\n"+
+			"      - evidence:/var/lib/peart/evidence\n  peart:\n    image: example\n"+
+			"    volumes:\n      - data:/var/lib/peart\n")
+	err := runComposeIsolationCheck(path, io.Discard)
+	if err == nil {
+		t.Fatal("a portal mounting the evidence volume passed")
+	}
+	if !strings.Contains(err.Error(), "its source is the evidence volume") {
+		t.Errorf("the portal's own mount was not what the failure reported:\n%v", err)
 	}
 }

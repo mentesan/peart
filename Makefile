@@ -795,7 +795,7 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 	fi
 
 .PHONY: compose-isolation-guard
-compose-isolation-guard: ## Fail if the compose portal service mounts the evidence volume or the master key
+compose-isolation-guard: ## The compose boundary, both ends: what the portal must not mount, and the evidence volume the peart service must pin so that what the portal does mount stays safe
 	@$(GO) run ./cmd/peart compose-isolation-check
 
 .PHONY: portal-isolation-guard
@@ -1320,6 +1320,20 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	green compose-isolation-guard; \
 	fi; \
 	verdict compose-isolation-guard "the compose portal mounting the evidence volume"; \
+	if ready compose-isolation-guard; then \
+	f=compose.yaml; save $$f; \
+	mutate $$f '/^      - evidence:\/var\/lib\/peart\/evidence$$/d'; \
+	red compose-isolation-guard "declares no mount of the"; restore $$f; \
+	green compose-isolation-guard; \
+	fi; \
+	verdict compose-isolation-guard "the peart service dropping the mount that pins the evidence"; \
+	if ready compose-isolation-guard; then \
+	f=compose.yaml; save $$f; \
+	mutate $$f '/^  peart-portal:/,/^  peart-render:/ s|^    restart: unless-stopped$$|    secrets: [master_key]|'; \
+	red compose-isolation-guard "declares secrets"; restore $$f; \
+	green compose-isolation-guard; \
+	fi; \
+	verdict compose-isolation-guard "a way into the portal container this check does not model"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-work$$/d'; \

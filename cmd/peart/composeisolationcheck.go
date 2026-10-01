@@ -25,10 +25,16 @@ import (
 // why they are mounted and these are not.
 const (
 	composePortalService = "peart-portal"
-	evidenceDir          = "/var/lib/peart/evidence"
-	evidenceVolume       = "evidence"
-	masterKeyInContainer = "/etc/peart/master.key"
-	masterKeyFile        = "master.key"
+	// composeInternalService is the other end of the same boundary, in the same file. The portal
+	// mounting data:/var/lib/peart read-write is safe only because this service mounts the evidence
+	// volume on top of /var/lib/peart/evidence, which keeps the evidence content out of the data
+	// volume the portal reads. Delete that one line and the portal reaches original evidence without a
+	// single mount of its own changing.
+	composeInternalService = "peart"
+	evidenceDir            = "/var/lib/peart/evidence"
+	evidenceVolume         = "evidence"
+	masterKeyInContainer   = "/etc/peart/master.key"
+	masterKeyFile          = "master.key"
 )
 
 // cmdComposeIsolationCheck parses the compose-isolation-check subcommand's flags and runs it.
@@ -55,6 +61,9 @@ func cmdComposeIsolationCheck(args []string) int {
 
 // composeDoc is the only part of a compose file this check reads.
 type composeDoc struct {
+	// Include merges whole other compose files into this one, so a service this check believes it has
+	// read could be assembled somewhere it never looked.
+	Include  yaml.Node                 `yaml:"include"`
 	Services map[string]composeService `yaml:"services"`
 }
 
@@ -63,6 +72,33 @@ type composeService struct {
 	// scalar and the long mapping with type/source/target. Reading it as a node lets both be
 	// understood instead of one being silently skipped.
 	Volumes []yaml.Node `yaml:"volumes"`
+	// The four other ways compose puts a file inside a container. None is in use today and none is
+	// modelled here; their presence is a refusal, not something to skip. A yaml.Node left at its zero
+	// value is a key the file did not declare, which is how presence is told from emptiness.
+	Secrets     yaml.Node `yaml:"secrets"`
+	Configs     yaml.Node `yaml:"configs"`
+	VolumesFrom yaml.Node `yaml:"volumes_from"`
+	Extends     yaml.Node `yaml:"extends"`
+}
+
+// unmodelledKeys names the ways into the container this check does not read, in a fixed order so a
+// failure reads the same twice.
+func (s composeService) unmodelledKeys() []string {
+	var keys []string
+	for _, k := range []struct {
+		name string
+		node yaml.Node
+	}{
+		{"secrets", s.Secrets},
+		{"configs", s.Configs},
+		{"volumes_from", s.VolumesFrom},
+		{"extends", s.Extends},
+	} {
+		if k.node.Kind != 0 {
+			keys = append(keys, k.name)
+		}
+	}
+	return keys
 }
 
 // composeMount is one volume entry, reduced to the two sides that decide this question.
@@ -100,6 +136,13 @@ func runComposeIsolationCheck(composePath string, out io.Writer) error {
 			" assumed: %w", composePath, err)
 	}
 
+	if doc.Include.Kind != 0 {
+		return fmt.Errorf("%s declares include at the top level: that merges other compose files into"+
+			" this one, so the service this check reads may be assembled somewhere it never looked."+
+			" Teaching this check to follow include, or not using it, is the decision to make",
+			composePath)
+	}
+
 	service, ok := doc.Services[composePortalService]
 	if !ok {
 		return fmt.Errorf("%s declares no %q service: a service that is gone is not a service that is"+
@@ -110,6 +153,13 @@ func runComposeIsolationCheck(composePath string, out io.Writer) error {
 		return fmt.Errorf("the %q service in %s lists no volumes: that may be correct, and it is also"+
 			" exactly what an unreadable or restructured file looks like from here, so it fails rather"+
 			" than reporting success having read nothing", composePortalService, composePath)
+	}
+	if keys := service.unmodelledKeys(); len(keys) > 0 {
+		return fmt.Errorf("the %q service in %s declares %s, which puts content inside the container by"+
+			" a route this check does not read: it judges volumes and nothing else. Teaching it to read"+
+			" that key, or not using it on this service, is the decision to make -- a guard that skips"+
+			" what it does not understand is the same as no guard, only more expensive to find out",
+			composePortalService, composePath, strings.Join(keys, ", "))
 	}
 
 	var reasons []string
@@ -134,9 +184,45 @@ func runComposeIsolationCheck(composePath string, out io.Writer) error {
 			composePortalService, composePath, strings.Join(reasons, "\n"))
 	}
 
+	internal, ok := doc.Services[composeInternalService]
+	if !ok {
+		return fmt.Errorf("%s declares no %q service: it is the other end of this boundary, and without"+
+			" it there is nothing keeping the evidence out of the volume the portal reads. A service"+
+			" that is gone is not a service whose mounts can be confirmed", composePath,
+			composeInternalService)
+	}
+	if !pinsEvidence(internal) {
+		return fmt.Errorf("the %q service in %s declares no mount of the %q volume at %s, and that one"+
+			" line is what makes the portal safe: the portal mounts the data volume read-write at the"+
+			" directory above, so with the evidence not pinned on top of it, %q writes original evidence"+
+			" into the volume the internet-facing process reads. The boundary has two ends in this file"+
+			" -- what the portal does not mount, and what this service mounts so that what the portal"+
+			" does mount stays safe", composeInternalService, composePath, evidenceVolume, evidenceDir,
+			composeInternalService)
+	}
+
 	_, _ = fmt.Fprintf(out, "compose-isolation-check: the %q service mounts %d volume(s), none of them"+
-		" the evidence or the master key\n", composePortalService, len(service.Volumes))
+		" the evidence or the master key, and %q pins the evidence volume at %s\n",
+		composePortalService, len(service.Volumes), composeInternalService, evidenceDir)
 	return nil
+}
+
+// pinsEvidence reports whether the service mounts the evidence volume at the evidence directory.
+//
+// Target cleaned before comparing, the same way the boundary check cleans it, so the same path
+// written two ways is the same path. An entry this check cannot read counts as not pinning: that is
+// the fail-closed direction, and the portal's own loop refuses the file for such an entry anyway.
+func pinsEvidence(service composeService) bool {
+	for _, node := range service.Volumes {
+		mount, err := readMount(node)
+		if err != nil {
+			continue
+		}
+		if mount.source == evidenceVolume && path.Clean(mount.target) == evidenceDir {
+			return true
+		}
+	}
+	return false
 }
 
 // readMount reduces one volume entry to its source and target, understanding both spellings.
