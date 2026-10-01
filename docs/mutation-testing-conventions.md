@@ -19,6 +19,18 @@ front-end (`web/js/components/finding-editor.js`) e outro uma correção já esc
 histórico. A cópia de arquivo é boba de propósito: não depende do estado do índice nem de lembrar
 qual alteração era de quem.
 
+A lista de comandos de descarte não é a lista de comandos que começam com `git checkout`. Qualquer
+coisa que escreva por cima do arquivo com uma versão guardada em outro lugar conta, e a forma que
+pegou alguém em 30/09/2026 foi `git show <ref>:<arquivo> > <arquivo>`, usada para montar o braço sem
+conserto de uma medição. Ela destrói exatamente o mesmo trabalho que um `git restore` destruiria, e
+não se parece com um comando de descarte, que é o que a torna pior.
+
+E a cópia de segurança não é feita, é conferida. `cp arquivo arquivo.bak` pode falhar em silêncio
+(disco cheio, caminho errado, permissão), e quem descobre isso é quem vai restaurar, tarde demais.
+Antes de plantar a mutação, `cmp -s arquivo arquivo.bak` e só então mutar: um comando a mais que
+transforma "eu fiz backup" de lembrança em medição, que é a mesma troca que este documento inteiro
+defende.
+
 ## Uma mutação por vez, conferida por hash antes da seguinte
 
 Restaurar não é o fim do passo; conferir que restaurou é. Entre uma mutação e a próxima, o arquivo
