@@ -5,23 +5,148 @@ package webhook
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 )
 
 func strPtr(s string) *string { return &s }
 
-// allowedEventFields is the closed list task NOTIFICATIONS-3 asks for, in the same spirit as
-// api/portal-field-allowlist.txt's own fail-closed guard (task PORTAL-ALLOWLIST): a field this
-// list does not name fails the test below, whatever it is named -- the default for a name nobody
-// reviewed is "not allowed," not the other way around.
-var allowedEventFields = map[string]bool{
-	"type": true, "engagement_code": true, "display_id": true, "severity": true,
-	"report_id": true, "state": true, "occurred_at": true, "url": true,
+// allowlistPath is the reviewed list of field names the payload may carry. A file rather than a map
+// in this package, for the reason the file's own header gives at length: widening the outbound
+// payload should be a diff somebody reads, the same way api/portal-write-allowlist.txt makes
+// widening the portal's write surface one.
+const allowlistPath = "event_field_allowlist.txt"
+
+// allowedEventFields reads allowlistPath, one field name per line, blank lines and # comments
+// ignored.
+//
+// Missing, unreadable and empty each fail with their own message, because the repairs differ:
+// restoring a deleted control file and restoring an emptied one are not the same act. A file with
+// content whose every line is a comment fails too -- it is readable, it is not empty, and it still
+// says nothing.
+func allowedEventFields(t *testing.T) map[string]bool {
+	t.Helper()
+	info, err := os.Stat(allowlistPath)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		t.Fatalf("%s is missing: it is the reviewed list of fields the outbound payload may carry,"+
+			" and without it there is nothing to check the struct against. Restore it rather than"+
+			" removing this check", allowlistPath)
+	case err != nil:
+		t.Fatalf("%s cannot be read: %v", allowlistPath, err)
+	case info.Size() == 0:
+		t.Fatalf("%s is empty: not \"no field is allowed\", which would fail every field at once,"+
+			" but a file with nothing in it for this check to read. If you emptied it by accident,"+
+			" restore it", allowlistPath)
+	}
+
+	raw, err := os.ReadFile(allowlistPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", allowlistPath, err)
+	}
+	allowed := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		allowed[line] = true
+	}
+	if len(allowed) == 0 {
+		t.Fatalf("%s names no field: it has content but every line is a comment or blank, so nothing"+
+			" was read and the struct would be compared against an empty set", allowlistPath)
+	}
+	return allowed
+}
+
+// eventJSONFields reads the field names off the Event type itself, by reflection.
+//
+// This is the whole point of the check that follows, and the reason the old one could not work: a
+// hand-written instance proves how a value serializes, never which fields exist. A field added to
+// the struct is absent from every instance the test wrote until somebody populates it, so it could
+// enter the type, enter the production payload, and leave the test green. The type is the thing to
+// ask.
+//
+// A field tagged json:"-" is skipped: it never reaches the wire, so it is not part of what this
+// list governs. An untagged field falls back to its Go name, which is what encoding/json would
+// marshal it as, so forgetting the tag cannot be a way past the list either.
+func eventJSONFields(t *testing.T) []string {
+	t.Helper()
+	typ := reflect.TypeOf(Event{})
+	var names []string
+	for i := 0; i < typ.NumField(); i++ {
+		field := typ.Field(i)
+		if field.PkgPath != "" {
+			// Unexported: encoding/json never emits it.
+			continue
+		}
+		name := field.Name
+		if tag, ok := field.Tag.Lookup("json"); ok {
+			head := strings.Split(tag, ",")[0]
+			if head == "-" {
+				continue
+			}
+			if head != "" {
+				name = head
+			}
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		t.Fatal("Event marshals no field at all, so this check would pass over any payload")
+	}
+	sort.Strings(names)
+	return names
+}
+
+// TestEventFieldsAreAllOnTheAllowlist is the fail-closed half, and it reads the struct rather than
+// samples of it.
+//
+// What it proves: every field webhook.Event puts on the wire is named in a file somebody reviewed.
+// Adding "Note string" to the struct fails here, naming the field, until a person edits the
+// allowlist -- and editing the allowlist is the moment somebody asks whether the outbound payload
+// should be carrying that. docs/security.md section 9 is the rule behind it: identifiers and
+// classification, never content.
+//
+// What it does not prove, and what TestEventJSONHasOnlyAllowedFields and
+// TestEventJSONOmitsTheOtherTypesFields do instead: that a given event's JSON carries only the
+// fields belonging to its own type. The two halves are different questions -- which fields can ever
+// exist, and which appear on which type -- and neither covers the other.
+func TestEventFieldsAreAllOnTheAllowlist(t *testing.T) {
+	allowed := allowedEventFields(t)
+	for _, name := range eventJSONFields(t) {
+		if !allowed[name] {
+			t.Errorf("Event carries the field %q and %s does not name it. If it is an identifier or a"+
+				" classification, add it there in this same change, after reading what that file says"+
+				" the payload is allowed to be; if it is content, it does not belong on the wire at all",
+				name, allowlistPath)
+		}
+	}
+}
+
+// TestTheAllowlistNamesNoFieldThatIsGone is the other direction, and it is here so the list cannot
+// rot into a permission nobody meant to grant: a name left behind after its field is removed would
+// silently pre-approve that name coming back as something else.
+func TestTheAllowlistNamesNoFieldThatIsGone(t *testing.T) {
+	onTheWire := map[string]bool{}
+	for _, name := range eventJSONFields(t) {
+		onTheWire[name] = true
+	}
+	for name := range allowedEventFields(t) {
+		if !onTheWire[name] {
+			t.Errorf("%s names %q and Event has no such field. Remove the line in the same change"+
+				" that removed the field: a leftover name is a review nobody will be asked to do again",
+				allowlistPath, name)
+		}
+	}
 }
 
 func keysOf(t *testing.T, raw []byte) []string {
@@ -38,12 +163,21 @@ func keysOf(t *testing.T, raw []byte) []string {
 	return keys
 }
 
-// TestEventJSONHasOnlyAllowedFields is task NOTIFICATIONS-3's own required proof: "afirmar contra a
-// lista fechada de chaves permitidas, no espírito do portal-fieldcheck; um campo de conteúdo no
-// payload reprova." Every key either Event shape actually marshals must already be in
-// allowedEventFields -- a future field added to Event (a title, a description) without updating
-// this list fails here, not in production.
+// TestEventJSONHasOnlyAllowedFields checks the serialization of each event shape against the
+// allowlist: every key these instances actually marshal is named in the reviewed file.
+//
+// What it does NOT do, and used to claim it did: catch a field added to Event. Its comment promised
+// that "a future field added to Event (a title, a description) without updating this list fails
+// here, not in production", and it did not. The cases below are instances written by hand, and a new
+// field with omitempty is absent from all of them until somebody populates it -- so the field could
+// enter the type, enter the payload, and leave this green. Proved by planting "Note string": this
+// test passed. TestEventFieldsAreAllOnTheAllowlist is what asks the type, and the promise moved
+// there with the capability.
+//
+// This half stays because it covers something that one does not: that each shape serializes the way
+// the wire contract says, through encoding/json rather than through a tag read by reflection.
 func TestEventJSONHasOnlyAllowedFields(t *testing.T) {
+	allowedEventFields := allowedEventFields(t)
 	tests := []struct {
 		name  string
 		event Event

@@ -1,0 +1,33 @@
+# Fields the outbound webhook payload is allowed to carry: one JSON field name per line, exactly as
+# Event's own struct tag spells it.
+#
+# Fail-closed. A field on webhook.Event that is not listed here fails
+# TestEventFieldsAreAllOnTheAllowlist, whatever it is named. Empty, missing or unreadable fails too,
+# with its own message: an allowlist nobody read cannot produce a green run, which is the lesson
+# portal-guard paid for with a zero-byte file that passed every route in silence.
+#
+# Why a file and not a map in the test. The list used to be a Go map compared against instances the
+# test wrote by hand, and that could not do the job it was written for: a field added to the struct
+# appears in no hand-written instance until somebody populates it, so it entered the type, entered
+# the production payload, and the test stayed green. The check now reads the struct by reflection,
+# and the list lives here so that widening the payload is a diff somebody reviews -- the same reason
+# api/portal-write-allowlist.txt exists instead of a rule inside a guard.
+#
+# What this list is protecting. docs/security.md section 9: the webhook carries identifiers and
+# classification, never content. A webhook body is the least controlled place in a deployment -- it
+# leaves the installation, to an endpoint PEART does not own, over a channel the operator chose. No
+# finding title, no description, no evidence, no client's own words, and no name of a person.
+#
+# Adding a line: only after deciding that the thing behind it is an identifier or a classification
+# and not content, and that a person named in it agreed to be. Add it in the same change that adds
+# the field to Event. Never regenerate this file unread from the struct: that would turn the review
+# into a formality and the guard into a mirror.
+
+type
+engagement_code
+display_id
+severity
+report_id
+state
+occurred_at
+url
