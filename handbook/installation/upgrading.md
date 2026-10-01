@@ -72,13 +72,15 @@ account with no home is what it now expects.
 ## The job directory is now a group contract
 
 Bare-metal installs only, and it applies to every install made before this release: report generation
-fails until the group exists. `peart` and `peart-render` write to the same job directory, and the group
-they share is `peart-work`. Create it, hand the work directory over to it, and restart both units:
+fails until the group exists. `peart` and `peart-render` share the same job directory, and the group
+that lets them is `peart-work`. The sharing is one-way: `peart` stages the job there and
+`peart-render` only reads it, so the group needs to carry reading and nothing more. Create it,
+hand the work directory over to it, and restart both units:
 
 ```
 sudo groupadd --system peart-work
 sudo chgrp peart-work /var/lib/peart/work
-sudo chmod 2770 /var/lib/peart/work
+sudo chmod 2750 /var/lib/peart/work
 sudo cp deploy/systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl restart peart.service peart-render.socket
@@ -145,8 +147,13 @@ revert peart.service` (and the same for the others that carry one) and reload. T
 workaround for this defect: generation needed a chmod carrying the setgid bit, which the hardened unit
 denies. Nothing asks the kernel for that bit any more, so the hardening goes back on.
 
-Leaving the directory at `2770` breaks nothing. It is a write nobody uses any more, and a mode wider
-than the thing it protects is how the next install finding starts.
+If an earlier upgrade left the directory at `2770`, narrow it back now with `sudo chmod 2750
+/var/lib/peart/work`, which is what [First run and
+configuration](configuration.md#ownership-and-modes-so-the-portal-reads-what-it-should-and-nothing-else)
+installs. The group write it grants is one nobody uses any more, and the process it grants it to is
+the one that opens HTML derived from hostile content: a mode wider than the thing it protects is how
+the next install finding starts, and two installs of the same release disagreeing about it is how
+nobody notices.
 
 ## The internal surface joins the portal's group
 

@@ -71,14 +71,15 @@ uma conta de serviço sem home é o que ela agora espera.
 ## O diretório de job agora é um contrato de grupo
 
 Só instalações bare metal, e vale para toda instalação feita antes desta versão: a geração de relatório
-falha enquanto o grupo não existir. O `peart` e o `peart-render` escrevem no mesmo diretório de job, e o
-grupo que eles compartilham é o `peart-work`. Crie o grupo, passe o diretório de trabalho para ele, e
-reinicie as duas units:
+falha enquanto o grupo não existir. O `peart` e o `peart-render` compartilham o mesmo diretório de job, e o
+grupo que permite isso é o `peart-work`. O compartilhamento é de mão única: o `peart` prepara o job
+ali e o `peart-render` só lê, então o grupo precisa carregar a leitura e mais nada. Crie o grupo,
+passe o diretório de trabalho para ele, e reinicie as duas units:
 
 ```
 sudo groupadd --system peart-work
 sudo chgrp peart-work /var/lib/peart/work
-sudo chmod 2770 /var/lib/peart/work
+sudo chmod 2750 /var/lib/peart/work
 sudo cp deploy/systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl restart peart.service peart-render.socket
@@ -143,8 +144,13 @@ peart.service` (e o mesmo nas outras que tiverem um) e recarregue. Aquele drop-i
 defeito: a geração precisava de um `chmod` carregando o bit setgid, que a unit endurecida nega. Nada mais
 pede esse bit ao kernel, então o endurecimento volta.
 
-Deixar o diretório em `2770` não quebra nada. É uma escrita que ninguém usa mais, e modo mais largo que a
-coisa que ele protege é como começa o próximo achado de instalação.
+Se uma atualização anterior deixou o diretório em `2770`, estreite agora com `sudo chmod 2750
+/var/lib/peart/work`, que é o modo instalado pela [Primeira execução e
+configuração](configuration.pt.md#dono-e-modos-para-o-portal-ler-o-que-deve-e-nada-alem).
+A escrita de grupo que ele concede ninguém usa mais, e o processo a quem ele concede é o que abre
+HTML derivado de conteúdo hostil: modo mais largo que a coisa que ele protege é como começa o
+próximo achado de instalação, e duas instalações da mesma versão discordando disso é como ninguém
+percebe.
 
 ## A superfície interna entra no grupo do portal
 
