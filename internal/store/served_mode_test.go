@@ -186,6 +186,20 @@ func TestOriginalEvidenceStaysClosedToTheGroup(t *testing.T) {
 		t.Errorf("the original evidence file is %04o: it is readable beyond its owner, and it is the"+
 			" one thing the portal must never reach", permBits(info.Mode()))
 	}
+	// The exact mode as well, and not only the absence of group and other bits, because the two say
+	// different things and docs/security-verification.md's line claims both. 0700 on a file keeps
+	// group and other closed and so satisfies the check above, while carrying the execute bit the
+	// property says is not there; 0500 on the directory satisfies it while dropping write.
+	//
+	// Spelled out here rather than read from the constants internal/store/evidence.go uses, for the
+	// reason assertMode's own comment gives: comparing against the value the code chose asserts "the
+	// mode is whatever the code says", which holds for every value the code could choose.
+	if got := permBits(info.Mode()); got != 0o600 {
+		t.Errorf("the original evidence file is %04o, want exactly 0600. Invariant 7 of CLAUDE.md is"+
+			" that original evidence is not readable by the group, and 0600 is that invariant's shape on"+
+			" disk; anything else here, the execute bit above all, is a deliberate change that belongs"+
+			" in this assertion too", got)
+	}
 	dir, err := os.Stat(filepath.Dir(path))
 	if err != nil {
 		t.Fatalf("stat the evidence directory: %v", err)
@@ -193,6 +207,11 @@ func TestOriginalEvidenceStaysClosedToTheGroup(t *testing.T) {
 	if dir.Mode().Perm()&0o077 != 0 {
 		t.Errorf("the original evidence directory is %04o, want it closed to everyone but its owner",
 			permBits(dir.Mode()))
+	}
+	if got := permBits(dir.Mode()); got != 0o700 {
+		t.Errorf("the original evidence directory is %04o, want exactly 0700. The owner needs all"+
+			" three bits to create and read back inside it, and nobody else needs any; a mode that"+
+			" merely happens to close the group is not the same claim", got)
 	}
 }
 

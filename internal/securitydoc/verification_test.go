@@ -255,3 +255,68 @@ func TestDeclaredTestsSkipsVirtualenvDirectories(t *testing.T) {
 		t.Errorf("declaredTests collected %q from inside a virtualenv", name)
 	}
 }
+
+// lineCitationPattern matches a citation that names a file and a line: a path with an extension,
+// followed by a colon and at least one digit, with ranges and comma-separated lists included because
+// `release.yml:41-51` and `totp.go:122,165` are the forms this document actually carried.
+//
+// Anchored on an extension so that prose this document is full of does not match: "section 3.2",
+// "docs/security.md section 5", a mode like 0o700, a time like 1.23s. What it does match is the one
+// shape the rule forbids, and the positive case below is what keeps that claim honest.
+var lineCitationPattern = regexp.MustCompile(`[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*`)
+
+// TestSecurityVerificationCitesNoLineNumbers is a construction rule with no exception list: no
+// citation in docs/security-verification.md names a line.
+//
+// A line number changes with every edit above it, so a citation built on one is built to rot, and it
+// rots silently -- the document goes on looking precise while pointing somewhere else. When this rule
+// went in, seven of the document's eleven line citations already pointed at the wrong thing: one at a
+// blank line, one at an `if err != nil`, one at a `return false, err`, and four at the wrong function
+// or workflow step. Path plus symbol survives any edit that does not rename the symbol, and a renamed
+// symbol leaves a citation that grep can still find.
+//
+// No exception by file type either. The workflow citations had no Go symbol to name, and they did not
+// need a line: a job name and a step name are symbols, greppable and stable, and the document already
+// cited one workflow that way before this rule existed.
+func TestSecurityVerificationCitesNoLineNumbers(t *testing.T) {
+	path := filepath.Join("..", "..", "docs", "security-verification.md")
+	doc, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	found := lineCitationPattern.FindAllString(string(doc), -1)
+	if len(found) > 0 {
+		t.Errorf("docs/security-verification.md names a line in %d citation(s): %s. Cite the symbol that"+
+			" contains it instead -- a function, a constant, a test, or a workflow's job and step --"+
+			" because a line number is wrong as soon as anything above it is edited, and wrong without"+
+			" saying so.", len(found), strings.Join(found, ", "))
+	}
+}
+
+// TestLineCitationPatternMatchesWhatTheRuleIsAbout is the other half of the rule above, and the
+// reason it exists is that a pattern matching nothing would make that test pass for ever.
+//
+// The positives are the four shapes the document carried before the rule: a plain line, a range, a
+// comma-separated pair, and a workflow with a range. The negatives are prose this document is full
+// of, which a looser pattern would have swept up: a section reference, a file named without a line,
+// an octal mode, a duration.
+func TestLineCitationPatternMatchesWhatTheRuleIsAbout(t *testing.T) {
+	for _, tt := range []struct {
+		text  string
+		match bool
+	}{
+		{"internal/auth/password.go:105", true},
+		{".github/workflows/release.yml:41-51", true},
+		{"internal/auth/totp.go:122,165", true},
+		{".github/workflows/ci.yml:75-77", true},
+		{"docs/security.md section 5", false},
+		{"`internal/store/evidence.go`", false},
+		{"o diretório com 0o700 e o arquivo com 0o600", false},
+		{"Documentation built in 1.23 seconds", false},
+		{"ver a seção 3.2", false},
+	} {
+		if got := lineCitationPattern.MatchString(tt.text); got != tt.match {
+			t.Errorf("MatchString(%q) = %v, want %v", tt.text, got, tt.match)
+		}
+	}
+}
