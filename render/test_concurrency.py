@@ -128,6 +128,72 @@ def gate(monkeypatch):
     return instrument
 
 
+class submissionRun:
+    """The server under test and the callers fired at it, so one teardown owns both."""
+
+    def __init__(self, server):
+        self.server = server
+        self.callers = []
+        self.statuses = []
+
+    def fire(self, count):
+        """Start count concurrent submissions, each recording its own status by position."""
+        self.statuses = [None] * count
+        self.callers = [
+            threading.Thread(target=submit, args=(self.server.server_port, f"job{i:04d}", self.statuses, i))
+            for i in range(count)
+        ]
+        for caller in self.callers:
+            caller.start()
+
+
+@pytest.fixture
+def serving(gate):
+    """A running server, and the one place that takes it down, however the test ends.
+
+    A fixture rather than a `try` inside the test, because the guarantee is structural: pytest runs
+    this teardown whether the test returns, fails an assertion, or raises. It had been positional,
+    and the position was wrong -- an assertion failing on the ceiling propagated past the joins, the
+    shutdown and the close, which were all in a later block. What that left behind is a listener
+    still open and a thread alive for the rest of the process, and app.render's semaphore is module
+    scope in a single pytest process, so the next test could start while the previous renders were
+    still leaving. A real ceiling failure could then drag an unrelated second failure after it, which
+    is the same confusion, from the other side, that this file was fixed for once already.
+
+    The order in teardown is the order the property needs: release the gate first, so the renders
+    being held can finish and the callers can come back; then join them; only then take the listener
+    down. Doing it the other way resets whatever is still in flight.
+    """
+    server = deepBacklogServer(("127.0.0.1", 0), app.Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    run = submissionRun(server)
+    try:
+        yield run
+    finally:
+        gate.release.set()
+
+        # A caller that never comes back is said as itself, which was the gain of the fix that
+        # raised the backlog and is not given up here. The join is generous and nothing can hang
+        # behind it for ever: the gate's own wait is bounded by PATIENCE and each connection carries
+        # a timeout. Reported after the shutdown, so the shutdown is unconditional.
+        stuck = []
+        for i, caller in enumerate(run.callers):
+            caller.join(timeout=PATIENCE * 6)
+            if caller.is_alive():
+                stuck.append(i)
+
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=PATIENCE)
+
+        assert not stuck, (
+            f"submissions {stuck} never came back, so the server could not be taken down without "
+            f"resetting them. This is about this test's own shutdown, not about the ceiling: the "
+            f"statuses were {run.statuses}"
+        )
+
+
 def test_the_ceiling_is_two(gate):
     """The number docs/security-verification.md states, pinned so the sentence cannot drift from it.
 
@@ -138,62 +204,33 @@ def test_the_ceiling_is_two(gate):
     assert app.MAX_CONCURRENCY == 2
 
 
-def test_no_more_than_the_ceiling_renders_at_once(gate):
+def test_no_more_than_the_ceiling_renders_at_once(gate, serving):
     """Six submissions, and only MAX_CONCURRENCY of them are ever inside render at the same time.
 
     The count is read after it stops changing rather than at an instant: a cap of two and a cap of
     four both pass through two on the way up, so a peak sampled early proves nothing. What settles is
     the cap, because every render inside is held and the rest are blocked on the semaphore.
+
+    The server's whole lifetime belongs to the `serving` fixture, including the release of the gate,
+    so this body is only the measurement. An assertion failing here leaves nothing behind.
     """
-    server = deepBacklogServer(("127.0.0.1", 0), app.Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    statuses = [None] * SUBMISSIONS
-    callers = [
-        threading.Thread(target=submit, args=(server.server_port, f"job{i:04d}", statuses, i))
-        for i in range(SUBMISSIONS)
-    ]
-    try:
-        for caller in callers:
-            caller.start()
+    serving.fire(SUBMISSIONS)
 
-        settled = gate.settled_active()
-        assert settled == app.MAX_CONCURRENCY, (
-            f"{settled} renders were inside at once with {SUBMISSIONS} submitted and a ceiling of "
-            f"{app.MAX_CONCURRENCY}: the semaphore is not bounding what the document says it bounds"
-        )
+    settled = gate.settled_active()
+    assert settled == app.MAX_CONCURRENCY, (
+        f"{settled} renders were inside at once with {SUBMISSIONS} submitted and a ceiling of "
+        f"{app.MAX_CONCURRENCY}: the semaphore is not bounding what the document says it bounds"
+    )
 
-    finally:
-        gate.release.set()
-
-    # Every caller finishes before the server goes away. This is not what caused the failure the
-    # backlog comment above describes -- that was diagnosed here first and disproved, because the
-    # caller threads had finished, carrying the reset as their result -- but it is a real hazard of
-    # its own: joining with a timeout and then tearing the listener down would reset whatever was
-    # still in flight, and the reset would arrive wearing the words of a broken ceiling. So the join
-    # is generous and, when it expires, says so as itself. Nothing can hang here for ever: the gate's
-    # own wait is bounded by PATIENCE and each connection carries a timeout.
-    stuck = []
-    for i, caller in enumerate(callers):
+    gate.release.set()
+    for caller in serving.callers:
         caller.join(timeout=PATIENCE * 6)
-        if caller.is_alive():
-            stuck.append(i)
-    try:
-        assert not stuck, (
-            f"submissions {stuck} never came back, so the server cannot be taken down without "
-            f"resetting them. This is about this test's own shutdown, not about the ceiling: the "
-            f"statuses so far are {statuses}"
-        )
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=PATIENCE)
 
     assert gate.peak <= app.MAX_CONCURRENCY, (
         f"the peak was {gate.peak}, above the ceiling of {app.MAX_CONCURRENCY}"
     )
-    assert statuses == [200] * SUBMISSIONS, (
-        f"not every submission was served: {statuses}. The third submission is meant to wait for a "
-        f"slot, not to be refused: a queue, not a rejection"
+    assert serving.statuses == [200] * SUBMISSIONS, (
+        f"not every submission was served: {serving.statuses}. The third submission is meant to wait "
+        f"for a slot, not to be refused: a queue, not a rejection"
     )
     assert gate.completed == SUBMISSIONS

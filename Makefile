@@ -1179,12 +1179,23 @@ PYTHON_ID := $(shell command -v python3 >/dev/null 2>&1 && python3 -c 'import sy
 # stamp, and only on real drift. The stamp's dependency on the requirements file is untouched: this
 # is an extra reason to rebuild, never a replacement for that one.
 #
+# An empty PYTHON_ID concludes nothing, which is the line right after the pyvenv.cfg test. It is
+# empty when python3 is not on PATH, or when the python3 -c fails for any reason, and what the
+# comparison would then be reading is the absence of a measurement rather than a changed
+# interpreter: every venv ever built differs from "", so the stamp would be deleted on every parse
+# of this file, for every target, make help included. A measurement that could not be taken is not a
+# conclusion, which is the principle check-log's own verdict already follows when it answers
+# SUITE-REACH-UNKNOWN rather than deciding the suite went unreached. Nothing else about a machine
+# without python3 changes: whoever actually needs a venv still reaches the recipe below and still
+# gets the long message that says what to install.
+#
 # One definition for both environments on purpose. Repairing one and leaving the other would leave
 # the trap armed for whoever touches the documentation next, which is how .venv-docs came to be found
 # already stale, at 3.14.7, while .venv-render had been repaired by hand.
 venv-drift = $(shell \
 	cfg="$(1)/pyvenv.cfg"; \
 	[ -f "$$cfg" ] || exit 0; \
+	[ -n "$(PYTHON_ID)" ] || exit 0; \
 	had=$$(awk -F' *= *' '/^version[ ]*=/ { v = $$2 } /^executable[ ]*=/ { e = $$2 } END { print v, e }' "$$cfg"); \
 	[ "$$had" = "$(PYTHON_ID)" ] && exit 0; \
 	rm -f "$(1)/.requirements-stamp"; \
