@@ -136,6 +136,14 @@ check-fast: check-go check-vuln check-spec check-render test-short ## Same gates
 # runs_wanted == 0 is SUITE-REACH-UNKNOWN, the recipe could not be counted, which is a different thing
 # from the recipe not being reached.
 #
+# That first arm asks about runs_wanted alone, and the three arms together are exhaustive with no
+# free fall (task THE-GUARD-READS-THE-ORDER-NOT-THE-SET): runs_wanted == 0 for any runs_had,
+# runs_wanted > 0 with fewer reached, and the rest. It used to also require runs_had > 0, which left
+# both counters at zero matching no arm at all, so the wall time came out raw. Both at zero is the
+# worst combination to go quiet on, because it means the recipe could not be counted and nothing ran.
+# One message for both, because the repair is the same either way, go and find out why the recipe
+# cannot be counted, and two wordings for one repair is noise.
+#
 # How many invocations there should be is asked of the recipe, with `make -n test`, and never written
 # down here: a third browser package added to the second invocation changes nothing, and a third
 # invocation is counted without this target learning about it. Package names are never read, which is
@@ -190,7 +198,7 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 	runs_wanted=$$($(MAKE) -n test 2>/dev/null | grep -cE '$(CHECK_LOG_RUN_PATTERN)' || true); \
 	runs_had=$$(grep -cE '$(CHECK_LOG_RUN_PATTERN)' "$$log" || true); \
 	reached=""; wall_field="wall=$${wall}s"; wall_line="wall-time-seconds: $$wall"; \
-	if [ "$$runs_had" -gt 0 ] && [ "$$runs_wanted" -eq 0 ]; then \
+	if [ "$$runs_wanted" -eq 0 ]; then \
 		reached=" SUITE-REACH-UNKNOWN: the test target's own go test runs could not be counted"; \
 	elif [ "$$runs_wanted" -gt 0 ] && [ "$$runs_had" -lt "$$runs_wanted" ]; then \
 		wall_field="wall=partial"; \
@@ -1462,6 +1470,24 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "creates peart-work with gid"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "one of the four gid declarations moves alone"; \
+	if ready severity-rank-guard; then \
+	f=web/portal/js/components/engagement-detail.js; save $$f; \
+	mutate $$f 's/critical: 0, high: 1, medium: 2, low: 3, info: 4/critical: 4, high: 3, medium: 2, low: 1, info: 0/'; \
+	red severity-rank-guard "ranks the severities in the order"; restore $$f; green severity-rank-guard; \
+	fi; \
+	verdict severity-rank-guard "the portal's gravity table turned upside down"; \
+	if ready severity-rank-guard; then \
+	f=web/portal/js/components/engagement-detail.js; save $$f; \
+	mutate $$f 's/critical: 0, high: 1, medium: 2, low: 3, info: 4/critical: 0, high: 10, medium: 20, low: 30, info: 40/'; \
+	red severity-rank-guard "severity the table does not know"; restore $$f; green severity-rank-guard; \
+	fi; \
+	verdict severity-rank-guard "ranks in the right order but not contiguous"; \
+	if ready severity-rank-guard; then \
+	f=api/openapi-portal.yaml; save $$f; \
+	mutate $$f 's/enum: \[critical, high, medium, low, info\]/enum: [critical, high, info, low, medium]/'; \
+	red severity-rank-guard "declares them critical, high, info, low, medium"; restore $$f; green severity-rank-guard; \
+	fi; \
+	verdict severity-rank-guard "the contract enum alphabetised, component untouched"; \
 	if ready emdash-guard; then \
 	f=handbook/installation/index.pt.md; save $$f; \
 	printf 'Uma frase de teste — com travessao.\n' >> $$f; \

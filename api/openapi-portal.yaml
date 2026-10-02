@@ -549,6 +549,13 @@ components:
       enum: [fixed, mitigated, withdrawn]
     Severity:
       type: string
+      # The order of this list is read, not just its membership. severity-rank-check sorts the
+      # portal component's own SEVERITY_RANK by rank value and requires the result to be exactly
+      # this sequence, because the client's findings table is ordered by those ranks from the moment
+      # it loads: a disagreement makes the reader see an order the report does not have, with
+      # nothing on the screen saying so. An enum is normally insensitive to order, which is why this
+      # is written down here rather than left to be discovered. Alphabetising this list, which is
+      # otherwise a perfectly reasonable tidy-up, breaks that comparison and fails the gate.
       enum: [critical, high, medium, low, info]
     FindingClass:
       type: string

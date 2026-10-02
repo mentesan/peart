@@ -78,6 +78,49 @@ func TestSeverityRankCheck(t *testing.T) {
 			component: testComponent,
 			wantErr:   "declares no components.schemas.Severity.enum",
 		},
+		{
+			// The positive case that decides whether this check reads values or positions. Keys
+			// shuffled, values correct: it has to pass. A comparison written against the order the
+			// keys appear in the file would fail here and pass the inversion below, which is exactly
+			// backwards.
+			name:      "keys out of file order with the right values are fine",
+			spec:      testSpec,
+			component: `static SEVERITY_RANK = { low: 3, critical: 0, info: 4, high: 1, medium: 2 };`,
+		},
+		{
+			// The inversion the set comparison approved: same five keys, same file order, gravity
+			// exactly backwards. This is the case this check was extended for.
+			name:      "the values are inverted",
+			spec:      testSpec,
+			component: `static SEVERITY_RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 0 };`,
+			wantErr:   "ranks the severities in the order info, low, medium, high, critical",
+		},
+		{
+			name:      "the ranks are not contiguous from zero",
+			spec:      testSpec,
+			component: `static SEVERITY_RANK = { critical: 0, high: 10, medium: 20, low: 30, info: 40 };`,
+			wantErr:   "severity the table does not know",
+		},
+		{
+			// Contiguity catches duplicates too, and it has to: two severities on the same rank sort
+			// against each other arbitrarily, so the order stops being a property of the data.
+			name:      "two severities share a rank",
+			spec:      testSpec,
+			component: `static SEVERITY_RANK = { critical: 0, high: 1, medium: 1, low: 2, info: 3 };`,
+			wantErr:   "not 0..4",
+		},
+		{
+			name:      "the contract enum is in another order",
+			spec:      "components:\n  schemas:\n    Severity:\n      enum: [critical, high, info, low, medium]\n",
+			component: testComponent,
+			wantErr:   "declares them critical, high, info, low, medium",
+		},
+		{
+			name:      "a rank that is not a whole number",
+			spec:      testSpec,
+			component: `static SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: rankOf(4) };`,
+			wantErr:   "which is not a whole number",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

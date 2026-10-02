@@ -760,3 +760,29 @@ func TestCheckLogSaysWhenTheSuiteWasNeverEntered(t *testing.T) {
 		t.Errorf("the log carries %q, so a series grepped from the logs collects this run too", m)
 	}
 }
+
+// TestCheckLogSaysSoWhenNothingWasCountedOnEitherSide is item 1 of task
+// THE-GUARD-READS-THE-ORDER-NOT-THE-SET: both counters at zero.
+//
+// The first arm used to require runs_had > 0 as well, so this combination matched no arm at all and
+// the wall time came out raw, with the verdict saying nothing about reach. It is the worst
+// combination to go quiet on, because it means the recipe could not be counted and nothing ran. The
+// three arms are now exhaustive, and the message is the one the sibling case gets, because the repair
+// is the same either way.
+func TestCheckLogSaysSoWhenNothingWasCountedOnEitherSide(t *testing.T) {
+	// No marker in the output, unlike the sibling case: the pattern matches neither the recipe nor
+	// the log, so runs_wanted and runs_had are both zero.
+	command := `printf -- 'ok  \tsome/pkg\t1.0s\n'`
+	verdict, code, output := runCheckLog(t, command, t.TempDir(), "CHECK_LOG_RUN_PATTERN=NOT-IN-ANY-RECIPE")
+	if code != 0 {
+		t.Fatalf("exit code %d, want 0\n%s", code, output)
+	}
+	if !strings.Contains(verdict, "SUITE-REACH-UNKNOWN") {
+		t.Errorf("verdict %q, want it to say the recipe's runs could not be counted: with both counters"+
+			" at zero no arm used to match, and the verdict went quiet about reach entirely", verdict)
+	}
+	if strings.Contains(verdict, "SUITE-NOT-REACHED") {
+		t.Errorf("verdict %q reports a partial run: a recipe that could not be counted is not a recipe"+
+			" that was partly reached, and the two have separate treatments on purpose", verdict)
+	}
+}
