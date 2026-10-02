@@ -57,6 +57,24 @@ Nenhuma das três categorias termina em "conviver silenciosamente". Um teste con
 quarentena explícita (`t.Skip` com o motivo escrito, a categoria, e o que destravaria) — nunca as
 duas coisas por omissão.
 
+## Quando a triagem não pode começar
+
+Há um quarto estado, e ele não é uma quarta categoria: é a triagem impedida. A árvore classifica pelo
+que a rodada vermelha tinha de distinto, e isso exige saber o que ela tinha. Rodada cuja carga,
+contenção de disco e processos concorrentes ninguém mediu não cai em categoria alguma.
+
+O erro a evitar é promover o indeterminado à categoria 3. Reproduzir uma contenção depois e não ver a
+falha é evidência contra a categoria 2 apenas se a contenção reproduzida for a que havia na rodada
+vermelha; quando ela não foi medida, o que resta é ocorrência sem classificação, que é informação
+pior e não diagnóstico mais grave.
+
+Para que a próxima ocorrência seja classificável em vez de reabrir a mesma dúvida, a captura na
+partida de toda rodada de portão inclui: load average, o processo de maior CPU e o de maior I/O
+naquele instante (no macOS vale olhar o `fileproviderd`, que é sincronização de arquivo e mexe
+justamente no que um teste de navegador lê do disco), e, no vermelho, a saída inteira do teste em vez
+do nome. Precedente datado, sem quarentena e sem convivência silenciosa: a ocorrência fica registrada
+com o que se sabe e, nomeadamente, com o que não foi medido.
+
 ## Espere pelo sinal que você vai afirmar (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE, 2026-09-17)
 
 Todo teste de browser espera por alguma coisa antes de ler o que afirma. Essa espera tem de ser
@@ -342,6 +360,27 @@ Verificado: 20/20 execuções isoladas limpas depois do fix (antes: 15/15 falhas
 timeout total). Sob a mesma contenção reproduzida do outro teste (load average entre 14 e 41),
 15/15 execuções continuaram passando, em cerca de 1s cada — nenhuma sensibilidade a contenção uma
 vez corrigida a causa real.
+
+### `TestEvidenceHeadingTogglesTheSectionOnEachHost` (`internal/webtest`, 2026-10-02)
+
+**Não classificada**, por falta de medição na rodada que falhou.
+
+Um vermelho, na rodada de portão de 2026-10-02 às 18:05, sem carga nem contenção de disco medidas
+naquele instante. Depois dele: 30 rodadas dirigidas verdes (20 isoladas sob `-race`, 10 sob contenção
+reproduzida de propósito), nenhuma falha em cerca de 70 logs de `check-run` anteriores, e duas
+rodadas de portão completas verdes, a última com load average de 38,40 na partida contra 7,17 na
+anterior.
+
+A contenção de CPU está medida e não reproduz a falha. O que não está medido é o que a rodada das
+18:05 tinha de distinto, e por isso ela não cai na categoria 2 nem autoriza a 3. O `fileproviderd`
+apareceu em 86% e 94% nas duas rodadas seguintes, uma vermelha por outro motivo e uma verde, então os
+números que existem não o separam de verde nem de vermelho: ele é variável não controlada na rodada
+que interessa, não suspeito apontado pela medição. Entra na lista de captura por ser entrada
+plausível de um teste que lê arquivo, não por evidência.
+
+Sem quarentena: um vermelho em setenta e tantas rodadas não paga `t.Skip`, e o custo de errar aqui é
+uma rodada de portão, não defeito liberado. Se voltar, a captura da seção "Quando a triagem não pode
+começar" é o que decide entre contenção não caracterizada e não-determinismo real.
 
 ## O buraco que deixou o teste quebrado invisível (task CI-HTTPAPI-BROWSER-GAP, 2026-09-08)
 
