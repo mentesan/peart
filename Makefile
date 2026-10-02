@@ -1152,8 +1152,47 @@ vendor-guard: ## Byte-integrity check for web/vendor and web/portal/vendor again
 # test_app.py imports the module with a stand-in and the venv stays one wheel instead of cairo, pango and
 # their system libraries. The real version floor is enforced at runtime by check_version, which these
 # tests exercise through that same stand-in, and in CI against render/requirements.txt.
+# Both Python environments the gate depends on are rebuilt when the interpreter that built them is
+# no longer the interpreter on PATH (task THE-GATE-REPAIRS-WHAT-IT-DEPENDS-ON).
+#
+# Their stamps used to depend on the requirements file alone, so an interpreter upgrade left a stamp
+# newer than its only prerequisite, make believed the environment current, and the venv went on
+# pointing at a base interpreter that no longer existed. What failed then was pytest, with a bare
+# "No such file or directory", and what failed was not the test. It happened on 2026-10-02, when
+# Homebrew moved python@3.14 to 3.14.8 and dropped the previous revision from the Cellar.
+#
+# PYTHON_ID is the pair a venv built right now would record in its own pyvenv.cfg: the version and
+# the base executable. That pair is measured and not assumed -- `python3 -m venv` writes
+# sys._base_executable there, not sys.executable, and the two genuinely differ whenever the python3
+# on PATH is itself inside a venv, which is the case on at least one machine here. Comparing
+# sys.executable would read every run as a drift and reinstall on every gate, which is exactly the
+# failure the "do not rebuild when nothing changed" half of this guards against.
+PYTHON_ID := $(shell command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; print(sys.version.split()[0], getattr(sys, "_base_executable", sys.executable))' 2>/dev/null)
+
+# venv-drift drops $(1)'s requirements stamp when $(1) exists and records an interpreter other than
+# PYTHON_ID, and expands to a sentence naming both sides; it expands to nothing otherwise, which is
+# what the recipes test to decide whether to explain themselves.
+#
+# It runs while make parses, and it has to: make decides whether a stamp is up to date before any
+# recipe of ours could run, so a check placed inside the recipe would never execute on the one path
+# that matters. The cost is reading one small file per venv, and the only thing it ever deletes is a
+# stamp, and only on real drift. The stamp's dependency on the requirements file is untouched: this
+# is an extra reason to rebuild, never a replacement for that one.
+#
+# One definition for both environments on purpose. Repairing one and leaving the other would leave
+# the trap armed for whoever touches the documentation next, which is how .venv-docs came to be found
+# already stale, at 3.14.7, while .venv-render had been repaired by hand.
+venv-drift = $(shell \
+	cfg="$(1)/pyvenv.cfg"; \
+	[ -f "$$cfg" ] || exit 0; \
+	had=$$(awk -F' *= *' '/^version[ ]*=/ { v = $$2 } /^executable[ ]*=/ { e = $$2 } END { print v, e }' "$$cfg"); \
+	[ "$$had" = "$(PYTHON_ID)" ] && exit 0; \
+	rm -f "$(1)/.requirements-stamp"; \
+	printf 'built by python %s, and python %s is on PATH now' "$$had" "$(PYTHON_ID)")
+
 RENDER_VENV := .venv-render
 RENDER_STAMP := $(RENDER_VENV)/.requirements-stamp
+RENDER_VENV_DRIFT := $(call venv-drift,$(RENDER_VENV))
 
 $(RENDER_STAMP): render/requirements-test.txt
 	@command -v python3 >/dev/null 2>&1 || { \
@@ -1166,8 +1205,11 @@ $(RENDER_STAMP): render/requirements-test.txt
 		echo "Debian/Ubuntu: apt install python3 python3-venv) and run it again."; \
 		exit 1; \
 	}
+ifneq ($(RENDER_VENV_DRIFT),)
+	@echo "check-render: rebuilding $(RENDER_VENV): $(RENDER_VENV_DRIFT)"
+endif
 	@echo "check-render: creating $(RENDER_VENV) from render/requirements-test.txt (pinned; this runs once)"
-	@python3 -m venv $(RENDER_VENV)
+	@python3 -m venv --clear $(RENDER_VENV)
 	@$(RENDER_VENV)/bin/pip install --quiet --disable-pip-version-check -r render/requirements-test.txt
 	@touch $@
 
@@ -1177,6 +1219,7 @@ render-tests: $(RENDER_STAMP) ## The sidecar's url fetcher and version floor, un
 
 DOCS_VENV := .venv-docs
 DOCS_STAMP := $(DOCS_VENV)/.requirements-stamp
+DOCS_VENV_DRIFT := $(call venv-drift,$(DOCS_VENV))
 
 $(DOCS_STAMP): requirements-docs.txt
 	@command -v python3 >/dev/null 2>&1 || { \
@@ -1189,8 +1232,11 @@ $(DOCS_STAMP): requirements-docs.txt
 		echo "which is why the handbook has a target of its own."; \
 		exit 1; \
 	}
+ifneq ($(DOCS_VENV_DRIFT),)
+	@echo "docs: rebuilding $(DOCS_VENV): $(DOCS_VENV_DRIFT)"
+endif
 	@echo "docs: creating $(DOCS_VENV) from requirements-docs.txt (pinned; this runs once)"
-	@python3 -m venv $(DOCS_VENV)
+	@python3 -m venv --clear $(DOCS_VENV)
 	@$(DOCS_VENV)/bin/pip install --quiet --disable-pip-version-check -r requirements-docs.txt
 	@touch $@
 
@@ -1207,27 +1253,66 @@ docs: $(DOCS_STAMP) ## Build the handbook (--strict: links and anchors) and chec
 docs-serve: $(DOCS_STAMP) ## Live preview of the handbook at http://127.0.0.1:8000
 	@$(DOCS_VENV)/bin/mkdocs serve
 
+# Every file guards-selftest plants, in one list. It clears these before the run and removes them
+# after it, and the list exists once because two copies of it would drift (task
+# THE-GATE-REPAIRS-WHAT-IT-DEPENDS-ON).
+#
+# The sweep at the start is what keeps an interrupted run from poisoning the next one. A run that
+# ends without reaching either of its traps leaves these on disk, and the state is hostile in a
+# specific way: web/js/zz_guards_selftest_undeclared.js carries the very defect undeclared-check
+# exists to catch, so the next `make check` fails in seconds over litter, and the next
+# guards-selftest refuses to start at all, because it refuses a dirty tree by design. That is not
+# hypothetical: the tree was found in exactly that state on 2026-10-02, with all sixteen present and
+# undeclared-guard red on the planted file.
+#
+# Only this list, and never a sweep by name pattern or a git clean: the tree may carry untracked work
+# belonging to whoever is operating, and destroying it to tidy up after ourselves would be a far
+# worse bargain than the one this fixes. The names all begin with zz_guards_selftest or
+# zz-guards-selftest so that a legitimate file colliding with one is not plausible, and that property
+# is worth keeping when a case is added.
+#
+# A case planting a file outside this list would leak it, where the per-case registration this
+# replaced could not. What catches that is the check already at the end of the run: a tree that did
+# not come back clean counts as a failure and prints what was left behind.
+SELFTEST_ARTEFACTS := \
+	internal/report/zz_guards_selftest_fmt.go \
+	internal/report/zz_guards_selftest_long.go \
+	internal/webtest/zz_guards_selftest_click.go \
+	internal/portaltest/zz_guards_selftest_click.go \
+	internal/httpapi/zz_guards_selftest_click.go \
+	internal/webtest/zz_guards_selftest_chain.go \
+	internal/webtest/zz_guards_selftest_chainclick.go \
+	internal/httpapi/zz_guards_selftest_chain.go \
+	internal/webtest/zz_guards_selftest_wait.go \
+	internal/portaltest/zz_guards_selftest_wait.go \
+	internal/httpapi/zz_guards_selftest_wait.go \
+	internal/portal/zz_guards_selftest_import.go \
+	internal/portal/zz_guards_selftest_import_test.go \
+	web/js/zz_guards_selftest_undeclared.js \
+	zz-guards-selftest-binary \
+	web/vendor/zz-guards-selftest.js
+
 .PHONY: guards-selftest
 guards-selftest: ## Prove every textual guard can fail: mutate, expect red, restore, expect green (mutates the tree, run by hand)
 	@set -u; \
+	for f in $(SELFTEST_ARTEFACTS); do rm -f "$$f"; done; \
 	if [ -n "$$(git status --porcelain)" ]; then \
 		echo "guards-selftest refuses a dirty tree: it mutates versioned files and puts them back from"; \
 		echo "copies, and it will not gamble with work that is not committed. Commit or stash first."; \
 		exit 1; \
 	fi; \
 	vault=$$(mktemp -d); \
-	created=''; saved=''; cases=0; ran=0; skipped=0; fails=0; \
+	saved=''; cases=0; ran=0; skipped=0; fails=0; \
 	state=run; skip_why=''; red_ok=no; red_why=''; green_ok=no; \
 	stash() { printf '%s' "$$1" | tr / _; }; \
 	cleanup() { \
-		for f in $$created; do rm -f "$$f"; done; \
+		for f in $(SELFTEST_ARTEFACTS); do rm -f "$$f"; done; \
 		for f in $$saved; do cp "$$vault/$$(stash "$$f")" "$$f" 2>/dev/null || true; done; \
 		rm -rf "$$vault"; \
 	}; \
 	trap 'cleanup; exit 130' HUP INT TERM; \
 	trap cleanup EXIT; \
 	save() { cp "$$1" "$$vault/$$(stash "$$1")"; saved="$$saved $$1"; }; \
-	track() { created="$$created $$1"; }; \
 	restore() { \
 		cp "$$vault/$$(stash "$$1")" "$$1"; \
 		cmp -s "$$vault/$$(stash "$$1")" "$$1" || { echo "guards-selftest: could not put $$1 back; stopping."; exit 1; }; \
@@ -1265,13 +1350,13 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	echo "guards-selftest: every textual guard in 'check', each planted with the defect it exists to catch."; \
 	echo; \
 	if ready fmt-check; then \
-	f=internal/report/zz_guards_selftest_fmt.go; track $$f; \
+	f=internal/report/zz_guards_selftest_fmt.go; \
 	printf 'package report\n\nfunc  zzGuardsSelftestFmt()  {}\n' > $$f; \
 	red fmt-check "not gofmt'd"; rm -f $$f; green fmt-check; \
 	fi; \
 	verdict fmt-check "a .go file that is not gofmt'd"; \
 	if ready line-length; then \
-	f=internal/report/zz_guards_selftest_long.go; track $$f; \
+	f=internal/report/zz_guards_selftest_long.go; \
 	awk 'BEGIN { while (length(s) < 130) s = s "x"; printf "package report\n\n// %s\n", s }' > $$f; \
 	red line-length "lines above 120 columns"; rm -f $$f; green line-length; \
 	fi; \
@@ -1283,56 +1368,56 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	fi; \
 	verdict dead-css "a CSS class no page or component emits"; \
 	if ready click-guard; then \
-	f=internal/webtest/zz_guards_selftest_click.go; track $$f; \
+	f=internal/webtest/zz_guards_selftest_click.go; \
 	printf 'package webtest\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
 	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
 	fi; \
 	verdict click-guard "a bare chromedp.Click in internal/webtest"; \
 	if ready click-guard; then \
-	f=internal/portaltest/zz_guards_selftest_click.go; track $$f; \
+	f=internal/portaltest/zz_guards_selftest_click.go; \
 	printf 'package portaltest\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
 	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
 	fi; \
 	verdict click-guard "a bare chromedp.Click in internal/portaltest"; \
 	if ready click-guard; then \
-	f=internal/httpapi/zz_guards_selftest_click.go; track $$f; \
+	f=internal/httpapi/zz_guards_selftest_click.go; \
 	printf 'package httpapi\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
 	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
 	fi; \
 	verdict click-guard "a bare chromedp.Click in internal/httpapi"; \
 	if ready chain-guard; then \
-	f=internal/webtest/zz_guards_selftest_chain.go; track $$f; \
+	f=internal/webtest/zz_guards_selftest_chain.go; \
 	printf 'package webtest\n\nvar _ = "rows.find((r) => r.ok).querySelectorAll(x)"\n' > $$f; \
 	red chain-guard "chains straight off a search by predicate"; rm -f $$f; green chain-guard; \
 	fi; \
 	verdict chain-guard "a chain off a .find(...) that may not match"; \
 	if ready chain-guard; then \
-	f=internal/webtest/zz_guards_selftest_chainclick.go; track $$f; \
+	f=internal/webtest/zz_guards_selftest_chainclick.go; \
 	printf 'package webtest\n\nvar zzGuardsSelftestChainClick = rowsExpr + ".click()"\n' > $$f; \
 	red chain-guard "appended to a browser expression by Go string concatenation"; rm -f $$f; \
 	green chain-guard; \
 	fi; \
 	verdict chain-guard "a .click() appended to an expression in Go"; \
 	if ready chain-guard; then \
-	f=internal/httpapi/zz_guards_selftest_chain.go; track $$f; \
+	f=internal/httpapi/zz_guards_selftest_chain.go; \
 	printf 'package httpapi\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click\n\nvar _ = "rows.find((r) => r.ok).querySelectorAll(x)"\n' > $$f; \
 	red chain-guard "chains straight off a search by predicate"; rm -f $$f; green chain-guard; \
 	fi; \
 	verdict chain-guard "the same chain in internal/httpapi, the third suite"; \
 	if ready wait-guard; then \
-	f=internal/webtest/zz_guards_selftest_wait.go; track $$f; \
+	f=internal/webtest/zz_guards_selftest_wait.go; \
 	printf 'package webtest\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
 	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
 	fi; \
 	verdict wait-guard "a wait carrying its own deadline"; \
 	if ready wait-guard; then \
-	f=internal/portaltest/zz_guards_selftest_wait.go; track $$f; \
+	f=internal/portaltest/zz_guards_selftest_wait.go; \
 	printf 'package portaltest\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
 	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
 	fi; \
 	verdict wait-guard "the same deadline in internal/portaltest"; \
 	if ready wait-guard; then \
-	f=internal/httpapi/zz_guards_selftest_wait.go; track $$f; \
+	f=internal/httpapi/zz_guards_selftest_wait.go; \
 	printf 'package httpapi\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
 	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
 	fi; \
@@ -1350,13 +1435,13 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	fi; \
 	verdict render-isolation-guard "the renderer gets a network back"; \
 	if ready portal-import-guard; then \
-	f=internal/portal/zz_guards_selftest_import.go; track $$f; \
+	f=internal/portal/zz_guards_selftest_import.go; \
 	printf 'package portal\n\nimport _ "github.com/mentesan/peart/internal/httpapi"\n' > $$f; \
 	red portal-import-guard "depends on internal/httpapi"; rm -f $$f; green portal-import-guard; \
 	fi; \
 	verdict portal-import-guard "the portal importing the internal surface"; \
 	if ready portal-import-guard; then \
-	f=internal/portal/zz_guards_selftest_import_test.go; track $$f; \
+	f=internal/portal/zz_guards_selftest_import_test.go; \
 	printf 'package portal\n\nimport _ "github.com/mentesan/peart/internal/httpapi"\n' > $$f; \
 	red portal-import-guard "depends on internal/httpapi"; rm -f $$f; green portal-import-guard; \
 	fi; \
@@ -1519,7 +1604,7 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	fi; \
 	verdict portal-guard "the allowlist emptied, which used to pass everything"; \
 	if ready undeclared-guard; then \
-	f=web/js/zz_guards_selftest_undeclared.js; track $$f; \
+	f=web/js/zz_guards_selftest_undeclared.js; \
 	printf '// @ts-check\n// SPDX-License-Identifier: AGPL-3.0-only\nexport const zz = ThisNameExistsNowhere;\n' > $$f; \
 	red undeclared-guard "ThisNameExistsNowhere"; rm -f $$f; green undeclared-guard; \
 	fi; \
@@ -1531,7 +1616,7 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	fi; \
 	verdict undeclared-guard "the environment file emptied"; \
 	if ready binary-guard; then \
-	f=zz-guards-selftest-binary; track $$f; \
+	f=zz-guards-selftest-binary; \
 	printf '\177ELF\002\001\001' > $$f; \
 	git add -f -- $$f; \
 	red binary-guard "compiled executable"; \
@@ -1539,7 +1624,7 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	fi; \
 	verdict binary-guard "a compiled executable tracked in git"; \
 	if ready vendor-guard; then \
-	f=web/vendor/zz-guards-selftest.js; track $$f; \
+	f=web/vendor/zz-guards-selftest.js; \
 	printf 'export const zz = 1;\n' > $$f; \
 	red vendor-guard "not covered by web/vendor/SHA256SUMS"; rm -f $$f; green vendor-guard; \
 	fi; \
