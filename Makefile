@@ -127,6 +127,15 @@ check-fast: check-go check-vuln check-spec check-render test-short ## Same gates
 # that wall time then joins the series CLAUDE.md names as the thing that decides whether the suite
 # must shrink, mixed in with complete runs of about 1700s.
 #
+# Zero invocations counts as not reached too (task THE-GATE-CLOSES-ITS-LAST-FOUR-GAPS): a red in
+# check-go, check-vuln, check-spec or check-render aborts before the test target is ever entered, so
+# none of its go test runs happen and the whole wall time used to go back into the series. It happened
+# on 2026-10-02, in a five-second red on a line over 120 columns. A run that reached none of the two is
+# at least as incomparable as one that reached one of them, and both numbers are already measured, so
+# nothing here needs to know which groups check has. The neighbouring case keeps its own treatment:
+# runs_wanted == 0 is SUITE-REACH-UNKNOWN, the recipe could not be counted, which is a different thing
+# from the recipe not being reached.
+#
 # How many invocations there should be is asked of the recipe, with `make -n test`, and never written
 # down here: a third browser package added to the second invocation changes nothing, and a third
 # invocation is counted without this target learning about it. Package names are never read, which is
@@ -183,11 +192,11 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 	reached=""; wall_field="wall=$${wall}s"; wall_line="wall-time-seconds: $$wall"; \
 	if [ "$$runs_had" -gt 0 ] && [ "$$runs_wanted" -eq 0 ]; then \
 		reached=" SUITE-REACH-UNKNOWN: the test target's own go test runs could not be counted"; \
-	elif [ "$$runs_had" -gt 0 ] && [ "$$runs_had" -lt "$$runs_wanted" ]; then \
+	elif [ "$$runs_wanted" -gt 0 ] && [ "$$runs_had" -lt "$$runs_wanted" ]; then \
 		wall_field="wall=partial"; \
 		wall_line="wall-time-seconds: partial $$wall ($$runs_had of $$runs_wanted go test runs reached)"; \
 		reached=" SUITE-NOT-REACHED: $$runs_had/$$runs_wanted go test runs produced results, $${wall}s is partial"; \
-	elif [ "$$runs_had" -gt 0 ]; then \
+	elif [ "$$runs_wanted" -gt 0 ]; then \
 		reached=" go-test-runs=$$runs_had/$$runs_wanted"; \
 	fi; \
 	echo "$$wall_line" >> "$$log"; \

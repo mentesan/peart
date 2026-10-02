@@ -31,6 +31,33 @@ Antes de plantar a mutação, `cmp -s arquivo arquivo.bak` e só então mutar: u
 transforma "eu fiz backup" de lembrança em medição, que é a mesma troca que este documento inteiro
 defende.
 
+## O que roda nem sempre é o fonte: o artefato compilado do Python
+
+Mutação em arquivo Python exige `rm -rf __pycache__` duas vezes: antes de plantar e depois de
+restaurar. Sem isso o protocolo acima fica correto e inútil, porque ele confere o fonte e o
+interpretador não executa o fonte.
+
+O CPython valida o `.pyc` comparando o tamanho e o instante de modificação do fonte contra o
+cabeçalho do bytecode. Uma mutação de um caractere preserva o tamanho (`"2"` por `"4"` é o caso real),
+e o `mv` do restauro devolve um arquivo cujo instante cai no mesmo segundo do mutado. Os dois campos
+batem, o cache da versão mutada é considerado válido, e a rodada seguinte executa o código mutado com
+o fonte certo no disco.
+
+Aconteceu em 02/10/2026, na tarefa THE-REPORT-ROUTE-SAYS-WHAT-BOUNDS-IT, mutando
+`MAX_CONCURRENCY` em `render/app.py`. O `cmp -s` e o `git diff` ficaram os dois silenciosos, e
+ficaram **corretamente**: o fonte estava restaurado. Nenhuma comparação de arquivo revelaria o
+problema, porque o problema não estava em nenhum arquivo que elas olham. O que pegou foi a outra
+regra deste documento, a de rodar o teste de novo depois de restaurar e exigir verde: a suíte voltou
+`1 failed, 36 passed`, com o fonte íntegro.
+
+Em Go isso não acontece, e vale saber por quê para não generalizar errado: o cache de build do Go é
+chaveado por conteúdo, então um fonte restaurado é um conteúdo diferente e produz uma chave
+diferente. A armadilha é de toda linguagem cujo cache é chaveado por metadado em vez de conteúdo, e
+não só do Python.
+
+Consequência para quem escreve ticket: a frase de protocolo que acompanha cada tarefa ganha a cauda
+quando a mutação for em Python, porque uma regra que não chega a quem executa não é regra.
+
 ## Uma mutação por vez, conferida por hash antes da seguinte
 
 Restaurar não é o fim do passo; conferir que restaurou é. Entre uma mutação e a próxima, o arquivo
@@ -47,8 +74,12 @@ O laço que sustenta isso é curto:
 
 ```sh
 cp "$f" "$f.bak"
+# se $f for Python, limpe o bytecode antes de plantar e depois de restaurar: o cache sobrevive
+# ao restauro quando a mutação preserva o tamanho do arquivo. Ver a seção anterior.
+# rm -rf "$(dirname "$f")/__pycache__"
 # planta a mutação, roda o teste, anota o resultado
 mv "$f.bak" "$f"
+# rm -rf "$(dirname "$f")/__pycache__"
 # e então, obrigatoriamente, antes da próxima:
 git diff --quiet -- "$f" || echo "NAO RESTAUROU: $f"
 ```

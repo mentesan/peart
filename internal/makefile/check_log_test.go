@@ -134,7 +134,10 @@ func TestCheckLogVerdict(t *testing.T) {
 			if resolved, _ := filepath.EvalSymlinks(logDir); !strings.HasPrefix(m[1], resolved+"/") {
 				t.Errorf("log %s, want it inside CHECK_LOG_DIR %s", m[1], resolved)
 			}
-			if !regexp.MustCompile(`(?m)^wall-time-seconds: \d+$`).Match(logText) {
+			// Either form: these stand-ins run no go test at all, so since task
+			// THE-GATE-CLOSES-ITS-LAST-FOUR-GAPS their logs carry the marked line rather than the bare
+			// number. What this case is about is the log recording the time at all, which both forms do.
+			if !anyWallLine.Match(logText) {
 				t.Errorf("log has no wall-time-seconds line:\n%s", logText)
 			}
 		})
@@ -554,7 +557,11 @@ func standInEmitting(runs int, packageName string, exitCode int) string {
 	return b.String()
 }
 
+// plainWallLine is the bare number a complete run leaves, which is what a series grepped from the
+// logs collects; anyWallLine accepts that or the marked form a run that did not reach the suite
+// leaves, for the cases that only care that the time was recorded.
 var plainWallLine = regexp.MustCompile(`(?m)^wall-time-seconds: \d+$`)
+var anyWallLine = regexp.MustCompile(`(?m)^wall-time-seconds: (?:\d+|partial \d+ \([^)]*\))$`)
 var wallSeconds = regexp.MustCompile(`wall=\d+s`)
 
 // logOf reads the log the verdict names.
@@ -719,5 +726,37 @@ func TestCheckLogSaysSoWhenItCannotCountTheRecipe(t *testing.T) {
 	if !strings.Contains(verdict, "SUITE-REACH-UNKNOWN") {
 		t.Errorf("verdict %q, want it to say the recipe's runs could not be counted rather than stay"+
 			" silent, which would read as a complete run", verdict)
+	}
+}
+
+// TestCheckLogSaysWhenTheSuiteWasNeverEntered is item 1 of task THE-GATE-CLOSES-ITS-LAST-FOUR-GAPS:
+// the case where not one of the test target's invocations happened.
+//
+// check is check-go check-vuln check-spec check-render test, and make abandons the recipe at the
+// first group that fails, so a red in any of the four leaves the test target unentered. The run of
+// 2026-10-02 did exactly that, failing in five seconds on a line over 120 columns, and its wall time
+// went back into the series as if it were a measurement of something. A run that reached none of the
+// invocations is at least as incomparable as one that reached half of them, and it is marked the same
+// way for the same reason.
+func TestCheckLogSaysWhenTheSuiteWasNeverEntered(t *testing.T) {
+	wanted := recipeGoTestRuns(t)
+	verdict, code, output := runCheckLog(t, "echo 'lines above 120 columns'; exit 1", t.TempDir())
+
+	if code == 0 {
+		t.Fatalf("exit code 0, want non-zero\n%s", output)
+	}
+	want := fmt.Sprintf("SUITE-NOT-REACHED: 0/%d go test runs produced results", wanted)
+	if !strings.Contains(verdict, want) {
+		t.Errorf("verdict %q, want it to contain %q", verdict, want)
+	}
+	if !strings.Contains(verdict, "wall=partial") {
+		t.Errorf("verdict %q, want wall=partial", verdict)
+	}
+	if m := wallSeconds.FindString(verdict); m != "" {
+		t.Errorf("verdict %q still carries %q, so a run that never entered the test target enters the"+
+			" series as if comparable", verdict, m)
+	}
+	if m := plainWallLine.FindString(logOf(t, verdict)); m != "" {
+		t.Errorf("the log carries %q, so a series grepped from the logs collects this run too", m)
 	}
 }
