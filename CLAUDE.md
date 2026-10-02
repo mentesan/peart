@@ -334,6 +334,13 @@ do git: mutação acontece em árvore suja, e `git checkout` ali já apagou trab
 repositório. O procedimento completo, o que fazer quando uma mutação não reprova, e os casos de
 asserção que ficam verdes pelo motivo errado estão em `docs/mutation-testing-conventions.md`.
 
+Mutação em arquivo Python exige `rm -rf __pycache__` antes de plantar e depois de restaurar. O
+CPython valida o bytecode em cache comparando o tamanho e o instante de modificação do fonte, uma
+mutação de um caractere preserva o tamanho, e o `mv` do restauro devolve o arquivo dentro do mesmo
+segundo: o cache da versão mutada passa por válido e a rodada seguinte executa o código mutado com o
+fonte certo no disco, com `cmp -s` e `git diff` corretamente silenciosos. Em Go não acontece, porque
+o cache de build do Go é chaveado por conteúdo.
+
 # Performance e determinismo da suíte de teste
 
 Verificação por tarefa é dirigida, não a suíte inteira. Rode os testes do pacote (ou pacotes) que a
