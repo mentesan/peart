@@ -19,7 +19,7 @@ import (
 //
 // MAKEFLAGS and MAKELEVEL are dropped from the environment: when this test itself runs under
 // `make check` or `make check-log`, the outer make's variables would otherwise reach the inner one.
-func runCheckLog(t *testing.T, command, logDir string) (verdict string, code int, output string) {
+func runCheckLog(t *testing.T, command, logDir string, extra ...string) (verdict string, code int, output string) {
 	t.Helper()
 	if _, err := exec.LookPath("make"); err != nil {
 		t.Skip("make is not on PATH")
@@ -32,8 +32,12 @@ func runCheckLog(t *testing.T, command, logDir string) (verdict string, code int
 	// CHECK_LOG_ALLOW_DIRTY: these cases are about the verdict, and they run against this repository,
 	// whose tree is dirty whenever someone is working in it. The refusal itself has its own cases below,
 	// in a scratch repository where the state is the test's to choose.
-	cmd := exec.Command("make", "--no-print-directory", "check-log", //nolint:gosec // G204, see above
-		"CHECK_LOG_CMD="+command, "CHECK_LOG_DIR="+logDir, "CHECK_LOG_ALLOW_DIRTY=1")
+	args := append([]string{"--no-print-directory", "check-log",
+		"CHECK_LOG_CMD=" + command, "CHECK_LOG_DIR=" + logDir, "CHECK_LOG_ALLOW_DIRTY=1"}, extra...)
+	// extra carries further make variables, and exists for the two cases that have to drive
+	// CHECK_LOG_RUN_PATTERN: one shows the anchor earning its place, the other reaches the
+	// fail-loud path by making the recipe's own count come back zero.
+	cmd := exec.Command("make", args...) //nolint:gosec // G204, see above
 	cmd.Dir = root
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
@@ -494,4 +498,226 @@ func readMakefile(t *testing.T) string {
 		t.Fatalf("read Makefile: %v", err)
 	}
 	return string(raw)
+}
+
+// recipeGoTestRuns counts the go test invocations the `test` target would run, the same way check-log
+// counts them: by asking make to print the recipe without executing it.
+//
+// Asked rather than written down as 2, so these cases keep meaning what they mean if the target gains
+// a third invocation. Writing the number here would turn a correct change to `test` into a failure of
+// a test about the verdict, which is the coupling this whole task exists to avoid.
+func recipeGoTestRuns(t *testing.T) int {
+	t.Helper()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repository root: %v", err)
+	}
+	cmd := exec.Command("make", "--no-print-directory", "-n", "test")
+	cmd.Dir = root
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("make -n test: %v", err)
+	}
+	runs := regexp.MustCompile(`go test .*-coverprofile=`).FindAllString(string(out), -1)
+	if len(runs) < 2 {
+		t.Fatalf("the test target shows %d go test run(s); these cases need at least two, because what"+
+			" they are about is one of them not being reached", len(runs))
+	}
+	return len(runs)
+}
+
+// standInEmitting builds a CHECK_LOG_CMD printing runs echoed go test commands, each followed by a
+// package result, so the log has the shape a real gate run leaves behind.
+//
+// packageName is what the result lines name, and no case asserts anything about it: it is a parameter
+// precisely so one case can hand in a package that does not exist and show the verdict unchanged.
+func standInEmitting(runs int, packageName string, exitCode int) string {
+	var b strings.Builder
+	b.WriteString("printf -- '")
+	for i := 0; i < runs; i++ {
+		fmt.Fprintf(&b, `go test -race -v -timeout 30m -coverprofile=coverage%d.out \\\n`, i)
+		fmt.Fprintf(&b, "\t\tsome/packages\\n")
+		fmt.Fprintf(&b, "ok  \\t%s%d\\t1.0s\\n", packageName, i)
+	}
+	b.WriteString("'")
+	if exitCode != 0 {
+		fmt.Fprintf(&b, "; exit %d", exitCode)
+	}
+	return b.String()
+}
+
+var plainWallLine = regexp.MustCompile(`(?m)^wall-time-seconds: \d+$`)
+var wallSeconds = regexp.MustCompile(`wall=\d+s`)
+
+// logOf reads the log the verdict names.
+func logOf(t *testing.T, verdict string) string {
+	t.Helper()
+	m := verdictLogPath.FindStringSubmatch(verdict)
+	if m == nil {
+		t.Fatalf("verdict %q names no log", verdict)
+	}
+	data, err := os.ReadFile(m[1])
+	if err != nil {
+		t.Fatalf("read the log the verdict names: %v", err)
+	}
+	return string(data)
+}
+
+// TestCheckLogSaysWhenTheSuiteWasNotReached is criterion 1 of task THE-VERDICT-SAYS-WHAT-DID-NOT-RUN.
+//
+// The run of 2026-10-01 at 20:35 failed inside the first of the test target's two go test
+// invocations, so make abandoned the recipe and the browser suite never ran. The verdict said
+// `wall=426s` next to four PASS lines and nothing at all about the suite, which is how a run that
+// cost a quarter of the time came to look like a whole one.
+func TestCheckLogSaysWhenTheSuiteWasNotReached(t *testing.T) {
+	wanted := recipeGoTestRuns(t)
+	logDir := t.TempDir()
+	verdict, code, output := runCheckLog(t, standInEmitting(wanted-1, "github.com/x/pkg", 2), logDir)
+
+	if code == 0 {
+		t.Fatalf("exit code 0, want non-zero\n%s", output)
+	}
+	want := fmt.Sprintf("SUITE-NOT-REACHED: %d/%d go test runs produced results", wanted-1, wanted)
+	if !strings.Contains(verdict, want) {
+		t.Errorf("verdict %q, want it to contain %q", verdict, want)
+	}
+	// The seconds leave the wall= field, and not merely gain a warning beside them: the series of
+	// wall times is assembled by grep, and a marked number is still a number grep collects.
+	if !strings.Contains(verdict, "wall=partial") {
+		t.Errorf("verdict %q, want wall=partial", verdict)
+	}
+	if m := wallSeconds.FindString(verdict); m != "" {
+		t.Errorf("verdict %q still carries %q, so this run's time enters the series as if comparable", verdict, m)
+	}
+
+	logText := logOf(t, verdict)
+	if m := plainWallLine.FindString(logText); m != "" {
+		t.Errorf("the log carries %q, so a series grepped from the logs collects this run too", m)
+	}
+	if !strings.Contains(logText, fmt.Sprintf("go-test-runs: %d/%d", wanted-1, wanted)) {
+		t.Errorf("the log does not record how many runs were reached:\n%s", logText)
+	}
+}
+
+// TestCheckLogVerdictOnACompleteRunSaysSoWithoutWarning is criterion 2: a run that reached every
+// invocation still reads as it did, with the count stated and no warning term.
+//
+// The count is stated on this path too, and not only on the bad one, because contract 1 asks the
+// verdict to say what produced results on every path: a reader who has to know that absence means
+// success is reading a verdict that says nothing.
+func TestCheckLogVerdictOnACompleteRunSaysSoWithoutWarning(t *testing.T) {
+	wanted := recipeGoTestRuns(t)
+	logDir := t.TempDir()
+	verdict, code, output := runCheckLog(t, standInEmitting(wanted, "github.com/x/pkg", 0), logDir)
+
+	if code != 0 {
+		t.Fatalf("exit code %d, want 0\n%s", code, output)
+	}
+	if !strings.Contains(verdict, fmt.Sprintf("go-test-runs=%d/%d", wanted, wanted)) {
+		t.Errorf("verdict %q, want it to say every run produced results", verdict)
+	}
+	if strings.Contains(verdict, "SUITE-NOT-REACHED") {
+		t.Errorf("verdict %q warns about a run that reached everything", verdict)
+	}
+	if wallSeconds.FindString(verdict) == "" {
+		t.Errorf("verdict %q lost its wall time, which a complete run has to keep", verdict)
+	}
+	if plainWallLine.FindString(logOf(t, verdict)) == "" {
+		t.Error("the log of a complete run must keep a plain wall-time-seconds line for the series")
+	}
+}
+
+// TestCheckLogReachIgnoresPackageNames is criterion 4, and contract 4 is why it exists: a detection
+// that recognised the browser suite by name would be wrong the day a third browser package appeared,
+// which is the defect three guards in this repository have already been fixed for.
+//
+// Both halves use a package name that exists nowhere in this repository. What decides the verdict is
+// how many invocations produced results, so the made-up name changes nothing in either direction.
+func TestCheckLogReachIgnoresPackageNames(t *testing.T) {
+	wanted := recipeGoTestRuns(t)
+	const invented = "github.com/mentesan/peart/internal/thirdbrowsertest"
+
+	t.Run("complete, naming a package that does not exist", func(t *testing.T) {
+		verdict, code, output := runCheckLog(t, standInEmitting(wanted, invented, 0), t.TempDir())
+		if code != 0 {
+			t.Fatalf("exit code %d, want 0\n%s", code, output)
+		}
+		if strings.Contains(verdict, "SUITE-NOT-REACHED") {
+			t.Errorf("verdict %q warns although every invocation produced results: the mechanism is"+
+				" reading names instead of counting runs", verdict)
+		}
+		if !strings.Contains(verdict, fmt.Sprintf("go-test-runs=%d/%d", wanted, wanted)) {
+			t.Errorf("verdict %q, want the count regardless of what the packages are called", verdict)
+		}
+	})
+
+	t.Run("incomplete, naming a package that does not exist", func(t *testing.T) {
+		verdict, _, _ := runCheckLog(t, standInEmitting(wanted-1, invented, 2), t.TempDir())
+		want := fmt.Sprintf("SUITE-NOT-REACHED: %d/%d", wanted-1, wanted)
+		if !strings.Contains(verdict, want) {
+			t.Errorf("verdict %q, want %q: an unreached invocation is unreached whatever it would have run", verdict, want)
+		}
+	})
+}
+
+// TestCheckLogRunPatternDoesNotCountTestOutput is why the pattern is anchored on -coverprofile=
+// instead of matching `go test ` on its own.
+//
+// internal/webtest/chrome.go skips a browser test with the message "skipping browser test in -short
+// mode (go test -short)", so a loose pattern counts a line of ordinary test output as an invocation
+// of the suite -- and counting too many is the worse direction, because it reports a run as complete
+// when it stopped early. The second half runs the same log through the loose pattern and shows the
+// miscount, so the anchor is a measured choice and not a precaution.
+func TestCheckLogRunPatternDoesNotCountTestOutput(t *testing.T) {
+	wanted := recipeGoTestRuns(t)
+	noise := `printf -- 'skipping browser test in -short mode (go test -short)\n` +
+		`skipping browser test in -short mode (go test -short)\n'; `
+	command := noise + standInEmitting(wanted, "github.com/x/pkg", 0)
+
+	t.Run("anchored, as shipped", func(t *testing.T) {
+		verdict, code, output := runCheckLog(t, command, t.TempDir())
+		if code != 0 {
+			t.Fatalf("exit code %d, want 0\n%s", code, output)
+		}
+		want := fmt.Sprintf("go-test-runs=%d/%d", wanted, wanted)
+		if !strings.Contains(verdict, want) {
+			t.Errorf("verdict %q, want %q: a skip message is output, not an invocation", verdict, want)
+		}
+	})
+
+	t.Run("loosened, to show what the anchor prevents", func(t *testing.T) {
+		verdict, _, _ := runCheckLog(t, command, t.TempDir(), "CHECK_LOG_RUN_PATTERN=go test ")
+		if !strings.Contains(verdict, fmt.Sprintf("go-test-runs=%d/", wanted+2)) {
+			t.Errorf("verdict %q: the loose pattern was expected to count the two skip messages as"+
+				" invocations, and if it no longer does, the anchor's reason has changed and this"+
+				" test is what should tell us", verdict)
+		}
+	})
+}
+
+// TestCheckLogSaysSoWhenItCannotCountTheRecipe is the fail-loud path: a check that cannot check must
+// not read as a pass, which is the same rule fmt-check's missing-gofmt refusal already follows here.
+//
+// Reached by naming a pattern the log contains and the recipe cannot, so the recipe's count comes
+// back zero while the log's does not -- the shape of a `make -n test` that failed or a `test` target
+// that stopped running go test the way this expects.
+func TestCheckLogSaysSoWhenItCannotCountTheRecipe(t *testing.T) {
+	_ = recipeGoTestRuns(t)
+	command := `printf -- 'NOT-IN-ANY-RECIPE marker\nok  \tsome/pkg\t1.0s\n'`
+	verdict, code, output := runCheckLog(t, command, t.TempDir(), "CHECK_LOG_RUN_PATTERN=NOT-IN-ANY-RECIPE")
+	if code != 0 {
+		t.Fatalf("exit code %d, want 0\n%s", code, output)
+	}
+	if !strings.Contains(verdict, "SUITE-REACH-UNKNOWN") {
+		t.Errorf("verdict %q, want it to say the recipe's runs could not be counted rather than stay"+
+			" silent, which would read as a complete run", verdict)
+	}
 }

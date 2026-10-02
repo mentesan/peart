@@ -105,7 +105,11 @@ check-fast: check-go check-vuln check-spec check-render test-short ## Same gates
 # That case exits 3 rather than 0, and make prints "Error 3", but make's own exit status is 2 like any
 # failed recipe: the 3 is readable in what make says and is not what a caller testing $? receives.
 # MEASURED-TWO-TREES in the verdict is the signal that survives to whoever reads the line, which is
-# why it is there and why nothing downstream branches on the number.
+# why it is there and why nothing downstream branches on the number. SUITE-NOT-REACHED is the same
+# shape for the other thing a reader of one line has to know: that the run stopped before part of the
+# suite. On that path the seconds leave the wall= field and the wall-time-seconds: log line, appearing
+# only inside the token, because the series is assembled by grep and a number that merely carries a
+# warning beside it is still a number grep collects.
 #
 # The gate run measures (task GATE-RUN-SHOWS-ITS-TIMES): it asks `go test` for a line per test, not
 # only per failure, because a suite whose every recent red is a clock needs the times of what passes
@@ -114,6 +118,27 @@ check-fast: check-go check-vuln check-spec check-render test-short ## Same gates
 # The five slowest go into the verdict, ordered by time, because the tail is what approaches the
 # ceiling and nobody greps a log of megabytes to find it; the names of what failed stay last, where
 # whoever reads one line after a red looks first.
+# How much of the suite a run reached (task THE-VERDICT-SAYS-WHAT-DID-NOT-RUN). The `test` target is
+# two go test invocations, the second being the browser suite, and make abandons the recipe at the
+# first that fails. That fail-fast is wanted: a red unit test should not cost eleven hundred seconds
+# of browser first. What was not wanted is the verdict staying silent about it. The run of 2026-10-01
+# at 20:35 failed in internal/report and reported `wall=426s` beside four PASS lines, with nothing
+# anywhere saying that internal/webtest and internal/portaltest had not been executed at all -- and
+# that wall time then joins the series CLAUDE.md names as the thing that decides whether the suite
+# must shrink, mixed in with complete runs of about 1700s.
+#
+# How many invocations there should be is asked of the recipe, with `make -n test`, and never written
+# down here: a third browser package added to the second invocation changes nothing, and a third
+# invocation is counted without this target learning about it. Package names are never read, which is
+# the defect three guards in this repository have already been fixed for.
+#
+# The pattern is anchored on -coverprofile= rather than matching `go test ` alone, and that anchor is
+# load-bearing: internal/webtest/chrome.go's own skip message prints the text "(go test -short)", so a
+# loose pattern counts a line of test output as an invocation. Both counts come from this one pattern,
+# applied to the recipe and to the log, so a pattern that missed a real invocation would miss it on
+# both sides and still compare correctly.
+CHECK_LOG_RUN_PATTERN ?= go test .*-coverprofile=
+
 CHECK_LOG_DIR ?= $(HOME)/peart-check-runs
 CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check TEST_VERBOSE=-v
 CHECK_LOG_ALLOW_DIRTY ?=
@@ -153,7 +178,20 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 	if [ "$$dirty_after" != "$$dirty" ]; then \
 		moved="$${moved:+$$moved, and }the working tree changed while the run was going"; \
 	fi; \
-	echo "wall-time-seconds: $$wall" >> "$$log"; \
+	runs_wanted=$$($(MAKE) -n test 2>/dev/null | grep -cE '$(CHECK_LOG_RUN_PATTERN)' || true); \
+	runs_had=$$(grep -cE '$(CHECK_LOG_RUN_PATTERN)' "$$log" || true); \
+	reached=""; wall_field="wall=$${wall}s"; wall_line="wall-time-seconds: $$wall"; \
+	if [ "$$runs_had" -gt 0 ] && [ "$$runs_wanted" -eq 0 ]; then \
+		reached=" SUITE-REACH-UNKNOWN: the test target's own go test runs could not be counted"; \
+	elif [ "$$runs_had" -gt 0 ] && [ "$$runs_had" -lt "$$runs_wanted" ]; then \
+		wall_field="wall=partial"; \
+		wall_line="wall-time-seconds: partial $$wall ($$runs_had of $$runs_wanted go test runs reached)"; \
+		reached=" SUITE-NOT-REACHED: $$runs_had/$$runs_wanted go test runs produced results, $${wall}s is partial"; \
+	elif [ "$$runs_had" -gt 0 ]; then \
+		reached=" go-test-runs=$$runs_had/$$runs_wanted"; \
+	fi; \
+	echo "$$wall_line" >> "$$log"; \
+	echo "go-test-runs: $$runs_had/$$runs_wanted" >> "$$log"; \
 	echo "tree-at-end: $${moved:-unchanged}" >> "$$log"; \
 	echo "exit: $$status" >> "$$log"; \
 	mark="commit=$$head_before$${dirty:+ DIRTY-TREE}"; \
@@ -162,12 +200,12 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 		| sort -rn | head -5 | awk '{ printf "%s%s %ss", (NR>1 ? ", " : ""), $$2, $$1 }'); \
 	slow="$${slowest:+ slowest: $$slowest}"; \
 	if [ $$status -eq 0 ]; then \
-		verdict="check-log: PASS exit=0 wall=$${wall}s $$mark log=$$log$$slow"; \
+		verdict="check-log: PASS exit=0 $$wall_field $$mark log=$$log$$reached$$slow"; \
 	else \
 		failed=$$(grep -E '^[[:space:]]*--- FAIL: ' "$$log" | sed -E 's/^[[:space:]]*--- FAIL: ([^ ]+).*/\1/' \
 			| sort -u | tr '\n' ' ' | sed 's/ $$//'); \
 		failed=$${failed:-(no --- FAIL line: a build, lint or timeout failure, see the log)}; \
-		verdict="check-log: FAIL exit=$$status wall=$${wall}s $$mark log=$$log$$slow failed: $$failed"; \
+		verdict="check-log: FAIL exit=$$status $$wall_field $$mark log=$$log$$reached$$slow failed: $$failed"; \
 	fi; \
 	if [ -n "$$moved" ]; then \
 		echo "$$verdict MEASURED-TWO-TREES: $$moved -- this run says nothing about either"; \
