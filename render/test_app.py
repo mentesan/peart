@@ -18,8 +18,13 @@ time, so a stand-in is enough -- and it is what lets check_version be tested at 
 under test is how app.py reacts to a version it finds.
 """
 
+import contextlib
+import http.client
+import json
 import mimetypes
+import socket
 import sys
+import threading
 import types
 from pathlib import Path
 
@@ -244,3 +249,111 @@ def test_check_version_refuses_a_missing_version(monkeypatch):
     monkeypatch.delattr(app.weasyprint, "__version__", raising=False)
     with pytest.raises(SystemExit):
         app.check_version()
+
+
+# --------------------------------------------------------------- starting up without a resolver
+
+
+@pytest.fixture
+def resolver_refuses(monkeypatch):
+    """Both reverse-lookup calls made fatal, so a lookup during start-up cannot pass unnoticed.
+
+    Patching the socket module app.py imported also reaches http.server, because it is the same
+    module object: that is what lets one fixture cover the path where app.py does the lookup by hand
+    and the path where HTTPServer.server_bind does it. gethostbyaddr is patched beside getfqdn
+    because getfqdn is a wrapper around it, so a start-up that called the inner function directly
+    would otherwise slip through a test that only watched the outer one.
+    """
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the sidecar asked a resolver for a name while starting up")
+
+    monkeypatch.setattr(app.socket, "getfqdn", refuse)
+    monkeypatch.setattr(app.socket, "gethostbyaddr", refuse)
+
+
+@contextlib.contextmanager
+def serving(server):
+    """Run a server in a thread for the length of the block, and take it down afterwards."""
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def listening_socket():
+    """A socket already bound and listening, which is the shape systemd hands over."""
+    passed = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    passed.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    passed.bind(("127.0.0.1", 0))
+    passed.listen(8)
+    return passed
+
+
+def build_server(inherited):
+    """One of the two construction paths, both answering on an ephemeral loopback port."""
+    if not inherited:
+        return app.Server(("127.0.0.1", 0), app.Handler)
+    passed = listening_socket()
+    return app.Server((app.LISTEN_HOST, app.LISTEN_PORT), app.Handler, inherited=passed)
+
+
+def get(port, path="/healthz"):
+    """One request over loopback by address, so the client resolves nothing either."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        return response.status, response.getheader("Server"), json.loads(response.read())
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("inherited", [False, True], ids=["without activation", "on a handed socket"])
+def test_it_serves_though_no_resolver_answers(resolver_refuses, inherited):
+    """The centre of task THE-SIDECAR-STARTS-WITHOUT-ASKING-DNS: start-up asks no resolver.
+
+    Both paths, because they used to pay separately: one wrote the lookup out, the other inherited it
+    from HTTPServer.server_bind, and a fix to either one alone left the other standing. The assertion
+    is that the process answers a request, not merely that it constructed, because answering is what
+    an installation waits for.
+
+    This test does not depend on the machine's resolver, which is the point. The defect was measured
+    at 35.0s on one development machine and 0.0s on another, and where it costs most -- a service
+    with PrivateNetwork=yes and IPAddressDeny=any -- there is no resolver to be fast.
+    """
+    with serving(build_server(inherited)) as server:
+        status, server_header, body = get(server.server_port)
+    assert status == 200
+    assert body["status"] == "ok"
+    # Trailing space and all: version_string joins server_version with sys_version, which this
+    # handler blanks, and that is what the header has always been. Asserted as a whole rather than by
+    # absence of the address, so a header that started carrying the start-up identity fails here
+    # whatever value it carried.
+    assert server_header == "peart-render ", (
+        "the Server header stopped coming from server_version, so start-up identity became observable"
+    )
+    assert server.server_name not in server_header
+
+
+@pytest.mark.parametrize("inherited", [False, True], ids=["without activation", "on a handed socket"])
+def test_the_server_identity_comes_from_the_socket(resolver_refuses, inherited):
+    """server_name and server_port stay defined, from the address the socket really holds.
+
+    They are still set because BaseHTTPRequestHandler's own machinery may read them; what changed is
+    where the value comes from. server_name is now the address rather than a name, and the only
+    reader of either field in the standard library is CGIHTTPRequestHandler.run_cgi, which this
+    sidecar does not use.
+    """
+    server = build_server(inherited)
+    try:
+        host, port = server.socket.getsockname()[:2]
+        assert server.server_name == host
+        assert server.server_port == port
+        assert server.server_address == (host, port)
+    finally:
+        server.server_close()

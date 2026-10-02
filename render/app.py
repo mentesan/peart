@@ -282,11 +282,36 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         super().__init__(address, handler, bind_and_activate=False)
         self.socket.close()
         self.socket = inherited
+        self._adopt_socket_address()
+
+    def server_bind(self):
+        """Bind, then set the same fields HTTPServer.server_bind sets, without its reverse lookup."""
+        socketserver.TCPServer.server_bind(self)
+        self._adopt_socket_address()
+
+    def _adopt_socket_address(self):
+        """Take server_address, server_name and server_port from the socket, asking no resolver.
+
+        Both construction paths come through here, because both used to pay for the same lookup:
+        HTTPServer.server_bind calls socket.getfqdn, and the socket-activation path, which never
+        binds, wrote the call out by hand. Fixing either one alone left the other standing.
+
+        No resolver, because this runs before the process answers anything, so a slow lookup is a
+        slow render. Measured at 35.0s on one development machine and 0.0s on another: the first
+        defect here that appears where the product is installed and not where it is written. It is
+        worst exactly where it costs most, since the hardening that protects this sidecar
+        (PrivateNetwork=yes, IPAddressDeny=any, a compose network marked internal) leaves a reverse
+        lookup nowhere to go and nothing to do but wait out the resolver. The address the socket
+        already holds needs nobody's answer.
+
+        server_name becomes an address rather than a name, and nothing here reads it: the only
+        reader in the standard library is CGIHTTPRequestHandler.run_cgi, filling SERVER_NAME for a
+        CGI script. This sidecar serves from BaseHTTPRequestHandler, whose Server header comes from
+        server_version, so no response changes.
+        """
         host, port = self.socket.getsockname()[:2]
-        # server_bind would have set these, and BaseHTTPRequestHandler reads them for its own
-        # headers, so they are set here from what the inherited socket actually holds.
         self.server_address = (host, port)
-        self.server_name = socket.getfqdn(host)
+        self.server_name = host
         self.server_port = port
 
 
