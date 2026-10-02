@@ -18,6 +18,20 @@ import (
 	"github.com/mentesan/peart/internal/webhook"
 )
 
+// Report generation is the most expensive thing this surface can be asked to do, and these two
+// values are the only place its rate is stated.
+//
+// Thirty in ten minutes is chosen against the heaviest legitimate pattern, not against a guess: a
+// pentester tuning a profile regenerates the same engagement in every format plus the retest summary,
+// which is five submissions in one pass, and even an unusually iterative session stays far below
+// thirty. A limit that refuses real work is worse than none, because it teaches people to work around
+// it. Sustained, it caps a flood at three a minute, which is below the sidecar's own two-at-a-time, so
+// this limiter is never what makes rendering slow in normal use -- the semaphore is.
+const (
+	reportSubmitLimit  = 30
+	reportSubmitWindow = 10 * time.Minute
+)
+
 // RegisterReportRoutes registers tasks 7.4, 7.5 and 9.18's routes: list generated reports, submit a
 // generation job, poll its state, download the artefact, release it to the client portal, and
 // withdraw it. All Authenticated(): generating, listing, downloading and releasing a report is part
@@ -32,7 +46,10 @@ func RegisterReportRoutes(
 	r *Router, st *store.Store, q *report.Queue, reportRoot string, dispatcher webhook.Dispatcher, portalPublicURL string,
 ) {
 	r.HandleFunc("GET /engagements/{engagementId}/reports", Authenticated(), listGeneratedReportsHandler(st))
-	r.HandleFunc("POST /engagements/{engagementId}/reports", Authenticated(), submitReportHandler(st, q))
+	// One limiter for the process, built here rather than inside the handler: a counter rebuilt per
+	// request counts nothing.
+	r.HandleFunc("POST /engagements/{engagementId}/reports", Authenticated(),
+		submitReportHandler(st, q, NewRateLimiter(reportSubmitLimit, reportSubmitWindow)))
 	r.HandleFunc("GET /reports/{reportId}", Authenticated(), getReportHandler(st))
 	r.HandleFunc("GET /reports/{reportId}/download", Authenticated(), downloadReportHandler(st, reportRoot))
 	r.HandleFunc("POST /reports/{reportId}/release", Authenticated(),
@@ -152,11 +169,28 @@ type submitReportRequestBody struct {
 	Locale       string `json:"locale"`
 }
 
-func submitReportHandler(st *store.Store, q *report.Queue) http.HandlerFunc {
+func submitReportHandler(st *store.Store, q *report.Queue, limiter *RateLimiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
 		if !ok {
 			WriteProblem(w, prob)
+			return
+		}
+
+		// Keyed by the account, and deliberately not by RateLimiter.Middleware, which keys on
+		// config.ClientIPFrom. An address is the right key on a login route, where it is all that
+		// exists before anyone has proved who they are. Here the caller is already authenticated, and
+		// an address would be wrong in both directions: two pentesters behind one NAT would share a
+		// budget they never agreed to share, and one pentester on two networks would get two. The key
+		// is never empty because the route is Authenticated(), proved by the 401 case in
+		// TestReportGenerationRefusesAboveTheLimitPerAccount.
+		//
+		// What this is and is not: an in-memory fixed-window counter, so it resets when the process
+		// restarts and is not shared across instances, which is enough for a single-process
+		// self-hosted deployment. Per account, it contains individual abuse and says nothing about
+		// many accounts acting together.
+		if !limiter.Allow(actor.UserID, time.Now()) {
+			WriteProblem(w, TooManyRequests("rate limit exceeded, try again later"))
 			return
 		}
 

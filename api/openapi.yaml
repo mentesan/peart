@@ -3343,6 +3343,10 @@ paths:
       description: |
         All formats derive from the same resolved document model, so the filtering logic exists
         once. Generation is asynchronous: poll the returned report until `status` is `ready`.
+
+        Rate limited to 30 submissions per account per 10 minutes, keyed by the calling account and
+        not by its address, so the budget follows the pentester rather than the network they are on.
+        Above that the route answers 429 and nothing is queued.
       requestBody:
         required: true
         content:
@@ -3368,6 +3372,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GeneratedReport" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   /reports/{reportId}:
     parameters:

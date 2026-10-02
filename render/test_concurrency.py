@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""The sidecar's own ceiling on how much it renders at once.
+
+Its own file, and not an addition to test_app.py, for a merge reason worth stating: the branch for
+task THE-SIDECAR-STARTS-WITHOUT-ASKING-DNS appends its own server-construction helpers to the end of
+that file, and appending a second block there would have produced either a textual conflict or two
+definitions of the same helpers once both land.
+
+What is proved here is the bound docs/security-verification.md now claims: POST /engagements/{id}/
+reports is synchronous in the request, so a flood of authenticated submissions would be a flood of
+renders if nothing capped them. _slots caps them, and this measures the cap instead of trusting the
+constant.
+
+app.render is replaced rather than driven for real: the subject is the semaphore around it, not
+WeasyPrint. A real render would make this slow, and slow is what makes a test like this get deleted.
+"""
+
+import http.client
+import json
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+
+import pytest
+
+
+def _load_app():
+    """Import render/app.py with a stand-in weasyprint, returning the module."""
+    stub = types.ModuleType("weasyprint")
+    stub.__version__ = "68.0"
+    sys.modules["weasyprint"] = stub
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import app  # noqa: PLC0415 - imported late, after the stub is in place
+
+    return app
+
+
+app = _load_app()
+
+# How many submissions to fire: comfortably more than the ceiling, so that what settles inside is the
+# ceiling and not the number asked for.
+SUBMISSIONS = 6
+
+# How long to let the count settle, and how long to wait for it to. Generous on purpose: too short
+# reads a number that had not finished growing, which is the one way this test could pass while the
+# cap was broken.
+SETTLE = 0.3
+PATIENCE = 10.0
+
+
+class renderGate:
+    """Counts how many renders are inside at once and holds every one of them until released."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.active = 0
+        self.peak = 0
+        self.release = threading.Event()
+        self.completed = 0
+
+    def render(self, job_id):
+        with self.lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+        # Held until the test has read a settled count. Bounded, so a broken cap fails the assertion
+        # rather than hanging the suite.
+        self.release.wait(timeout=PATIENCE)
+        with self.lock:
+            self.active -= 1
+            self.completed += 1
+        return b"%PDF-1.4 stub"
+
+    def settled_active(self):
+        """The number inside once it has stopped changing, or whatever it was when patience ran out."""
+        deadline = time.monotonic() + PATIENCE
+        last, stable_since = None, time.monotonic()
+        while time.monotonic() < deadline:
+            with self.lock:
+                now = self.active
+            if now != last:
+                last, stable_since = now, time.monotonic()
+            elif time.monotonic() - stable_since >= SETTLE:
+                return now
+            time.sleep(0.01)
+        return last
+
+
+def submit(port, job_id, statuses, index):
+    """One POST /render, recording its status by position."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=PATIENCE * 3)
+    try:
+        connection.request("POST", "/render", body=json.dumps({"job_id": job_id}),
+                           headers={"Content-Type": "application/json"})
+        statuses[index] = connection.getresponse().status
+    except Exception as exc:  # noqa: BLE001 - recorded, so a failed thread reads as a failed assertion
+        statuses[index] = repr(exc)
+    finally:
+        connection.close()
+
+
+@pytest.fixture
+def gate(monkeypatch):
+    """app.render replaced by the counting gate, undone by monkeypatch however the test ends."""
+    instrument = renderGate()
+    monkeypatch.setattr(app, "render", instrument.render)
+    return instrument
+
+
+def test_the_ceiling_is_two(gate):
+    """The number docs/security-verification.md states, pinned so the sentence cannot drift from it.
+
+    Separate from the measurement below on purpose: the measurement asserts that the semaphore binds
+    at whatever MAX_CONCURRENCY says, and would stay green if someone raised it. This is what fails
+    when the value and the document disagree.
+    """
+    assert app.MAX_CONCURRENCY == 2
+
+
+def test_no_more_than_the_ceiling_renders_at_once(gate):
+    """Six submissions, and only MAX_CONCURRENCY of them are ever inside render at the same time.
+
+    The count is read after it stops changing rather than at an instant: a cap of two and a cap of
+    four both pass through two on the way up, so a peak sampled early proves nothing. What settles is
+    the cap, because every render inside is held and the rest are blocked on the semaphore.
+    """
+    server = app.Server(("127.0.0.1", 0), app.Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    statuses = [None] * SUBMISSIONS
+    callers = [
+        threading.Thread(target=submit, args=(server.server_port, f"job{i:04d}", statuses, i))
+        for i in range(SUBMISSIONS)
+    ]
+    try:
+        for caller in callers:
+            caller.start()
+
+        settled = gate.settled_active()
+        assert settled == app.MAX_CONCURRENCY, (
+            f"{settled} renders were inside at once with {SUBMISSIONS} submitted and a ceiling of "
+            f"{app.MAX_CONCURRENCY}: the semaphore is not bounding what the document says it bounds"
+        )
+
+        gate.release.set()
+        for caller in callers:
+            caller.join(timeout=PATIENCE * 2)
+    finally:
+        gate.release.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=PATIENCE)
+
+    assert gate.peak <= app.MAX_CONCURRENCY, (
+        f"the peak was {gate.peak}, above the ceiling of {app.MAX_CONCURRENCY}"
+    )
+    assert statuses == [200] * SUBMISSIONS, (
+        f"not every submission was served: {statuses}. The third submission is meant to wait for a "
+        f"slot, not to be refused: a queue, not a rejection"
+    )
+    assert gate.completed == SUBMISSIONS

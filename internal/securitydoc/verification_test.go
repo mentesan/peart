@@ -16,10 +16,19 @@ import (
 // appears in prose without its own backtick pair (or alongside a file path inside the same pair)
 // is deliberately not matched: the document's own convention is one identifier per backtick span,
 // precisely so this pattern stays simple and exact instead of guessing at word boundaries.
-var citedTestPattern = regexp.MustCompile("`(Test[A-Za-z0-9_]+)`")
+// A pytest name is matched too, lowercase and underscored, because not every verification this
+// document cites is a Go test: the sidecar's own refusals and its concurrency ceiling are proved in
+// render/, where the code being proved lives. Citing one of those by name while the guard only knew
+// how to resolve Go names would have been a citation nothing checks, which is the same defect this
+// repository already fixed in three guards that scanned fewer places than their subject occurs in.
+var citedTestPattern = regexp.MustCompile("`((?:Test|test_)[A-Za-z0-9_]+)`")
 
 // declaredTestPattern matches a top-level test function declaration in a _test.go file.
 var declaredTestPattern = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
+
+// declaredPyTestPattern matches a top-level pytest function declaration. Top-level only, like its Go
+// sibling: a nested or indented def is not a test pytest would collect.
+var declaredPyTestPattern = regexp.MustCompile(`(?m)^def (test_[A-Za-z0-9_]+)\(`)
 
 // skipDirs never contain relevant test files and are large, unrelated, or not this repository's own
 // source enough to skip walking entirely: .git is version control metadata, render/.venv is a Python
@@ -32,6 +41,24 @@ var declaredTestPattern = regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(`)
 // tolerated if it happens to be.
 var skipDirs = map[string]bool{".git": true, ".venv": true, "node_modules": true, ".claude": true}
 
+// venvPrefix is the second half of the same exclusion, and it became load-bearing when this guard
+// learned to read pytest names. The Python virtualenvs this repository builds are .venv-render and
+// .venv-docs at the root, which skipDirs' exact ".venv" never matched; walking them cost only time
+// while the walk looked for Go files, but their site-packages carry eight test_*.py files of their
+// own, and collecting those would let the document cite a third-party library's test name and pass.
+// A prefix rather than the two names, so a third virtualenv does not reopen the hole.
+const venvPrefix = ".venv"
+
+// isTestSource reports whether path is a test file this repository declares tests in, by the naming
+// each tool actually collects: _test.go for go test, and test_*.py or *_test.py for pytest.
+func isTestSource(name string) bool {
+	if strings.HasSuffix(name, "_test.go") {
+		return true
+	}
+	return strings.HasSuffix(name, ".py") &&
+		(strings.HasPrefix(name, "test_") || strings.HasSuffix(name, "_test.py"))
+}
+
 // declaredTests walks root for every top-level Test func any _test.go file declares, skipDirs
 // pruned entirely rather than merely read-and-discarded (see that map's own doc comment for why the
 // distinction matters). Its own function, apart from TestSecurityVerificationCitesOnlyRealTests,
@@ -43,19 +70,23 @@ func declaredTests(root string) (map[string]bool, error) {
 			return err
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] {
+			if skipDirs[d.Name()] || strings.HasPrefix(d.Name(), venvPrefix) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, "_test.go") {
+		if !isTestSource(d.Name()) {
 			return nil
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		for _, m := range declaredTestPattern.FindAllStringSubmatch(string(data), -1) {
+		pattern := declaredTestPattern
+		if strings.HasSuffix(path, ".py") {
+			pattern = declaredPyTestPattern
+		}
+		for _, m := range pattern.FindAllStringSubmatch(string(data), -1) {
 			declared[m[1]] = true
 		}
 		return nil
@@ -102,8 +133,8 @@ func TestSecurityVerificationCitesOnlyRealTests(t *testing.T) {
 		}
 	}
 	if len(missing) > 0 {
-		t.Errorf("docs/security-verification.md cites %d test name(s) that do not exist as a func in any _test.go file: %v",
-			len(missing), missing)
+		t.Errorf("docs/security-verification.md cites %d test name(s) that do not exist as a top-level"+
+			" func in any _test.go file or as a top-level def in any pytest file: %v", len(missing), missing)
 	}
 }
 
@@ -150,5 +181,77 @@ func TestDeclaredTestsStillFindsRealTestFiles(t *testing.T) {
 	}
 	if !declared["TestSomethingRealHere"] {
 		t.Error("declaredTests did not find TestSomethingRealHere in a real _test.go file outside .claude")
+	}
+}
+
+// TestDeclaredTestsFindsPytestNames is the required proof for the half of this guard that reads
+// Python: a pytest name the document cites has to resolve, or citing one is citing nothing.
+//
+// Both namings pytest collects by default are covered, because the guard's rule is "what the tool
+// collects" and not "what this repository happens to use today": render/ names its files test_*.py,
+// and a future *_test.py would be collected by pytest while being invisible to a prefix-only check.
+func TestDeclaredTestsFindsPytestNames(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "render")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	files := map[string]string{
+		"test_prefixed.py": "def test_collected_by_prefix():\n    assert True\n",
+		"suffixed_test.py": "def test_collected_by_suffix():\n    assert True\n",
+	}
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatalf("WriteFile %s: %v", name, err)
+		}
+	}
+	// Indented, so it is a method or a closure and not a test pytest would collect on its own. The
+	// pattern is anchored at the line start for exactly this reason.
+	nested := "class Helper:\n    def test_not_top_level(self):\n        assert True\n"
+	if err := os.WriteFile(filepath.Join(dir, "test_nested.py"), []byte(nested), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	declared, err := declaredTests(root)
+	if err != nil {
+		t.Fatalf("declaredTests: %v", err)
+	}
+	for _, want := range []string{"test_collected_by_prefix", "test_collected_by_suffix"} {
+		if !declared[want] {
+			t.Errorf("declaredTests did not find %s, so the document could not cite it", want)
+		}
+	}
+	if declared["test_not_top_level"] {
+		t.Error("declaredTests found an indented def, so the document could cite a method as if it were a test")
+	}
+}
+
+// TestDeclaredTestsSkipsVirtualenvDirectories is the other half, and it is the one that keeps the
+// Python support from weakening the guard rather than widening it.
+//
+// The virtualenvs this repository builds are .venv-render and .venv-docs, which skipDirs' exact
+// ".venv" never matched. While the walk only looked for Go files that cost nothing but time; now
+// that it reads pytest names, their site-packages' own test files would be collected, and a cited
+// name that exists only inside a third-party library would resolve and pass. A guard that accepts a
+// name from a dependency is not checking this repository's citations.
+func TestDeclaredTestsSkipsVirtualenvDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, venv := range []string{".venv", ".venv-render", ".venv-docs"} {
+		dir := filepath.Join(root, venv, "lib", "python3.14", "site-packages", "somedep")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+		src := "def test_belongs_to_" + strings.ReplaceAll(venv[1:], "-", "_") + "():\n    assert True\n"
+		if err := os.WriteFile(filepath.Join(dir, "test_vendored.py"), []byte(src), 0o644); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+	}
+
+	declared, err := declaredTests(root)
+	if err != nil {
+		t.Fatalf("declaredTests: %v", err)
+	}
+	for name := range declared {
+		t.Errorf("declaredTests collected %q from inside a virtualenv", name)
 	}
 }
