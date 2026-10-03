@@ -60,11 +60,28 @@ class deepBacklogServer(app.Server):
     and reads as "not every submission was served", which blames the ceiling for an artefact of the
     harness.
 
-    Measured, not guessed: socketserver.TCPServer.request_queue_size is 5, SUBMISSIONS is 6, and the
-    failure reproduced three times in sixteen runs under deliberate load before this and not once in
-    the same conditions after. The backlog is not the subject of the test, so it is raised here, in a
-    subclass that lives in this file, rather than worked around in an assertion or changed in
-    app.Server, which production uses with socket activation and never binds itself.
+    Measured, not guessed: socketserver.TCPServer.request_queue_size is 5 and SUBMISSIONS is 6.
+
+    The teardown was blamed first and disproved, and that is written here because ConnectionResetError
+    in this test sends anyone to look at the shutdown before anything else, it being the intuitive
+    cause. The first hypothesis was that tearing the server down after an expired join reset a request
+    still in flight. It was implemented and it measured worse: one failure in eight runs before it,
+    three in sixteen after it, under the same deliberate load. What ruled it out was not the rate but
+    the evidence, which is cheaper to reread than to rediscover: the caller threads had already
+    finished, carrying the reset as their result, so the server was still up when the reset happened.
+    With the backlog raised instead, none in forty runs under that same load.
+
+    The backlog is not the subject of the test, so it is raised here, in a subclass that lives in this
+    file, rather than worked around in an assertion or changed in app.Server.
+
+    Not changed in app.Server because of what the deployment paths actually do, and the distinction
+    matters: under socket activation the sidecar is handed a listening socket and never binds, so the
+    standard library's backlog never applies; under Compose there is no activation, app.py binds for
+    itself (see its own server_bind, and TestSidecarStillBindsItsOwnPortWithoutActivation), and the
+    five is live in production. What keeps five enough there is the ceiling on the calling side:
+    report generation goes through report.Queue, whose workers parameter bounds how many renders run
+    at once, and cmd/peart/serve.go fixes reportQueueWorkers = 2. Two against five, on both paths.
+    Raising that constant above five is what would make this a production problem on the Compose path.
     """
 
     request_queue_size = SUBMISSIONS * 4
