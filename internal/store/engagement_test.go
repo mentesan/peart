@@ -1156,3 +1156,73 @@ func TestSetEngagementMembersEngagementNotFound(t *testing.T) {
 		t.Errorf("SetEngagementMembers(unknown engagement) = %v, want ErrNotFound", err)
 	}
 }
+
+// TestRetentionPolicyRoundTripsThroughCreateUpdateAndRead closes docs/security-verification.md's
+// line about the retention policy, which said no test had been found for these two fields.
+//
+// One existed and proved something else. engagement_clone_test.go sets RetentionUntil and
+// RetentionOwner on a source engagement and asserts the clone comes back without them, which is
+// clone semantics: retention belongs to the engagement that was actually run, not to a copy of its
+// shape. That is worth having and says nothing about whether the two fields survive being written
+// and read back.
+//
+// Three legs because the field has three ways to be lost: on creation, on update, and on the read
+// that any screen does. Each is checked separately so a failure names which one dropped it.
+func TestRetentionPolicyRoundTripsThroughCreateUpdateAndRead(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	until := "2031-07-15"
+	created, err := s.CreateEngagement(ctx, EngagementInput{
+		ClientID: c.ID, Title: "Engajamento com política de retenção",
+		RetentionUntil: &until, RetentionOwner: "Jurídico da Acme",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	assertRetention(t, "straight back from CreateEngagement", created, until, "Jurídico da Acme")
+
+	read, err := s.GetEngagement(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("GetEngagement: %v", err)
+	}
+	assertRetention(t, "read back from the database", read, until, "Jurídico da Acme")
+
+	// Changed rather than repeated: writing the same values again would pass against an update that
+	// ignored the two columns entirely and left the creation's own values in place.
+	newUntil := "2033-01-31"
+	// Status is given because UpdateEngagement overwrites every field this struct has, and its own
+	// doc comment says an empty one is not "leave it alone" but a value the CHECK rejects.
+	updated, err := s.UpdateEngagement(ctx, created.ID, EngagementInput{
+		ClientID: c.ID, Title: "Engajamento com política de retenção", Status: domain.EngagementInProgress,
+		RetentionUntil: &newUntil, RetentionOwner: "Conselho da Acme",
+	})
+	if err != nil {
+		t.Fatalf("UpdateEngagement: %v", err)
+	}
+	assertRetention(t, "straight back from UpdateEngagement", updated, newUntil, "Conselho da Acme")
+
+	reread, err := s.GetEngagement(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("GetEngagement after update: %v", err)
+	}
+	assertRetention(t, "read back after the update", reread, newUntil, "Conselho da Acme")
+}
+
+// assertRetention names which leg of the round trip lost which field, since the point of checking
+// each leg separately is that the failure says where.
+func assertRetention(t *testing.T, where string, e Engagement, wantUntil, wantOwner string) {
+	t.Helper()
+	switch {
+	case e.RetentionUntil == nil:
+		t.Errorf("%s: RetentionUntil is nil, want %q. A retention deadline that does not survive"+
+			" storage is a deadline nobody can be held to", where, wantUntil)
+	case *e.RetentionUntil != wantUntil:
+		t.Errorf("%s: RetentionUntil = %q, want %q", where, *e.RetentionUntil, wantUntil)
+	}
+	if e.RetentionOwner != wantOwner {
+		t.Errorf("%s: RetentionOwner = %q, want %q. The deadline and the person answerable for it are"+
+			" two fields and either can be lost on its own", where, e.RetentionOwner, wantOwner)
+	}
+}

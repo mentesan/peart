@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mentesan/peart/internal/crypto"
@@ -533,5 +534,56 @@ func TestGetEvidenceReturnsShapes(t *testing.T) {
 	}
 	if len(list) != 1 || len(list[0].Shapes) != 1 {
 		t.Fatalf("ListEvidence = %+v, want the same one shape", list)
+	}
+}
+
+// TestEvidenceOnDiskIsNamedByTheGeneratedIdentifierOnly closes
+// docs/security-verification.md's line about the random on-disk name, which argued from the code's
+// shape instead of measuring the result.
+//
+// Two claims, and they are not the same one. That the path carries no part of the original filename
+// is the privacy claim: an upload called "acme-prod-db-dump.sql" must not name itself on a disk
+// somebody may later list, back up or sync. That the path is the identifier the store generated is
+// the invariant-17 claim: no file path is derived from user data, so there is nothing in the name an
+// upload could have chosen.
+//
+// The original filename is deliberately distinctive, extension and stem both, so that a leak of any
+// fragment of it is visible rather than plausible.
+func TestEvidenceOnDiskIsNamedByTheGeneratedIdentifierOnly(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	master := mustGenerateMaster(t)
+	root := t.TempDir()
+
+	const original = "acme-prod-db-dump-SEGREDO.png"
+	ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestPNG(t, 8, 8), original, "", nil, master, root)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	path := onlyFileUnder(t, root)
+	rel := strings.TrimPrefix(path, root)
+	// Every fragment, not the whole string: a path built as id+"-"+original would not contain the
+	// original as written here but would still name it.
+	for _, fragment := range []string{"acme", "prod", "db", "dump", "SEGREDO", ".png", original} {
+		if strings.Contains(rel, fragment) {
+			t.Errorf("the on-disk path %q carries %q from the original filename. The name is what a"+
+				" directory listing, a backup or a sync shows to somebody who never opened the file",
+				rel, fragment)
+		}
+	}
+
+	// And it is the identifier the store generated, which is what invariant 17 is about: no file path
+	// derived from user data means there is nothing in the name the upload could have chosen.
+	if !strings.Contains(rel, ev.ID) {
+		t.Errorf("the on-disk path %q does not carry the evidence identifier %q, so the name came from"+
+			" somewhere this assertion does not know about", rel, ev.ID)
+	}
+	if !strings.Contains(rel, e.ID) {
+		t.Errorf("the on-disk path %q is not under the engagement %q", rel, e.ID)
 	}
 }

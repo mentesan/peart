@@ -934,3 +934,54 @@ func htmlClassificationLine(t *testing.T, out string) string {
 // of its own, which is what makes "the HTML went back to a list" a failure here and not a detail
 // nobody checks.
 var classificationParagraph = regexp.MustCompile(`(?s)<p class="mappings">(.*?)</p>`)
+
+// styleBlockPattern captures the contents of every <style> block the generated document carries.
+var styleBlockPattern = regexp.MustCompile(`(?s)<style>(.*?)</style>`)
+
+// styleAttrPattern finds a style attribute anywhere in the output, however it is spaced.
+var styleAttrPattern = regexp.MustCompile(`(?i)\sstyle\s*=`)
+
+// TestGenerateHTMLKeepsUserContentOutOfEveryStyleContext closes docs/security-verification.md's two
+// lines about the fixed theme, which argued the point structurally instead of measuring it.
+//
+// Structural arguments are reasoning about the code rather than measurement of it, and the two forms
+// are not equally strong here. Asserting that the payload's own text is absent from the style block
+// would be the weak form: it holds for the payloads in the corpus and says nothing about a shape
+// nobody thought of. What is asserted instead is that the style block is byte for byte the theme and
+// that the document carries no style attribute at all, which leaves no room for user content of any
+// shape, known or not.
+//
+// Measured before being written: with a marked payload in every user field the output has exactly
+// one <style> block, 17929 bytes, and zero style attributes.
+func TestGenerateHTMLKeepsUserContentOutOfEveryStyleContext(t *testing.T) {
+	for _, p := range loadCorpus(t) {
+		if p.Disposition != "preserve" || !p.hasContext("pdf_html") {
+			continue
+		}
+
+		t.Run(p.ID, func(t *testing.T) {
+			out, err := GenerateHTML(documentWithPayload(p.value(t)), EvidencePaths{})
+			if err != nil {
+				t.Fatalf("GenerateHTML: %v", err)
+			}
+
+			blocks := styleBlockPattern.FindAllStringSubmatch(out, -1)
+			if len(blocks) != 1 {
+				t.Fatalf("the document has %d <style> blocks, want exactly 1: a second one is a style"+
+					" context this assertion was not written to watch", len(blocks))
+			}
+			if blocks[0][1] != string(themeCSSBytes) {
+				t.Errorf("the <style> block is not the theme and nothing else. The theme is fixed and"+
+					" takes no input, so anything else in there came from somewhere, and a document field"+
+					" is the only somewhere there is. Block is %d bytes, theme is %d.",
+					len(blocks[0][1]), len(themeCSSBytes))
+			}
+			if found := styleAttrPattern.FindAllString(out, -1); len(found) > 0 {
+				t.Errorf("the document carries %d style attribute(s). There are none today, and the"+
+					" reason to keep it that way is that a style attribute is the other CSS context a"+
+					" user field could reach, and it is not escaped by the same rules as element text",
+					len(found))
+			}
+		})
+	}
+}
