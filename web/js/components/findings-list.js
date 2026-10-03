@@ -23,6 +23,31 @@ const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 const SCROLL_NEAR_END_PX = 300;
 
 /**
+ * The four columns the server can order the whole list by, and the one direction each is ordered in.
+ *
+ * Four and not eleven: internal/store's findingSortExprs implements exactly these, each with a fixed
+ * direction and a keyset cursor that honours it. A header offering an order the allowlist does not
+ * have would be a screen promising what the server refuses, and adding one is not a front-end change,
+ * it is a new expression plus a new cursor tie-break on the server.
+ *
+ * `aria` is what the column's own data does, which is not always what the SQL does, and the gap is
+ * deliberate. Severity sorts by rank ascending, critical being rank zero, and announcing "ascending"
+ * would be announcing an implementation detail nobody can see: what the reader sees is the worst at
+ * the top, which is descending gravity. Overdue sorts by date ascending, earliest first, which is
+ * what "most overdue first" means once read off the column. Updated sorts by date descending.
+ *
+ * No direction toggle, by contract: the cursor would have to carry the direction and both places
+ * that consume it would have to honour the one asked for, and getting that wrong repeats or skips a
+ * row between pages with nothing on screen saying so.
+ */
+const SORTABLE_COLUMNS = {
+  display_id: { aria: "ascending" },
+  severity: { aria: "descending" },
+  remediation_due_on: { aria: "ascending" },
+  updated_at: { aria: "descending" },
+};
+
+/**
  * PeartFindingsList is task FINDINGS-REDESIGN's master-detail rebuild of the findings screen
  * (mockups/peart-findings.html), replacing the table-that-opened-a-drawer-over-itself this file
  * used to be: a list column, always visible, and a detail column beside it, both scrolling on their
@@ -88,6 +113,7 @@ export class PeartFindingsList extends BaseElement {
     _techniqueLoadingIds: { state: true },
     _headerCounts: { state: true },
     _headerRollupReady: { state: true },
+    _sort: { state: true },
   };
 
   constructor() {
@@ -107,6 +133,12 @@ export class PeartFindingsList extends BaseElement {
     this._errorMessage = "";
     /** @type {AsyncGenerator<{items: import("../api.js").FindingSummary[], hasMore: boolean}, void, void> | null} */
     this._pager = null;
+    // The server's own default, stated rather than left implicit: sending it from the first paint is
+    // what lets the active column be marked honestly before anybody clicks anything. The four values
+    // this can ever hold are the four keys of SORTABLE_COLUMNS, so the screen cannot ask for a sort
+    // the allowlist does not implement; the server's validation stays the safety net, not the
+    // mechanism (contract 7).
+    this._sort = "display_id";
     this._selectedId = "";
     // Creating and viewing an existing finding are mutually exclusive, the same one-detail-pane-at-
     // a-time shape _selectedId already gives selection: this._creating true means the detail column
@@ -286,7 +318,69 @@ export class PeartFindingsList extends BaseElement {
     if (this.severity.length > 0) filters.severity = this.severity;
     if (this.findingClass) filters.class = this.findingClass;
     if (this.publicationState) filters.publication_state = this.publicationState;
+    // api.js hands this whole object to paginate, so the key reaches the query string with no change
+    // on the client side. Guarded against the allowlist rather than trusted: _sort is only ever set
+    // from a SORTABLE_COLUMNS key, and this is the second place that says so.
+    if (SORTABLE_COLUMNS[this._sort]) filters.sort = this._sort;
     return filters;
+  }
+
+  /**
+   * Orders the whole list by a column, from the server, restarting the paging.
+   *
+   * Through _reload() and not by sorting what is on screen: this table is infinite scroll over a
+   * keyset cursor, so sorting in the browser would order the pages already loaded and leave the
+   * reader looking at a table that appears sorted and is not. The portal sorts in the browser and is
+   * right to, because it fetches every page before rendering; this screen does not.
+   *
+   * The restart is the whole point rather than a side effect. A cursor is a position in an order, so
+   * changing the order invalidates the position: reusing it repeats rows or leaves a hole, and
+   * neither announces itself. _reload() rebuilds the pager from scratch, which is exactly that.
+   *
+   * _loadHeaderRollup is deliberately not called. Those counts are per severity over the whole
+   * engagement and do not depend on order, and redoing a collectAllPages on every header click is
+   * waste that grows with the engagement.
+   *
+   * The selection is left alone, which _reload()'s own contract already guarantees: it never touches
+   * _selectedId, and a caller that wants it changed says so itself.
+   */
+  /**
+   * One of the four headers the whole list can be ordered by.
+   *
+   * A real button inside the th, rather than a click handler on the th itself: that is what makes it
+   * reachable and operable from the keyboard without this file reimplementing focus and Enter and
+   * Space, and what tells assistive technology it does something rather than merely labels a column.
+   * aria-sort goes on the th, which is where the attribute belongs, and only on the active one;
+   * absent elsewhere is what "not sorted by this" means.
+   *
+   * The visible marker says the direction too, because there is no toggle: a reader who sees a
+   * column marked active and no direction would reasonably assume clicking again reverses it.
+   *
+   * The seven remaining headers stay plain text and get no button and no aria-sort. Three of the
+   * categorical ones (class, state, severity) already have a filter of their own on this screen,
+   * which answers better than an ordering by them would.
+   */
+  _renderSortableHeader(column, label) {
+    const active = this._sort === column;
+    const direction = SORTABLE_COLUMNS[column].aria;
+    const marker = direction === "ascending" ? "\u2191" : "\u2193";
+    return html`<th aria-sort=${active ? direction : nothing} class="peart-sortable-header">
+      <button
+        type="button"
+        class="peart-sort-button${active ? " peart-sort-button--active" : ""}"
+        data-sort=${column}
+        aria-label=${this.t("findingsList.sortBy") + ": " + label}
+        @click=${() => this._sortBy(column)}
+      >
+        ${label}<span class="peart-sort-marker" aria-hidden="true">${active ? marker : ""}</span>
+      </button>
+    </th>`;
+  }
+
+  _sortBy(column) {
+    if (!SORTABLE_COLUMNS[column] || this._sort === column) return;
+    this._sort = column;
+    this._reload();
   }
 
   // _reload starts loading the filtered list from scratch. It never touches _selectedId itself --
@@ -1051,17 +1145,17 @@ export class PeartFindingsList extends BaseElement {
               <table class="peart-table peart-findings-overview-table">
                 <thead>
                   <tr>
-                    <th>${this.t("field.displayId")}</th>
+                    ${this._renderSortableHeader("display_id", this.t("field.displayId"))}
                     <th>${this.t("field.title")}</th>
-                    <th>${this.t("field.severity")}</th>
+                    ${this._renderSortableHeader("severity", this.t("field.severity"))}
                     <th>${this.t("field.class")}</th>
                     <th>${this.t("findingsList.declarationMark")}</th>
                     <th>${this.t("field.verificationStatus")}</th>
                     <th>${this.t("field.disposition")}</th>
                     <th>${this.t("findingsList.stateLabel")}</th>
                     <th>${this.t("findingsList.techniquesHeader")}</th>
-                    <th>${this.t("findingsList.overdueHeader")}</th>
-                    <th>${this.t("field.updatedAt")}</th>
+                    ${this._renderSortableHeader("remediation_due_on", this.t("findingsList.overdueHeader"))}
+                    ${this._renderSortableHeader("updated_at", this.t("field.updatedAt"))}
                   </tr>
                 </thead>
                 <tbody>

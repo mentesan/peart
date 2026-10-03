@@ -2659,6 +2659,42 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   border-collapse: collapse;
 }
 
+/* A header the whole list can be ordered by. The button carries the affordance and the keyboard
+   reachability; the th keeps the cell. Only these four exist, and the other seven headers are left
+   as plain text on purpose, so that a header looking clickable always is. */
+.peart-sortable-header {
+  padding: 0;
+}
+
+.peart-sort-button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.peart-sort-button:hover {
+  background: var(--color-surface-sunk);
+}
+
+.peart-sort-button--active {
+  font-weight: 700;
+}
+
+/* Reserves the arrow's width on every sortable header, so that activating one does not shift the
+   others sideways: the marker is empty, not absent, when the column is not the active one. */
+.peart-sort-marker {
+  display: inline-block;
+  min-width: 1ch;
+}
+
 .peart-findings-overview-row {
   cursor: pointer;
 }

@@ -615,6 +615,7 @@
   "findingsList.previousFindingButton": "Previous finding",
   "findingsList.saveAndContinueButton": "Save and continue",
   "findingsList.selectFindingPrompt": "Select a finding from the list.",
+  "findingsList.sortBy": "Sort by",
   "findingsList.stateLabel": "State",
   "findingsList.techniqueCodesLoading": "Loading...",
   "findingsList.techniqueCountLabel": "{count} linked techniques",
