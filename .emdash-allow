@@ -1,0 +1,129 @@
+# Grandfathered em-dashes in docs/ Portuguese prose (see the Makefile's 'emdash-guard').
+# One signature per inherited line, <relative path>\t<raw line text>, sorted and unique --
+# never by line number, which shifts on any unrelated edit. This list only shrinks: editing
+# an inherited line changes its text and so removes its signature, and the line is then
+# judged by the rule like any other (the ratchet). Converting the 126 at once was not the
+# plan: the right replacement differs sentence by sentence, so whoever edits a paragraph
+# converts that paragraph's dash.
+docs/browser-test-conventions.md	(nunca alcançava httpapi). Nenhum job nenhum executava esses cinco testes — só um `make test`
+docs/browser-test-conventions.md	**Categoria 1** — teste quebrado, não flake, apesar de usar um browser real (chromedp) e por isso
+docs/browser-test-conventions.md	**Categoria 2** — falso timeout sob contenção, não teste quebrado.
+docs/browser-test-conventions.md	1. **Falha determinística em isolamento** (falha todas as N vezes, sempre pelo mesmo motivo) —
+docs/browser-test-conventions.md	15/15 execuções continuaram passando, em cerca de 1s cada — nenhuma sensibilidade a contenção uma
+docs/browser-test-conventions.md	2. **Falha só sob contenção real de CPU, limpa em isolamento** — timeout falso, não defeito de
+docs/browser-test-conventions.md	3. **Falha intermitente mesmo isolado e limpo** — não-determinismo real. Se `-race` acusar corrida
+docs/browser-test-conventions.md	Isolar primeiro, sempre — nunca julgar pela suíte inteira rodando junto:
+docs/browser-test-conventions.md	TestRunServeAnswersHealthzThenShutsDownCleanly") já tinha diagnosticado e corrigido — só que na
+docs/browser-test-conventions.md	`go test` (sem precisar de `-v` — `--- FAIL: TestName` já aparece por padrão) e, se a tentativa
+docs/browser-test-conventions.md	`hasMore` (`true` na primeira página, `false` na segunda) — o próprio sinal que aquele commit
+docs/browser-test-conventions.md	`http.Transport` do cliente de teste, timeout elevado de 1s para 10s — exatamente o que o commit
+docs/browser-test-conventions.md	`internal/portaltest` — `internal/httpapi` tem cinco (task CI-HTTPAPI-BROWSER-GAP, abaixo). O job
+docs/browser-test-conventions.md	`webui_test.go` — `TestAPIClientHandlesCSRFPaginationAndProblemJSON`,
+docs/browser-test-conventions.md	browser ./...` — cobre onde quer que o teste esteja, hoje e no futuro, sem lista para divergir.
+docs/browser-test-conventions.md	exceeded` — o `http.Client` de teste mantinha a conexão viva (keep-alive) entre requisições, e
+docs/browser-test-conventions.md	mesma tela, a resposta de uma requisição anterior — deixa a leitura cair no estado de antes da
+docs/browser-test-conventions.md	optimistically") mudou `paginate()` para produzir `{items, hasMore}` por página — e atualizou
+docs/browser-test-conventions.md	parte do porquê sobreviveram sem nome — o comentário do job `browser` fala de "runner faminto perde
+docs/browser-test-conventions.md	primeira (nunca em paralelo — dois Chrome disputando os poucos núcleos do runner seria pior que o
+docs/browser-test-conventions.md	quarentena explícita (`t.Skip` com o motivo escrito, a categoria, e o que destravaria) — nunca as
+docs/browser-test-conventions.md	sobre o mesmo estado da asserção. Esperar por um sinal vizinho — outro elemento, outra metade da
+docs/browser-test-conventions.md	testes explicitamente em vez de `./internal/httpapi/...` inteiro — esse pacote também tem uma
+docs/browser-test-conventions.md	timeout total de 20s — o sinal claro de que não é timing, é lógica. Instrumentando a página com
+docs/browser-test-conventions.md	um, e sobre os desfechos já registrados — não sobre como escrever um teste novo (isso é
+docs/browser-test-conventions.md	uma lista corrigida à mão, não descoberta automaticamente — o mesmo formato de risco que a lista de
+docs/data-model.md	    severidade, ids), nunca conteúdo — mesmo espírito de `audit_event.detail` (item 4). A linha
+docs/data-model.md	# PEART — Modelo de dados
+docs/data-model.md	(`WithdrawGeneratedReport`) do relatório que o fixou — retirar não desfaz a entrega, o cliente pode já
+docs/data-model.md	(`internal/store/engagement.go`), fora do schema, pela mesma razão do CLAUDE.md invariante 1 —
+docs/data-model.md	(`technique_reference`) —, idêntica entre idiomas. `technique_locale` guarda os sete campos que
+docs/data-model.md	NIST, semeada em `CreateEngagement` e no clone — foi descartada porque obrigaria a distinguir
+docs/data-model.md	WSTG/ASVS/APISEC/CWE — migração 0027 abriu o CHECK de `framework` para o quarto valor quando task
+docs/data-model.md	`api_token` é para integração de terceiros. Segue o mesmo formato dessas três — hash guardado, nunca
+docs/data-model.md	`internal/methodologies`) referencia técnicas só pelo `external_id` — nunca embute conteúdo de
+docs/data-model.md	`system` e não `edited`, e pula por completo — espinha, mapeamentos, referências e todo idioma —
+docs/data-model.md	`technique` guarda a espinha congelada de um procedimento de teste — `external_id`, título,
+docs/data-model.md	agora — quando chegar, reabre este modelo trocando o implícito por um conjunto totalmente explícito.
+docs/data-model.md	de pentest — é o mesmo tipo de dado que aparece na capa pública do relatório.
+docs/data-model.md	e `finding_revision` —, `internal/store.ReleaseGeneratedReport` fixa o valor em
+docs/data-model.md	e o portal leem esse valor ao vivo da linha do achado, nunca do snapshot congelado — a mesma escolha
+docs/data-model.md	eIDAS...) para um `generated_report` já liberado — bytes opacos, nunca reparseados ou recodificados
+docs/data-model.md	em JSON do conteúdo da técnica naquele instante — o mesmo raciocínio de `finding_revision.snapshot`,
+docs/data-model.md	existia antes desta migração, sem backfill nenhum. A alternativa considerada — linha explícita de
+docs/data-model.md	instante da publicação — a que o cliente de fato vê — e é `NULL` para `report_ready`, que não tem
+docs/data-model.md	mime separada — `avatar_mime` guarda o tipo detectado no upload, porque não há outro lugar para
+docs/data-model.md	o token em claro, expiração explícita, `used_at` marcado no resgate — em vez de um token assinado
+docs/data-model.md	que inclui uma revisão publicada do achado — junção de `generated_report` com `generated_report_revision`
+docs/data-model.md	separação por completude — a metodologia é um provável objeto composto por passos, e cada passo
+docs/data-model.md	só as escolhas opt-in por engajamento (hoje, LGPD e/ou GDPR) — NIST 800-53 nunca é uma linha aqui,
+docs/data-model.md	só ponto de entrada — nenhuma rota ou comando o chama ainda, o mesmo gancho pronto e endpoint
+docs/data-model.md	técnicas que o seed referenciaria — uma personalização não é revalidada contra um seed que não vai
+docs/data-model.md	um valor) e é sempre editável depois, a qualquer momento — inclusive depois da liberação, para
+docs/data-model.md	| Excluir Ativo com algum achado publicado | Recusado, sempre — `confirm` não sobrepõe |
+docs/data-model.md	— task TECHNIQUE-KEYWORDS, alimenta o filtro do cockpit), mapeamentos (`technique_mapping`, para
+docs/framework-format.md	   identidade reconcilia em vez de recusar — ver seção 4 —, adotado ou não, desde que a linha
+docs/framework-format.md	# PEART — Formato de catálogo de Framework
+docs/framework-format.md	apagado — a linha e a cobertura sobrevivem, só some da checklist ativa —; um teste de caso removido
+docs/implementation-plan.md	"Low" ficava literalmente invisível contra o fundo azul do cabeçalho — um bug pré-existente que só
+docs/implementation-plan.md	# PEART — Plano de implementação
+docs/implementation-plan.md	Nenhuma bloqueia a geração de relatório, mas "severidade autorada pelo pentester" — o mesmo princípio
+docs/implementation-plan.md	de severidade por herança de CSS, colapsando a caixa de cor sem afetar o tamanho do texto — a letra
+docs/implementation-plan.md	específico (exclusão do último administrador), mas a raiz era sistêmica — praticamente todo
+docs/implementation-plan.md	instalação deve trazer três perfis prontos (executivo, técnico completo, reteste) — isso nunca foi
+docs/implementation-plan.md	metade da promessa até a 15.7 — a cópia existia e era editável nos metadados, mas não no conteúdo
+docs/implementation-plan.md	nenhum além das próprias flags, então `make backup` produzia um artefato só com o banco — sem as
+docs/implementation-plan.md	que já vale para cadeia de ataque — fica sem rota própria para achado avulso até a 9.19 existir.
+docs/implementation-plan.md	que tem `internal/portal/handlers_auth.go` completo — e `cmd/peart` nunca ganhou um comando `serve`;
+docs/implementation-plan.md	voltar atrás — `ListTestCases` só retorna `is_active = 1`, então o test case simplesmente
+docs/implementation-plan.md	yet". A superfície interna nunca ganhou rota de login própria — ao contrário do portal (Fase 6),
+docs/implementation-plan.md	| 15.6 | Editar achado sem sair da listagem | `web/js/components/findings-list.js` | Botão Editar por linha monta `<peart-finding-editor>` no lugar da linha — o mesmo elemento que `finding.html` já monta sozinho, sem alteração nenhuma nele; fechar recarrega a lista inteira |
+docs/implementation-plan.md	| 16.2 | Avatar no perfil próprio | `internal/httpapi/user_avatar.go`, `web/js/api.js`, `web/js/components/profile.js` | `PUT`/`DELETE /auth/avatar`, novas, self-service — o mesmo formato de `PATCH /auth/password` e `PATCH /auth/locale` — deixam qualquer conta, não só admin, definir o próprio avatar; a rota `AdminOnly()` existente (tarefa 11.6) recusava até o próprio dono |
+docs/prd.md	# PEART — Pentest Execution And Reporting Tool
+docs/prompts.md	# PEART — Prompts de implementação
+docs/prompts.md	> "nada compartilhado além dos tokens CSS" — é literal, não uma meta aproximada.
+docs/prompts.md	> A camada de domínio já existe inteira — `CreateAttackChain`, `AddAttackChainStep`,
+docs/prompts.md	> Uma migration nova insere os três perfis que `docs/prd.md` seção 10 promete de fábrica —
+docs/prompts.md	> `ListAttackChains`, `ListAttackChainSteps` — e hoje só é chamada por `cmd/peart/seed.go`. Rotas:
+docs/prompts.md	> `api/openapi-portal.yaml`, nunca reaproveitando `web/js/api.js`. O critério de aceite da tarefa —
+docs/prompts.md	> ainda não é "gerado". `GET /audit-events` é paginado e só leitura — a auditoria continua
+docs/prompts.md	> auditoria de acesso e recuperação de panic — equivalentes aos de `internal/httpapi/middleware.go`,
+docs/prompts.md	> autorizado) não pede a senha atual, mas encerra toda sessão existente do usuário afetado — do
+docs/prompts.md	> equivalente para o portal — decida se ele nasce dentro de `internal/webtest` ou como pacote
+docs/prompts.md	> executivo, técnico completo, reteste — com `is_builtin = 1`. Rotas HTTP: `GET`/`POST
+docs/prompts.md	> expurgo, nenhuma consulta pode devolver dado do engajamento, e a auditoria registra a operação —
+docs/prompts.md	> quem edita, lista de campos alterados, nem evidência original — só as renditions já com a redação
+docs/security-verification.md	# PEART — Verificação de segurança
+docs/security-verification.md	Esta seção é majoritariamente imposta por configuração de CI/release, não por função de teste Go —
+docs/security-verification.md	Isto não é uma alegação de que o sistema é seguro ou auditado — apenas de que, nesta data, toda
+docs/security-verification.md	TOTP — o portal os serve diretamente e nunca detém a identidade mestra — provado pelos testes já
+docs/security-verification.md	cada teste citado prova, nada além disso — e, onde a leitura de `docs/security.md` linha a linha
+docs/security-verification.md	de teste no repositório — o mesmo espírito de `spec-diff` e `i18n-check`: o documento não pode divergir do
+docs/security-verification.md	essa política — ele responde a uma pergunta diferente: **para cada requisito, qual teste, executável
+docs/security-verification.md	| Backup cifrado por padrão, sem opção de desligar (task C-01) | `TestBackupRequiresMasterIdentity`, `TestBackupArtifactIsEncryptedNotPlainGzip`, `TestRestoreDatabaseRejectsWrongMasterIdentity` (internal/store/backup_test.go) | `Backup` recusa rodar sem uma identidade mestra; o artefato produzido não é um gzip legível em claro (falha `gzip.NewReader`, começa com o cabeçalho STREAM do `age`); restaurar com a identidade errada falha em vez de devolver lixo. Fecha a lacuna que `docs/adr/0016` registrava — ver o próprio ADR, atualizado. |
+docs/security-verification.md	| Camada 1 — HTML gerado não emite referência externa | `TestGenerateHTMLNeverEmitsNetworkOrFileReference` (internal/report/html_test.go) | O HTML produzido pelo gerador de relatório não contém nenhuma referência de rede ou de arquivo fora dos assets locais resolvidos. |
+docs/security-verification.md	| Camada 2 — `url_fetcher` do sidecar rejeita esquema de rede e `file://` fora do diretório do job | `test_network_schemes_are_refused`, `test_a_url_with_no_scheme_is_refused`, `test_file_url_with_a_host_is_refused`, `test_a_path_that_does_not_exist_is_refused`, `test_an_absolute_path_outside_the_job_is_refused`, `test_a_path_that_climbs_out_and_back_is_refused`, `test_a_symlink_inside_the_job_pointing_out_is_refused`, `test_a_directory_is_refused`, `test_the_job_root_itself_is_refused`, `test_a_symlink_inside_the_job_pointing_inside_is_allowed`, `test_a_contained_file_is_returned_with_its_mime_type` (render/test_app.py) | `make_url_fetcher` é exercitado contra URL hostil, pela suíte própria do sidecar, que roda no grupo `check-render` do portão. Recusa: todo esquema de rede, URL sem esquema, `file://` com host, caminho inexistente, caminho absoluto fora do job, caminho que sai do job e volta, link simbólico dentro do job apontando para fora, diretório, e a própria raiz do job. Aceita: link simbólico que aponta para dentro, e arquivo contido, com o tipo MIME certo. As duas últimas importam tanto quanto as recusas, porque um fetcher que recusasse tudo satisfaria uma lista só de recusas sem servir o relatório. Esta é a camada 2 de três, e `docs/adr/0005` registra que ela não é a defesa principal: a CVE-2025-68616 mostrou esta camada falhando em silêncio uma vez. |
+docs/security-verification.md	| Camada 3 — o sidecar é alcançável sem afrouxar o isolamento, pelo descritor que a unit de socket entrega (ADR 0020) | `TestSidecarServesOnTheSocketItWasHanded`, `TestSidecarStillBindsItsOwnPortWithoutActivation` (internal/report/sidecar_socket_test.go) | O `app.py` atende requisições num socket que já estava ouvindo quando lhe foi entregue por `LISTEN_FDS`, e volta a fazer `bind` por conta própria quando nenhum descritor é passado. O que os testes **não** provam é o lado do systemd: que o filtro `IPAddressDeny=any` não alcance o socket criado fora do cgroup da unit não é verificável na máquina de desenvolvimento, e a verificação é do operador na primeira instalação (`handbook/installation/verifying.md`). |
+docs/security-verification.md	| Camada 3 — processo de renderização sem saída de rede | Verificação: teste vivo (pentest) / configuração de infraestrutura, ainda pendente — é uma propriedade do Compose (`internal: true`) ou da unit do systemd (`PrivateNetwork=yes`), não algo que um teste de unidade Go ou Python confirme. |
+docs/security-verification.md	| Cifragem de arquivo por construção de fluxo revisada (age), autenticada | `TestEncryptFileThenDecryptFileRoundTrips`, `TestEncryptFileThenDecryptFileRoundTripsLargerThanReadBuffer`, `TestDecryptFileRejectsTamperedCiphertext`, `TestDecryptFileRejectsWrongIdentity` (internal/crypto/file_test.go) | Ida e volta preserva o conteúdo, inclusive maior que o buffer de leitura; um ciphertext adulterado ou decifrado com a identidade errada é recusado — a autenticação da construção `age` está ativa, não é só cifragem sem integridade. |
+docs/security-verification.md	| Comparação de hash em tempo constante | Verificação: código citado, não teste dedicado — `VerifyPassword` (internal/auth/password.go) usa `subtle.ConstantTimeCompare`; `VerifyTOTP` e `RecoveryCodeMatches` (internal/auth/totp.go) e `TokenMatches` (internal/auth/session.go) fazem o mesmo para código TOTP, código de recuperação e hash de sessão. Nenhum teste mede tempo de execução (o que seria estatisticamente frágil); a garantia vem de revisão de código nesse ponto específico. |
+docs/security-verification.md	| Cookie `Secure` reflete o transporte real (HTTP local × HTTPS) | `TestNewSessionCookieSecureFlagMatchesTransport` (internal/auth/session_test.go) | O atributo `Secure` do cookie de sessão segue o parâmetro de transporte, não um valor fixo — evita o problema documentado em `CLAUDE.md` de o Safari descartar cookie `Secure` em `http://localhost`. |
+docs/security-verification.md	| Código de recuperação resgatável no login, uso único mesmo sob concorrência (task C-05, contrato já previsto em api/openapi.yaml) | `TestConsumeRecoveryCodeMarksUsedAndReturnsTrue`, `TestConsumeRecoveryCodeSameCodeTwiceFailsSecondTime`, `TestConsumeRecoveryCodeWrongCodeReturnsFalseNoWrite`, `TestConsumeRecoveryCodeConcurrentConsumptionOnlyOneWins` (internal/store/recovery_code_test.go); `TestCompleteTOTPWithValidRecoveryCodeEstablishesSession`, `TestCompleteTOTPWithRecoveryCodeIsSingleUse`, `TestCompleteTOTPWithWrongRecoveryCodeFailsGeneric`, `TestEnrollThenLoginWithRecoveryCodeOverHTTP` (internal/httpapi/auth_test.go) | Um código real e não usado estabelece sessão em `POST /auth/totp`, via `recovery_code` em vez de `code`; o mesmo código apresentado de novo, ou um código nunca emitido, falha com o mesmo erro genérico que um código TOTP errado já dá. O `UPDATE ... WHERE used_at IS NULL` com checagem de linhas afetadas garante uso único mesmo sob duas requisições concorrentes apresentando o mesmo código — provado com goroutines reais, não só sequencialmente. O teste de ponta a ponta inscreve uma conta de verdade, pega um dos códigos que a inscrição de fato devolve, e loga com ele pela rota HTTP real. |
+docs/security-verification.md	| Escopo obrigatório / sem referência direta a objeto (invariante 1) | `TestGetFindingByIdentifierFromAnotherEngagementIsNotFound` (internal/httpapi/finding_test.go), `TestGetEvidenceRenditionNonMemberGetsNotFoundNotForbidden` (internal/httpapi/evidence_test.go), `TestUpdateAttackChainNonMemberGetsNotFound` (internal/httpapi/attackchain_test.go), `TestListCoverageNonMemberGetsNotFoundNotForbidden` (internal/httpapi/coverage_test.go), `TestGetEngagementNonMemberGetsNotFoundNotForbidden` (internal/httpapi/engagement_test.go) | Acessar um recurso de um engajamento ao qual o ator não pertence retorna 404, nunca 403 — a existência do recurso não vaza, e o escopo é aplicado na consulta, não depois dela. O mesmo padrão (`...NonMemberGetsNotFoundNotForbidden` ou `...FromAnotherEngagement...`) se repete em mais de vinte testes por `internal/httpapi/*_test.go` (retest, report, asset, publish, framework, mapeamento de severidade); os cinco acima são a amostra citada pela tarefa que originou este documento. |
+docs/security-verification.md	| Evidência com arquivo ausente aparece como marcador visual, nunca como erro | Verificação: pendente de teste dedicado — não foi localizado teste que force um arquivo de evidência ausente e afirme a apresentação de um marcador em vez de um erro, na interface ou no relatório gerado. |
+docs/security-verification.md	| Falha de renderização legível no journal sem vazar nada ao chamador | `TestRenderFailureNamesItselfInTheLog` (internal/report/sidecar_job_test.go) | Um job cujo `index.html` é ilegível faz o sidecar responder 500 genérico, sem caminho nem toolchain no corpo, e registrar localmente a classe da exceção e o caminho — um `PermissionError` diz que é um `PermissionError`. |
+docs/security-verification.md	| HTML bruto tokenizado como texto, não interpretado nem omitido (4.1, 4.3 — a armadilha do goldmark) | `TestPayloadHTML` (internal/content/corpus_test.go) | Para cada payload do corpus marcado `preserve` nos contextos `html`/`pdf_html`, o texto sobrevive íntegro no HTML de saída **e** nenhuma tag interpretável aparece na árvore resultante — as duas metades da regra da seção 4.1, verificadas juntas, o que pega exatamente o modo em que uma biblioteca de Markdown com "unsafe" desligado silenciosamente descarta o HTML bruto em vez de escapá-lo. |
+docs/security-verification.md	| Portal: campo `internal_only` nunca é carregado do banco (não é filtrado depois) | `TestGetFindingNeverTouchesInternalOnlyColumns` (internal/portal/read_test.go), `TestFieldVisibilityNeverExposesInternalOnlyEvenIfConfigured` (internal/portal/read_test.go), `TestFindingDetailNeverExposesInternalOnlyContent` (internal/portaltest/browser_test.go, teste de navegador ponta a ponta) | A consulta do portal para um achado nunca inclui as colunas `*_internal_only` na projeção SQL — não é uma questão de o template esconder o campo depois. |
+docs/security-verification.md	| Regra generativa do que se audita, aplicada aos eventos concretos listados na política | `TestGetEngagementRecordsAuditOnSuccess`, `TestGetEngagementRecordsAuditOnDenial`, `TestGetFindingRecordsAuditOnSuccess`, `TestGetFindingRecordsAuditOnDenial`, `TestGetReportContentRecordsAuditOnSuccessAndDenial` (internal/portal/read_test.go, internal/portal/download_test.go) | Acesso do cliente a engajamento, a achado e a relatório é auditado tanto no sucesso quanto na negação — a categoria 2 da regra ("muda o que o cliente enxerga") aplicada ao acesso de leitura em si. |
+docs/security-verification.md	| Renditions client-facing guardadas em texto claro, por desenho (7.1, 13, task C-03) | `TestGenerateRenditionsCreatesFileAndRow` (internal/store/rendition_test.go), `TestGetRenditionContentRefusesEncryptedArtifact` (internal/portal/download_test.go) | `r.EncScheme` é `"none"`, nunca cifrado: o portal não tem identidade mestra e precisa ler o arquivo diretamente (comentário do próprio teste). O segundo teste confirma o reverso: se uma rendition estivesse cifrada, o portal a recusaria em vez de decifrá-la — nunca teve essa capacidade. Não é mais tratado como divergência: `docs/adr/0008` e `docs/security.md` seções 7.1/13 foram corrigidos para descrever isto como o design real. |
+docs/security-verification.md	| Rotação do identificador de sessão na autenticação | Verificação: pendente — não há teste dedicado. `CreateSession` (internal/store/session_test.go) sempre gera um identificador novo por chamada, e não existe, na arquitetura atual, uma sessão pré-autenticação que seria "promovida" (o que tornaria fixação estruturalmente improvável), mas isso não está provado por teste. |
+docs/security-verification.md	| Segredo TOTP de conta de portal permanece em claro, por desenho (ADR 0009, ADR 0007) | `TestGetPortalCredentialReturnsSecretAsStored` (internal/store/account_test.go), `TestPortalTOTPSecretStaysPlaintextAndLoginStillWorks` (internal/portal/handlers_test.go) | O portal nunca detém a identidade mestra; cifrar para uma identidade que o próprio verificador não possui tornaria o segundo fator do portal irrecuperável. `totp_secret_enc` de uma conta de portal é devolvido exatamente como gravado, e o login TOTP do portal continua funcionando — não é uma lacuna, é a assimetria que o ADR agora documenta explicitamente. |
+docs/security-verification.md	| Sem `<script>` inline, sem manipulador de evento inline (arquitetura, não configuração) | O `Watcher` de `internal/webtest` e `internal/portaltest` (internal/webtest/watch.go) falha qualquer teste de navegador que observe uma violação real de CSP no console do Chrome — é a verificação viva, contra o navegador real, não uma varredura estática isolada. Complementado por `TestShellHTMLHasNoInlineScriptsOrHandlers` (internal/httpapi) e `TestNoPageHasInlineScriptsOrHandlers` (web/portal/embed_test.go), que varrem o HTML embutido por fonte. | Nenhuma página servida contém `<script>` inline (além do bloco de importmap, isento por desenho) nem atributo `onXxx=`; e nenhum teste de navegador, ao longo de toda a suíte, jamais observou uma violação de CSP real. |
+docs/security-verification.md	| Sessão invalidada em desativação de conta | Comportamento de `DeactivateAccount` (internal/store/account.go) — não há teste de tabela dedicado listado aqui; ver `TestSetPasswordUpdatesHashAndRevokesSessions` para o padrão equivalente de revogação em transação. Verificação: pendente de um teste próprio para este caminho específico. |
+docs/security-verification.md	| Tempo de resposta não permite enumeração de conta | Verificação: teste vivo (pentest), ainda pendente — nenhum teste mede diferença de tempo entre os três casos acima; seria um teste estatisticamente frágil em CI. |
+docs/security-verification.md	| Token armazenado apenas como hash | `TestCreateSessionThenGetByTokenHashRoundTrips`, `TestGetSessionByTokenHashScopesToSurface` (internal/store/session_test.go) | A sessão é recuperada pelo hash do token, nunca pelo valor em claro — o esquema de armazenamento não guarda o token original. |
+docs/security-verification.md	| Versão mínima do WeasyPrint verificada em runtime, não só declarada | `TestMeetsMinVersion`, `TestClient_CheckVersion` (internal/report/render_test.go) — já citados na seção 6 | A verificação acontece a cada renderização, não uma vez na documentação. |
+docs/security-verification.md	— o objetivo dela é justamente dizer onde não há controle técnico. A seção 14 descreve processo
+docs/security.md	# PEART — Segurança
+docs/security.md	adicione a linha correspondente lá — com o teste real ou com "pendente".
+docs/security.md	conta de cliente rebaixa para senha-somente em vez de forçar reenrolamento — a conta continua ativa
+docs/security.md	uma conta de cliente fica em claro no banco do portal, exatamente como uma rendition de evidência —
+docs/ux-flows.md	# PEART — Fluxos de interface

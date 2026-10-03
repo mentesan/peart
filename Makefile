@@ -274,6 +274,22 @@ line-length: ## 120 columns on every .go line not grandfathered in .line-length-
 		exit 1; \
 	fi
 
+.PHONY: emdash-baseline
+emdash-baseline: ## Regenerate .emdash-allow from the current tree (only ever to shrink it)
+	@{ \
+		echo "# Grandfathered em-dashes in docs/ Portuguese prose (see the Makefile's 'emdash-guard')."; \
+		echo "# One signature per inherited line, <relative path>\t<raw line text>, sorted and unique --"; \
+		echo "# never by line number, which shifts on any unrelated edit. This list only shrinks: editing"; \
+		echo "# an inherited line changes its text and so removes its signature, and the line is then"; \
+		echo "# judged by the rule like any other (the ratchet). Converting the 126 at once was not the"; \
+		echo "# plan: the right replacement differs sentence by sentence, so whoever edits a paragraph"; \
+		echo "# converts that paragraph's dash."; \
+		grep -n '—' $(EMDASH_DOCS) 2>/dev/null \
+			| awk -F: '{ file=$$1; content=$$0; sub(/^[^:]*:[^:]*:/, "", content); print file "\t" content }' \
+			| sort -u; \
+	} > $(EMDASH_ALLOW)
+	@echo "emdash-baseline: $$(grep -vc '^#' $(EMDASH_ALLOW)) signature(s) in $(EMDASH_ALLOW)"
+
 .PHONY: line-length-baseline
 line-length-baseline: ## Regenerate .line-length-allow from the current tree
 	@{ \
@@ -551,8 +567,24 @@ click-guard: ## Fail on a bare chromedp.Click in any of the three browser suites
 		exit 1; \
 	fi
 
+# EMDASH_DOCS is the internal Portuguese prose this guard reaches beyond the handbook, and
+# EMDASH_ALLOW is the signature baseline that grandfathers what was already there.
+#
+# docs/*.md and not docs/ recursively: the glob is the scope the task set, and it is where the 126
+# inherited occurrences were measured. docs/adr/ carries dashes of its own and is deliberately left
+# out of this round rather than swept in without being counted.
+#
+# A signature baseline and never a count: a count per file would let one occurrence be swapped for
+# another on the same line, or anywhere in the same file, with nobody failing. The signature is
+# <relative path><tab><raw line text>, the same shape .line-length-allow uses and for the same
+# reason -- a line number shifts on any unrelated edit, so a baseline keyed by one is a baseline
+# that rots. Editing an inherited line changes its text, which removes its signature, which puts the
+# line under the rule: that is the ratchet, and the list only shrinks.
+EMDASH_DOCS := docs/*.md
+EMDASH_ALLOW := .emdash-allow
+
 .PHONY: emdash-guard
-emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
+emdash-guard: ## Fail on an em-dash in Portuguese prose: the handbook outright, docs/ above its baseline
 	@hits=$$(grep -rn '—' handbook --include='*.pt.md' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "an em-dash in the handbook's Portuguese prose (see the Makefile's 'emdash-guard' target):"; \
@@ -564,6 +596,27 @@ emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
 		echo; \
 		echo "English pages are not checked: they use both forms today, and settling that is its own"; \
 		echo "discussion."; \
+		exit 1; \
+	fi
+	@current=$$(grep -n '—' $(EMDASH_DOCS) 2>/dev/null \
+		| awk -F: '{ file=$$1; content=$$0; sub(/^[^:]*:[^:]*:/, "", content); print file "\t" content }' \
+		| sort -u); \
+	baseline=$$(grep -v '^#' $(EMDASH_ALLOW) 2>/dev/null | sort -u); \
+	if [ -z "$$current" ]; then new=""; \
+	else new=$$(comm -23 <(printf '%s\n' "$$current") <(printf '%s\n' "$$baseline")); fi; \
+	if [ -n "$$new" ]; then \
+		echo "an em-dash in docs/ Portuguese prose, not grandfathered in $(EMDASH_ALLOW):"; \
+		printf '%s\n' "$$new" | sed 's/^/  /'; \
+		grep -n '—' $(EMDASH_DOCS) 2>/dev/null | grep -F -f <(printf '%s\n' "$$new" | cut -f2-) \
+			| sed 's/^/  at /' || true; \
+		echo "punctuate with a comma, a semicolon, parentheses or a colon: each says something the dash"; \
+		echo "leaves to the reader, and the dash is a recognisable marker of generated prose, which is"; \
+		echo "the whole reason this guard exists."; \
+		echo; \
+		echo "The 126 occurrences already in docs/ are inherited, one signature per line in"; \
+		echo "$(EMDASH_ALLOW), and are not converted in bulk: the right replacement differs sentence by"; \
+		echo "sentence. If the line above is one of those, you edited it, which removed its signature --"; \
+		echo "convert that one dash and the baseline shrinks by one. That ratchet is the design."; \
 		exit 1; \
 	fi
 
@@ -1590,6 +1643,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red emdash-guard "an em-dash in the handbook's Portuguese prose"; restore $$f; green emdash-guard; \
 	fi; \
 	verdict emdash-guard "an em-dash in a Portuguese page"; \
+	if ready emdash-guard; then \
+	f=docs/prd.md; save $$f; \
+	printf 'Uma frase nova — com travessao.\n' >> $$f; \
+	red emdash-guard "not grandfathered in .emdash-allow"; restore $$f; green emdash-guard; \
+	fi; \
+	verdict emdash-guard "an em-dash in docs/ beyond its baseline"; \
 	if ready portal-guard; then \
 	f=api/openapi-portal.yaml; save $$f; \
 	printf '  /zz-guards-selftest:\n    put:\n      summary: selftest\n' >> $$f; \
