@@ -413,6 +413,27 @@ não que o ambiente estava lento. Qual espera é a pergunta aberta. Um detalhe a
 duas: o log de 30/09 traz `profile-dirs=1631` e o de 05/10 traz `profile-dirs=0`, o que é mais um
 argumento contra causa ambiental única.
 
+### `TestPainelResumeCardShrinksBesideActionsColumnOverBrowser` (`internal/webtest`, 2026-10-05)
+
+**Sem categoria fechada**, e o segundo nome da mesma família do caso acima.
+
+Uma ocorrência, em cima de `769030a`, às 61,56s em `engagement_panel_resume_test.go:163` com
+`chromedp.Run: context deadline exceeded` contra o teto de 60s. A segunda rodada do portão no mesmo
+commit passou em 2,27s.
+
+As medições que cercaram a causalidade: 115 logs de portão no histórico, com 95 PASS deste teste e um
+único FAIL, o desta rodada; dez rodadas isoladas verdes, 10,3s somados; vinte rodadas sob carga
+deliberada (oito laços `yes`) verdes, 26,8s somados, com a média de um minuto chegando a 26,68; e
+nenhuma sobreposição com o commit, que toca a rota de conteúdo de evidência e uma linha de
+`storeErrorProblem`, enquanto o arquivo do teste não menciona evidência.
+
+Fica sem categoria pela mesma razão do caso acima: a contenção foi reproduzida e a falha não
+apareceu, que é o que a categoria 2 exige para fechar. Com dois nomes, a assinatura compartilhada já é
+o achado: reprova exatamente em cima do teto, nunca abaixo dele, sem dispersão de duração, e com tempo
+normal de poucos segundos. Vale aqui o que a seção acima conclui, que o que não resolveu foi uma
+espera, e qual espera continua sendo a pergunta aberta. O terceiro nome que aparecer com essa
+assinatura deve ser lido como medição da família, não como caso novo.
+
 ## O buraco que deixou o teste quebrado invisível (task CI-HTTPAPI-BROWSER-GAP, 2026-09-08)
 
 Consertar `TestAPIClientHandlesCSRFPaginationAndProblemJSON` (acima) resolveu o sintoma, não a
