@@ -597,7 +597,7 @@
   "findingPublish.unchanged": "Nenhuma alteração de conteúdo; nenhuma revisão nova foi criada.",
   "findingTechniques.linkedOnCreate": "Vinculada quando o achado for criado",
   "findingTechniques.primaryHint": "a primeira é a principal — governa qual aba é editável",
-  "findingsList.backToListButton": "Voltar à lista",
+  "findingsList.backToOverviewButton": "Visão geral",
   "findingsList.clearAssetFilter": "Remover o filtro de ativo",
   "findingsList.collapseButton": "Recolher",
   "findingsList.declarationMark": "Declaração do cliente",

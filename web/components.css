@@ -2953,13 +2953,36 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   }
 }
 
+/* The way back to the overview table, in every layout.
+
+   It used to be display:none above 900px, and the reason was sound at the time: the list column
+   stays visible beside the detail up there, so "back" had no obvious destination. What that missed
+   is that the overview table is a different thing from the list column, it is the only place the
+   eleven headers live, and four of them are what order the whole list. Hidden, opening a finding
+   cost the ability to reorder until the page was reloaded.
+
+   Above the breakpoint it carries its label, because up there the list never left the screen and
+   "back" would not describe what happens: the control clears the selection and the overview table
+   is what replaces the detail. Below it, where the detail took the whole screen, the glyph alone is
+   the familiar gesture and the label is only for assistive technology, which reads the same
+   destination either way. flex: none so the heading beside it never squeezes it. */
 .peart-findings-detail-back {
-  display: none;
+  display: inline-flex;
+  flex: none;
+}
+
+@media (min-width: 901px) {
+  .peart-findings-detail-back {
+    width: auto;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 900px) {
-  .peart-findings-detail-back {
-    display: inline-flex;
+  .peart-findings-detail-back-label {
+    display: none;
   }
 }
 

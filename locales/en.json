@@ -597,7 +597,7 @@
   "findingPublish.unchanged": "No content change; no new revision was created.",
   "findingTechniques.linkedOnCreate": "Linked when the finding is created",
   "findingTechniques.primaryHint": "the first is the primary one — it governs which tab is editable",
-  "findingsList.backToListButton": "Back to list",
+  "findingsList.backToOverviewButton": "Overview",
   "findingsList.clearAssetFilter": "Remove the asset filter",
   "findingsList.collapseButton": "Collapse",
   "findingsList.declarationMark": "Client declaration",

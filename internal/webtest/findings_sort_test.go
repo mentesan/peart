@@ -5,6 +5,7 @@ package webtest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -530,5 +531,217 @@ func TestChangingTheOrderDoesNotRedoTheHeaderRollup(t *testing.T) {
 		t.Errorf("changing the order ran the header rollup %d time(s), want 0: those counts are per"+
 			" severity over the whole engagement and do not depend on order, and the rollup walks every"+
 			" page to build them", counted.Calls)
+	}
+}
+
+// overviewOnScreen reports whether the overview table, and so its sortable headers, is rendered.
+func overviewOnScreen(ctx context.Context, t *testing.T) bool {
+	t.Helper()
+	var headers int
+	if err := chromedp.Run(ctx, chromedp.Evaluate(
+		`document.querySelectorAll("peart-findings-list thead th").length`, &headers)); err != nil {
+		t.Fatalf("count the headers: %v", err)
+	}
+	return headers > 0
+}
+
+// TestTheOverviewIsReachableFromTheDetailInTheWideLayout is task
+// THE-OVERVIEW-IS-REACHABLE-IN-EVERY-LAYOUT, and it runs wide on purpose: the narrow layout already
+// had this and the wide one did not.
+//
+// Above 900px the control was display:none, on the sound-sounding ground that the list column stays
+// visible beside the detail so "back" had nowhere to go. What that missed is that the overview table
+// is not the list column: it is the only place the eleven headers live, and four of them order the
+// whole list. So opening a finding cost the ability to reorder until the page was reloaded, which is
+// the flow this exists to unblock: triage by severity, open a finding, work on it, then go and check
+// deadlines by Atraso.
+//
+// One test for the whole sequence, because the sequence is the property. Each step alone would pass
+// against a control that reached the overview and lost the order, or kept the order and refused a
+// new one.
+func TestTheOverviewIsReachableFromTheDetailInTheWideLayout(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	worst := seedPastOnePage(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	// Comfortably past the 900px breakpoint, so the control is being read in the layout where it
+	// used to be hidden rather than in the one that always had it.
+	if err := chromedp.Run(ctx, chromedp.EmulateViewport(1400, 900)); err != nil {
+		t.Fatalf("widen the viewport: %v", err)
+	}
+	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
+		t.Fatalf("open the findings screen: %v", err)
+	}
+
+	before := readRows(ctx, t)
+	if err := chromedp.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
+		t.Fatalf("sort by severity: %v", err)
+	}
+	if first := readRows(ctx, t).IDs[0]; first != worst {
+		t.Fatalf("the first row after sorting by severity is %s, want the worst finding %s: this test"+
+			" is not starting from the state it means to", first, worst)
+	}
+
+	if err := chromedp.Run(ctx,
+		ClickWhenStill(`peart-findings-list .peart-findings-overview-row`),
+		WaitFor("the finding to open in the detail pane", `({
+			done: !!document.querySelector("peart-finding-editor .peart-finding-id-chip"),
+			seen: {chip: document.querySelector(
+				"peart-finding-editor .peart-finding-id-chip")?.textContent?.trim() ?? "(none)"},
+		})`),
+	); err != nil {
+		t.Fatalf("open a finding: %v", err)
+	}
+	if overviewOnScreen(ctx, t) {
+		t.Fatal("the overview table is on screen with a finding open. That is not what this screen" +
+			" does today, and if it became so, criterion 6 of THE-HEADERS-ORDER-THE-WHOLE-LIST turned" +
+			" reachable and should be asserted directly")
+	}
+
+	// Criterion 1: the control exists up here and leads to the overview.
+	if err := chromedp.Run(ctx,
+		ClickWhenStill(`peart-findings-list .peart-findings-detail-back`),
+		WaitFor("the overview table to come back", `({
+			done: document.querySelectorAll("peart-findings-list thead th").length > 0,
+			seen: {headers: document.querySelectorAll("peart-findings-list thead th").length},
+		})`),
+	); err != nil {
+		t.Fatalf("reach the overview from the detail in the wide layout: %v", err)
+	}
+
+	// Criterion 4: the selection is cleared, which is why the overview is what appears. Measured
+	// rather than assumed, because it is the contract that keeps one piece of state deciding one
+	// thing.
+	var stillOpen bool
+	if err := chromedp.Run(ctx, chromedp.Evaluate(
+		`!!document.querySelector("peart-finding-editor")`, &stillOpen)); err != nil {
+		t.Fatalf("read the detail pane: %v", err)
+	}
+	if stillOpen {
+		t.Error("a finding is still open after reaching the overview: the control clears the selection," +
+			" and the overview appearing at all depends on nothing being selected")
+	}
+
+	// Criterion 2: the order chosen before opening is still in force.
+	back := readHeaders(ctx, t)
+	if back.AriaSort["severity"] != "descending" {
+		t.Errorf("the announced order after coming back is %v, want severity still descending", back.AriaSort)
+	}
+	if first := readRows(ctx, t).IDs[0]; first != worst {
+		t.Errorf("the first row after coming back is %q, want the worst finding %s", first, worst)
+	}
+
+	// Criterion 3: and a different order can now be asked for, which is what the ticket exists for.
+	if err := chromedp.Run(ctx, sortByHeader("display_id", worst)); err != nil {
+		t.Fatalf("change the order after coming back: %v", err)
+	}
+	after := readRows(ctx, t)
+	if after.IDs[0] == worst {
+		t.Errorf("the first row is still %s after asking for display_id order: reaching the overview"+
+			" is only worth something if the headers there work", worst)
+	}
+	if got := readHeaders(ctx, t).AriaSort["display_id"]; got != "ascending" {
+		t.Errorf("aria-sort on the identifier column is %q after the second sort, want \"ascending\"", got)
+	}
+}
+
+// TestTheOverviewControlIsNamedAndReachableByKeyboard is criteria 5 and 6.
+//
+// The name is the destination and not the gesture: above 900px the list never left the screen, so
+// "back" would describe nothing a reader can see, while the overview is exactly where the control
+// goes. The same name serves both layouts, because the destination is the same in both; what differs
+// is whether the word is painted beside the glyph.
+func TestTheOverviewControlIsNamedAndReachableByKeyboard(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	if err := chromedp.Run(ctx, chromedp.EmulateViewport(1400, 900)); err != nil {
+		t.Fatalf("widen the viewport: %v", err)
+	}
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		WaitFor("the findings table to be on screen", `({
+			done: document.querySelectorAll(
+				"peart-findings-list .peart-findings-overview-row").length > 0,
+			seen: {rows: document.querySelectorAll(
+				"peart-findings-list .peart-findings-overview-row").length},
+		})`),
+		ClickWhenStill(`peart-findings-list .peart-findings-overview-row`),
+		WaitFor("the finding to open", `({
+			done: !!document.querySelector("peart-findings-list .peart-findings-detail-back"),
+			seen: {control: !!document.querySelector("peart-findings-list .peart-findings-detail-back")},
+		})`),
+	); err != nil {
+		t.Fatalf("open a finding: %v", err)
+	}
+
+	var named struct {
+		Label   string `json:"label"`
+		Tag     string `json:"tag"`
+		Visible bool   `json:"visible"`
+		Text    string `json:"text"`
+	}
+	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+		const b = document.querySelector("peart-findings-list .peart-findings-detail-back");
+		const box = b.getBoundingClientRect();
+		return {
+			label: b.getAttribute("aria-label") ?? "",
+			tag: b.tagName.toLowerCase(),
+			visible: box.width > 0 && box.height > 0,
+			text: b.querySelector(".peart-findings-detail-back-label")?.textContent?.trim() ?? "",
+		};
+	})()`, &named)); err != nil {
+		t.Fatalf("read the control: %v", err)
+	}
+	if !named.Visible {
+		t.Fatal("the control has no box in the wide layout, so nobody can click it")
+	}
+	if named.Tag != "button" {
+		t.Errorf("the control is a <%s>, want a button: that is what makes it focusable and operable"+
+			" from the keyboard without this component reimplementing either", named.Tag)
+	}
+	// The destination, not the gesture. A label reading "back" would be describing a movement the
+	// wide layout does not make, since the list column never left.
+	for _, want := range []string{named.Label, named.Text} {
+		if want == "" {
+			t.Errorf("the control has an empty name or label: %+v", named)
+			continue
+		}
+		if !strings.Contains(strings.ToLower(want), "overview") &&
+			!strings.Contains(strings.ToLower(want), "visão geral") {
+			t.Errorf("the control is named %q, which names neither the destination nor anything a"+
+				" reader could act on", want)
+		}
+	}
+
+	// Operated from the keyboard, not merely focusable: focus it and press Enter.
+	if err := chromedp.Run(ctx,
+		chromedp.Focus(`peart-findings-list .peart-findings-detail-back`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.activeElement?.classList?.contains("peart-findings-detail-back")`, &named.Visible),
+	); err != nil {
+		t.Fatalf("focus the control: %v", err)
+	}
+	if !named.Visible {
+		t.Fatal("the control did not take focus, so it cannot be reached by keyboard")
+	}
+	if err := chromedp.Run(ctx,
+		chromedp.KeyEvent("\r"),
+		WaitFor("the overview table to come back after Enter", `({
+			done: document.querySelectorAll("peart-findings-list thead th").length > 0,
+			seen: {headers: document.querySelectorAll("peart-findings-list thead th").length},
+		})`),
+	); err != nil {
+		t.Fatalf("activate the control from the keyboard: %v", err)
 	}
 }

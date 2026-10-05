@@ -1211,9 +1211,9 @@ export class PeartFindingsList extends BaseElement {
       <div class="peart-findings-detail-head">
         <button
           type="button" class="peart-button peart-button--secondary peart-findings-detail-back peart-findings-detail-arrow"
-          aria-label=${this.t("findingsList.backToListButton")}
+          aria-label=${this.t("findingsList.backToOverviewButton")}
           @click=${this._closeDetail}
-        >‹</button>
+        >‹<span class="peart-findings-detail-back-label">${this.t("findingsList.backToOverviewButton")}</span></button>
         ${this._detailCreateEl()?.renderAssetHeader() ?? ""}
         <span class="peart-findings-detail-grow"></span>
         <button
@@ -1236,9 +1236,9 @@ export class PeartFindingsList extends BaseElement {
       <div class="peart-findings-detail-head">
         <button
           type="button" class="peart-button peart-button--secondary peart-findings-detail-back peart-findings-detail-arrow"
-          aria-label=${this.t("findingsList.backToListButton")}
+          aria-label=${this.t("findingsList.backToOverviewButton")}
           @click=${this._closeDetail}
-        >‹</button>
+        >‹<span class="peart-findings-detail-back-label">${this.t("findingsList.backToOverviewButton")}</span></button>
         <div class="peart-findings-detail-nav">
           <button
             type="button" class="peart-button peart-button--secondary peart-findings-detail-arrow"
