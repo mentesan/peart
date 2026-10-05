@@ -72,7 +72,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo), errors.Is(err, store.ErrNoAccountAvatar),
 		errors.Is(err, store.ErrNoCoverImage), errors.Is(err, store.ErrNoHeaderImage),
-		errors.Is(err, store.ErrNoEngagementCoverImage), errors.Is(err, store.ErrNoEngagementHeaderImage):
+		errors.Is(err, store.ErrNoEngagementCoverImage), errors.Is(err, store.ErrNoEngagementHeaderImage),
+		errors.Is(err, store.ErrEvidenceFileMissing):
 		return NotFound("no such resource")
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")

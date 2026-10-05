@@ -15,6 +15,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -329,30 +330,113 @@ func (s *Store) ListEvidence(ctx context.Context, engagementID, findingID string
 	return items, nil
 }
 
-// WriteEvidenceContent decrypts the evidence identified by evidenceID, scoped to engagementID, and
-// streams the plaintext to dst. It returns the Evidence row so the caller has MIME and
-// OriginalFilename for the response headers without a second query.
-func (s *Store) WriteEvidenceContent(ctx context.Context, engagementID, evidenceID string, dst io.Writer, master *crypto.MasterIdentity, root string) (Evidence, error) {
+// ErrEvidenceFileMissing means the evidence row exists and the file it names is not on disk, the
+// state an incomplete restore leaves behind. It is its own sentinel rather than ErrNotFound
+// because the two are different facts about the installation: one says nobody ever stored this,
+// the other says something was lost. The HTTP layer currently answers both with the same 404, the
+// way it already does for ErrNoClientLogo and its siblings; keeping them apart here is what lets
+// that decision be revisited without touching this package.
+var ErrEvidenceFileMissing = errors.New("store: evidence file is missing from disk")
+
+// EvidenceContent is one evidence item resolved far enough to be certain it can be served: the row
+// is loaded, the engagement identity is unwrapped, and the file is open. Nothing has been
+// decrypted and nothing has been written.
+//
+// It exists so a caller writing to a network connection can commit response headers only after
+// every failure that is still reportable has already happened. Decryption failures found partway
+// through the stream remain unreportable, which is a property of streaming and not of this split.
+//
+// The caller owns the open file and must Close it on every path out, including the error path of
+// WriteTo.
+type EvidenceContent struct {
+	// Evidence is the row, so a caller has MIME and OriginalFilename without a second query.
+	Evidence Evidence
+
+	identity *crypto.EngagementIdentity
+	file     *os.File
+	describe string
+}
+
+// OpenEvidenceContent resolves the evidence identified by evidenceID, scoped to engagementID, and
+// opens its file without reading from it. A file that is not there comes back as
+// ErrEvidenceFileMissing; any other failure to open it (a mode that forbids reading, a directory
+// where the file should be) comes back as itself, because a misconfigured installation must not
+// read to a caller as a missing file.
+func (s *Store) OpenEvidenceContent(
+	ctx context.Context, engagementID, evidenceID string, master *crypto.MasterIdentity, root string,
+) (*EvidenceContent, error) {
+	describe := fmt.Sprintf("store: read content of evidence %s in engagement %s", evidenceID, engagementID)
+
 	e, err := s.GetEvidence(ctx, engagementID, evidenceID)
 	if err != nil {
-		return Evidence{}, err
+		return nil, err
 	}
 
 	identity, err := getEngagementIdentity(ctx, s.db, master, engagementID)
 	if err != nil {
-		return Evidence{}, fmt.Errorf("store: read content of evidence %s in engagement %s: %w", evidenceID, engagementID, err)
+		return nil, fmt.Errorf("%s: %w", describe, err)
 	}
 
 	f, err := os.Open(evidenceFilePath(root, e.StoragePath))
 	if err != nil {
-		return Evidence{}, fmt.Errorf("store: read content of evidence %s in engagement %s: open file: %w", evidenceID, engagementID, err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%s: open file: %w: %w", describe, ErrEvidenceFileMissing, err)
+		}
+		return nil, fmt.Errorf("%s: open file: %w", describe, err)
 	}
-	defer func() { _ = f.Close() }()
 
-	if err := crypto.DecryptFile(dst, identity, f); err != nil {
-		return Evidence{}, fmt.Errorf("store: read content of evidence %s in engagement %s: %w", evidenceID, engagementID, err)
+	// Opening is not enough to know the file can be served: on Unix a directory opens perfectly
+	// well and only fails on the first read, which for a caller already streaming is too late.
+	// Measured, not assumed: before this check a directory standing where the file should be
+	// produced 200 with an empty body, the exact failure this whole split exists to remove.
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s: stat file: %w", describe, err)
 	}
-	return e, nil
+	if !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, fmt.Errorf("%s: open file: not a regular file (mode %s)", describe, info.Mode())
+	}
+	return &EvidenceContent{Evidence: e, identity: identity, file: f, describe: describe}, nil
+}
+
+// Stream decrypts the open file and writes the plaintext to dst. This is the half that cannot
+// fail cleanly for a caller already on the wire, and the reason OpenEvidenceContent exists.
+//
+// Not named WriteTo: that name belongs to io.WriterTo, whose contract returns the byte count, and
+// go vet is right to refuse a method that wears the name without the shape.
+func (c *EvidenceContent) Stream(dst io.Writer) error {
+	if err := crypto.DecryptFile(dst, c.identity, c.file); err != nil {
+		return fmt.Errorf("%s: %w", c.describe, err)
+	}
+	return nil
+}
+
+// Close releases the open file. Safe to call after Stream, successful or not.
+func (c *EvidenceContent) Close() error {
+	return c.file.Close()
+}
+
+// WriteEvidenceContent decrypts the evidence identified by evidenceID, scoped to engagementID, and
+// streams the plaintext to dst. It returns the Evidence row so the caller has MIME and
+// OriginalFilename for the response headers without a second query.
+//
+// For a caller writing into a buffer, resolving and transmitting in one call is the right shape:
+// nothing is committed anywhere until the whole thing succeeded. A caller writing to a network
+// connection wants OpenEvidenceContent instead, so that a file it cannot open is still a clean
+// error rather than a truncated success.
+func (s *Store) WriteEvidenceContent(ctx context.Context, engagementID, evidenceID string, dst io.Writer, master *crypto.MasterIdentity, root string) (Evidence, error) {
+	c, err := s.OpenEvidenceContent(ctx, engagementID, evidenceID, master, root)
+	if err != nil {
+		return Evidence{}, err
+	}
+	defer func() { _ = c.Close() }()
+
+	if err := c.Stream(dst); err != nil {
+		return Evidence{}, err
+	}
+	return c.Evidence, nil
 }
 
 // DeleteEvidence removes the Evidence row identified by evidenceID, scoped to engagementID, and its

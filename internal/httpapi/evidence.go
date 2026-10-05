@@ -323,11 +323,18 @@ func getEvidenceContentHandler(st *store.Store, master *crypto.MasterIdentity, r
 			return
 		}
 
-		ev, err := st.GetEvidence(r.Context(), engagementID, evidenceID)
+		// Resolved before a single header is set, which is the whole shape of this handler: the
+		// row, the engagement identity and the open file are all failures that can still become a
+		// clean Problem, and none of them can once the response has started. A file that is not on
+		// disk used to arrive here as 200 with an empty body and an attachment header, which no
+		// client could tell from a truncated download.
+		content, err := st.OpenEvidenceContent(r.Context(), engagementID, evidenceID, master, root)
 		if err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
+		defer func() { _ = content.Close() }()
+		ev := content.Evidence
 
 		h := w.Header()
 		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": ev.OriginalFilename}))
@@ -336,11 +343,13 @@ func getEvidenceContentHandler(st *store.Store, master *crypto.MasterIdentity, r
 		h.Set("Content-Type", ev.MIME)
 
 		// Headers, and likely the first bytes of the body, are committed to the wire the moment
-		// WriteEvidenceContent's first Write call reaches w: a decryption failure discovered partway
+		// Stream's first Write call reaches w: a decryption failure discovered partway
 		// through cannot be turned into a clean Problem response at that point, the same limitation
 		// Recover's own doc comment (middleware.go) already documents for a panic after a response
 		// has started. It is still logged, via InternalError, so the failure is not silent server-side.
-		if _, err := st.WriteEvidenceContent(r.Context(), engagementID, evidenceID, w, master, root); err != nil {
+		// This is the one failure the split above cannot reach, and it stays documented because it
+		// stays true.
+		if err := content.Stream(w); err != nil {
 			InternalError(r.Context(), err)
 		}
 	}
