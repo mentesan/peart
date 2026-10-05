@@ -1,10 +1,37 @@
-# Grandfathered em-dashes in docs/ Portuguese prose (see the Makefile's 'emdash-guard').
+# Grandfathered em-dashes in the Portuguese prose under docs/, docs/adr/ included
+# (see the Makefile's 'emdash-guard').
 # One signature per inherited line, <relative path>\t<raw line text>, sorted and unique --
-# never by line number, which shifts on any unrelated edit. This list only shrinks: editing
-# an inherited line changes its text and so removes its signature, and the line is then
-# judged by the rule like any other (the ratchet). Converting the 126 at once was not the
-# plan: the right replacement differs sentence by sentence, so whoever edits a paragraph
-# converts that paragraph's dash.
+# never by line number, which shifts on any unrelated edit. This list only shrinks, and the
+# guard now holds it to that in both directions: editing an inherited line changes its text
+# and so retires its signature, putting the line under the rule like any other, and a
+# signature left here covering no line fails the gate until it is deleted.
+# They were not converted in bulk: the right replacement differs sentence by sentence, so
+# whoever edits a paragraph converts that paragraph's dash.
+docs/adr/0008-cifragem-de-arquivos-banco-em-texto-claro.md	(`internal/portal`), que nunca detém a identidade mestra por desenho (ADR 0007) — cifrá-los contra
+docs/adr/0009-totp-obrigatorio-para-contas-internas.md	cenário, e a conta de cliente é, por definição, de menor valor que uma conta interna — leitura, sem
+docs/adr/0009-totp-obrigatorio-para-contas-internas.md	identidade mestra (ADR 0007 — comprometer o `peart-portal` não pode dar acesso a chave de cifragem
+docs/adr/0009-totp-obrigatorio-para-contas-internas.md	um segredo em claro não é um ciphertext `age` válido — o login TOTP dessa conta passa a falhar. Não
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	A garantia "uma transação por arquivo" deixa de ser universal, mas seu propósito — nenhuma
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	`0004_report_generation_state.sql` tem às dezenas no topo — é exatamente `PRAGMA foreign_keys =
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	`PRAGMA foreign_keys = ON;` como primeira e última instrução real do arquivo — comentários e linhas
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	`schema_migration` — dentro de uma única transação, pragma religado depois do `COMMIT`, seguido de
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	arquivo cuja primeira instrução real — ignorando linhas em branco e comentários `--`, que
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	desligado antes do `BEGIN`, todo o resto do arquivo — incluindo o insert de bookkeeping em
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	gerados — é apagada em cascata junto com a tabela, sem erro, sem aviso.
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	migration aplicada pela metade — é preservado nos dois casos: no caso comum, pela transação única;
+docs/adr/0015-transacao-por-arquivo-com-excecao-de-pragma.md	toda linha filha — os registros de `generated_report_revision` que apontam para relatórios já
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	A tarefa 2.12 implementa a mecânica completa de backup e restore — `VACUUM INTO` para o retrato
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	Quando `internal/crypto` existir, a cifragem entra como uma etapa adicional dentro de `Backup` —
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	Status: Aceito. **Resolvido em 2026-08-22** — o artefato de backup passou a ser cifrado com a
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	hierarquia, teria que ser refeito quando a Fase 3 chegasse — código descartável, não uma base.
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	instalação — sem mudar o formato do artefato, o manifesto ou a API de restore que esta tarefa fixa.
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	mestra, e restore separado para banco e para arquivos — sem cifrar o artefato produzido.
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	mão. O que falta não é a decisão — é a implementação, e `CLAUDE.md` lista "modelo de cifragem" entre
+docs/adr/0016-backup-implementado-antes-da-cifragem.md	não mudou — a camada `age` envolve o `tar.gz` inteiro, autenticando o artefato como um todo, sem
+docs/adr/0020-sidecar-de-render-por-ativacao-de-socket.md	`Wants=`/`After=` da superfície interna para o socket — `Wants`, porque um renderizador que não sobe
+docs/adr/0020-sidecar-de-render-por-ativacao-de-socket.md	cgroup da unit, alcança um socket criado fora desse cgroup pelo PID 1 é questão em aberto aqui — a
+docs/adr/0020-sidecar-de-render-por-ativacao-de-socket.md	protocolo caseiro de sinalização, com as armadilhas de sempre — arquivo parcialmente escrito, job
+docs/adr/0020-sidecar-de-render-por-ativacao-de-socket.md	órfão, ausência de contrapressão — e nenhuma delas vale a pena para evitar uma unit de socket que o
 docs/browser-test-conventions.md	(nunca alcançava httpapi). Nenhum job nenhum executava esses cinco testes — só um `make test`
 docs/browser-test-conventions.md	**Categoria 1** — teste quebrado, não flake, apesar de usar um browser real (chromedp) e por isso
 docs/browser-test-conventions.md	**Categoria 2** — falso timeout sob contenção, não teste quebrado.

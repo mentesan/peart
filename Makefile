@@ -277,13 +277,15 @@ line-length: ## 120 columns on every .go line not grandfathered in .line-length-
 .PHONY: emdash-baseline
 emdash-baseline: ## Regenerate .emdash-allow from the current tree (only ever to shrink it)
 	@{ \
-		echo "# Grandfathered em-dashes in docs/ Portuguese prose (see the Makefile's 'emdash-guard')."; \
+		echo "# Grandfathered em-dashes in the Portuguese prose under docs/, docs/adr/ included"; \
+		echo "# (see the Makefile's 'emdash-guard')."; \
 		echo "# One signature per inherited line, <relative path>\t<raw line text>, sorted and unique --"; \
-		echo "# never by line number, which shifts on any unrelated edit. This list only shrinks: editing"; \
-		echo "# an inherited line changes its text and so removes its signature, and the line is then"; \
-		echo "# judged by the rule like any other (the ratchet). Converting the 126 at once was not the"; \
-		echo "# plan: the right replacement differs sentence by sentence, so whoever edits a paragraph"; \
-		echo "# converts that paragraph's dash."; \
+		echo "# never by line number, which shifts on any unrelated edit. This list only shrinks, and the"; \
+		echo "# guard now holds it to that in both directions: editing an inherited line changes its text"; \
+		echo "# and so retires its signature, putting the line under the rule like any other, and a"; \
+		echo "# signature left here covering no line fails the gate until it is deleted."; \
+		echo "# They were not converted in bulk: the right replacement differs sentence by sentence, so"; \
+		echo "# whoever edits a paragraph converts that paragraph's dash."; \
 		grep -n '—' $(EMDASH_DOCS) 2>/dev/null \
 			| awk -F: '{ file=$$1; content=$$0; sub(/^[^:]*:[^:]*:/, "", content); print file "\t" content }' \
 			| sort -u; \
@@ -570,9 +572,11 @@ click-guard: ## Fail on a bare chromedp.Click in any of the three browser suites
 # EMDASH_DOCS is the internal Portuguese prose this guard reaches beyond the handbook, and
 # EMDASH_ALLOW is the signature baseline that grandfathers what was already there.
 #
-# docs/*.md and not docs/ recursively: the glob is the scope the task set, and it is where the 126
-# inherited occurrences were measured. docs/adr/ carries dashes of its own and is deliberately left
-# out of this round rather than swept in without being counted.
+# docs/ and docs/adr/, which is every Markdown file under docs: the ADRs are internal Portuguese
+# prose by the same hands through the same path, and a scope narrower than the guard's own reason is
+# the defect that extending it to docs/ came to fix in the first place. Listing the two directories
+# rather than globbing recursively keeps the set a reader can see at a glance, and docs has exactly
+# one level of subdirectory; a third would be added here, visibly, instead of appearing by accident.
 #
 # A signature baseline and never a count: a count per file would let one occurrence be swapped for
 # another on the same line, or anywhere in the same file, with nobody failing. The signature is
@@ -580,7 +584,17 @@ click-guard: ## Fail on a bare chromedp.Click in any of the three browser suites
 # reason -- a line number shifts on any unrelated edit, so a baseline keyed by one is a baseline
 # that rots. Editing an inherited line changes its text, which removes its signature, which puts the
 # line under the rule: that is the ratchet, and the list only shrinks.
-EMDASH_DOCS := docs/*.md
+#
+# Both directions of that comparison are checked, and they are different failures. A dash in the
+# tree with no signature is a new dash, and the repair is to punctuate differently. A signature
+# covering no line is a forgiveness still on the books after the line it forgave was converted or
+# deleted, and the repair is to delete the signature. Checking only the first is how the baseline
+# shipped with four dead signatures: it was written against one tree, four of its lines were
+# converted by another task before the merge, and the gate stayed green at 126 signatures over 122
+# lines. Dead signatures cost twice, because the baseline stops measuring the debt, which is half of
+# why it exists, and because the forgiveness is permanent: whoever writes that exact line again
+# passes.
+EMDASH_DOCS := docs/*.md docs/adr/*.md
 EMDASH_ALLOW := .emdash-allow
 
 .PHONY: emdash-guard
@@ -602,23 +616,39 @@ emdash-guard: ## Fail on an em-dash in Portuguese prose: the handbook outright, 
 		| awk -F: '{ file=$$1; content=$$0; sub(/^[^:]*:[^:]*:/, "", content); print file "\t" content }' \
 		| sort -u); \
 	baseline=$$(grep -v '^#' $(EMDASH_ALLOW) 2>/dev/null | sort -u); \
-	if [ -z "$$current" ]; then new=""; \
-	else new=$$(comm -23 <(printf '%s\n' "$$current") <(printf '%s\n' "$$baseline")); fi; \
-	if [ -n "$$new" ]; then \
+	if [ -z "$$current" ]; then unforgiven=""; \
+	else unforgiven=$$(comm -23 <(printf '%s\n' "$$current") <(printf '%s\n' "$$baseline")); fi; \
+	dead=$$(comm -13 <(printf '%s\n' "$$current") <(printf '%s\n' "$$baseline")); \
+	held=$$(grep -vc '^#' $(EMDASH_ALLOW) 2>/dev/null || echo 0); \
+	if [ -n "$$unforgiven" ]; then \
 		echo "an em-dash in docs/ Portuguese prose, not grandfathered in $(EMDASH_ALLOW):"; \
-		printf '%s\n' "$$new" | sed 's/^/  /'; \
-		grep -n '—' $(EMDASH_DOCS) 2>/dev/null | grep -F -f <(printf '%s\n' "$$new" | cut -f2-) \
+		printf '%s\n' "$$unforgiven" | sed 's/^/  /'; \
+		grep -n '—' $(EMDASH_DOCS) 2>/dev/null | grep -F -f <(printf '%s\n' "$$unforgiven" | cut -f2-) \
 			| sed 's/^/  at /' || true; \
 		echo "punctuate with a comma, a semicolon, parentheses or a colon: each says something the dash"; \
 		echo "leaves to the reader, and the dash is a recognisable marker of generated prose, which is"; \
 		echo "the whole reason this guard exists."; \
 		echo; \
-		echo "The 126 occurrences already in docs/ are inherited, one signature per line in"; \
-		echo "$(EMDASH_ALLOW), and are not converted in bulk: the right replacement differs sentence by"; \
-		echo "sentence. If the line above is one of those, you edited it, which removed its signature --"; \
-		echo "convert that one dash and the baseline shrinks by one. That ratchet is the design."; \
-		exit 1; \
-	fi
+		echo "The dashes already in docs/ are inherited, one signature per line in $(EMDASH_ALLOW)"; \
+		echo "($$held of them right now), and are not converted in bulk: the right replacement differs"; \
+		echo "sentence by sentence. If the line above is one of those, you edited it, which retired its"; \
+		echo "signature -- convert that one dash and the baseline shrinks by one. That ratchet is the"; \
+		echo "design."; \
+	fi; \
+	if [ -n "$$dead" ]; then \
+		[ -n "$$unforgiven" ] && echo; \
+		echo "a signature in $(EMDASH_ALLOW) that no longer covers any line:"; \
+		printf '%s\n' "$$dead" | sed 's/^/  /'; \
+		echo "nothing is broken and this is not about punctuation: the line this forgave was converted"; \
+		echo "or deleted, so the forgiveness is spent. Delete the signature above from $(EMDASH_ALLOW)"; \
+		echo "in the same commit, and the baseline shrinks, which is the whole promise its header makes."; \
+		echo "Left in place it would cost twice: the baseline stops measuring the real debt, and anyone"; \
+		echo "writing that exact line again would pass unchallenged."; \
+		echo; \
+		echo "'make emdash-baseline' regenerates the file, which is the quickest way when several"; \
+		echo "signatures retired at once. It only ever removes, so it is safe to run."; \
+	fi; \
+	if [ -n "$$unforgiven" ] || [ -n "$$dead" ]; then exit 1; fi
 
 # What this judges is a command, not a number, and the difference is the whole target.
 #
@@ -1649,6 +1679,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red emdash-guard "not grandfathered in .emdash-allow"; restore $$f; green emdash-guard; \
 	fi; \
 	verdict emdash-guard "an em-dash in docs/ beyond its baseline"; \
+	if ready emdash-guard; then \
+	f=$(EMDASH_ALLOW); save $$f; \
+	printf 'docs/prd.md\tuma linha que nao existe em lugar nenhum — assinatura morta\n' >> $$f; \
+	red emdash-guard "no longer covers any line"; restore $$f; green emdash-guard; \
+	fi; \
+	verdict emdash-guard "a baseline signature covering no line"; \
 	if ready portal-guard; then \
 	f=api/openapi-portal.yaml; save $$f; \
 	printf '  /zz-guards-selftest:\n    put:\n      summary: selftest\n' >> $$f; \
