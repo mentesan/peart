@@ -78,6 +78,26 @@ func headingExpandedWithin(want string) string {
 	})()`, evidenceHeadingToggle, want)
 }
 
+// evidenceSectionSettled waits for the one reading the assertions judge: the heading's own state and
+// the number of items listed, together, as a single signal.
+//
+// Together is the whole point, and it is docs/browser-test-conventions.md's first section applied to
+// a test that was breaking it. The two facts do not arrive at the same moment: aria-expanded is local
+// state the component flips on click, while an item depends on the evidence request coming back and
+// on a render after it. Waiting for the attribute and then reading the count is waiting for one
+// signal and asserting about another, and it read zero items once in eighty-nine gate runs, on the
+// finding_drawer host, in 2.59s -- not a timeout, a reading taken a microtask too early.
+//
+// WaitFor rather than an in-page poll returning its last look, so an expiry arrives in the shape the
+// rest of this suite uses: bounded by waitHelperLimit and naming the whole section reading it last
+// saw, which is what turns a red into a diagnosis.
+func evidenceSectionSettled(what, wantExpanded string, wantItems int) chromedp.Action {
+	return WaitFor(what, fmt.Sprintf(`((() => {
+		const s = %s;
+		return { done: s.expanded === %q && s.items === %d, seen: s };
+	})())`, evidenceSectionExpr, wantExpanded, wantItems))
+}
+
 // TestEvidenceHeadingTogglesTheSectionOnEachHost covers the heading as the section's control on both
 // places a finding is read: the findings screen's docked pane and the drawer finding.html opens. Each
 // host mounts the section closed, with evidence attached, so "closed" is the host's choice and not an
@@ -123,7 +143,6 @@ func TestEvidenceHeadingTogglesTheSectionOnEachHost(t *testing.T) {
 			watcher := NewWatcher(ctx, t)
 
 			var mounted, opened, closed evidenceSection
-			var afterOpen, afterClose string
 			if err := chromedp.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				tt.open(t, app, findingID),
@@ -132,10 +151,13 @@ func TestEvidenceHeadingTogglesTheSectionOnEachHost(t *testing.T) {
 					nil, awaitPromise),
 				chromedp.Evaluate(evidenceSectionExpr, &mounted),
 				ClickWhenStill(evidenceHeadingToggle),
-				chromedp.Evaluate(headingExpandedWithin("true"), &afterOpen, awaitPromise),
+				evidenceSectionSettled("the section open with its one item listed", "true", 1),
 				chromedp.Evaluate(evidenceSectionExpr, &opened),
 				ClickWhenStill(evidenceHeadingToggle),
-				chromedp.Evaluate(headingExpandedWithin("false"), &afterClose, awaitPromise),
+				// The close pair had the same shape and gets the same fix. Its gap is narrower, since
+				// nothing has to come back from the server to make an item disappear, but narrower is
+				// not absent and the two sides of a toggle are not worth reasoning about separately.
+				evidenceSectionSettled("the section closed with no item listed", "false", 0),
 				chromedp.Evaluate(evidenceSectionExpr, &closed),
 			); err != nil {
 				t.Fatalf("chromedp.Run: %v", err)
@@ -153,13 +175,16 @@ func TestEvidenceHeadingTogglesTheSectionOnEachHost(t *testing.T) {
 			if mounted.OldToggles != 0 {
 				t.Errorf("%d show/hide toggle buttons left on the page, want none", mounted.OldToggles)
 			}
-			if afterOpen != "true" || opened.Items != 1 {
+			// Read from the same struct the wait settled on, rather than from a second reading of
+			// aria-expanded taken separately: one source for one fact. The demand is unchanged --
+			// exactly one item with the section open, none with it closed.
+			if opened.expanded() != "true" || opened.Items != 1 {
 				t.Errorf("after clicking the heading aria-expanded=%s with %d items listed, want true with the "+
-					"one attached", afterOpen, opened.Items)
+					"one attached", opened.expanded(), opened.Items)
 			}
-			if afterClose != "false" || closed.Items != 0 {
+			if closed.expanded() != "false" || closed.Items != 0 {
 				t.Errorf("after clicking the heading again aria-expanded=%s with %d items listed, want false "+
-					"with none", afterClose, closed.Items)
+					"with none", closed.expanded(), closed.Items)
 			}
 		})
 	}
