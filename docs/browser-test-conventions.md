@@ -75,6 +75,13 @@ justamente no que um teste de navegador lê do disco), e, no vermelho, a saída 
 do nome. Precedente datado, sem quarentena e sem convivência silenciosa: a ocorrência fica registrada
 com o que se sabe e, nomeadamente, com o que não foi medido.
 
+Duas coisas a olhar antes de chamar uma ocorrência de não caracterizada, porque as duas já custaram
+uma classificação errada aqui. A linha do `FAIL` não é a caracterização: o que diz o que aconteceu são
+as linhas acima dela, a asserção que reprovou e o que o servidor registrou no mesmo segundo. E a
+duração do teste contra o teto separa duas coisas que não se parecem: falha em cima do teto (61,5s
+contra 60s, com 2,3s de tempo normal) é espera que nunca resolveu e morreu no prazo, enquanto falha
+bem abaixo dele é estado lido e errado. Contenção produz dispersão de durações; teto produz penhasco.
+
 ## Espere pelo sinal que você vai afirmar (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE, 2026-09-17)
 
 Todo teste de browser espera por alguma coisa antes de ler o que afirma. Essa espera tem de ser
@@ -363,24 +370,48 @@ vez corrigida a causa real.
 
 ### `TestEvidenceHeadingTogglesTheSectionOnEachHost` (`internal/webtest`, 2026-10-02)
 
-**Não classificada**, por falta de medição na rodada que falhou.
+**Categoria 1**, teste cuja espera não corresponde à asserção. Classificação corrigida em 2026-10-05:
+a primeira leitura chamou a ocorrência de não caracterizada, e ela estava caracterizada no próprio
+log, doze linhas acima do `FAIL`.
 
-Um vermelho, na rodada de portão de 2026-10-02 às 18:05, sem carga nem contenção de disco medidas
-naquele instante. Depois dele: 30 rodadas dirigidas verdes (20 isoladas sob `-race`, 10 sob contenção
-reproduzida de propósito), nenhuma falha em cerca de 70 logs de `check-run` anteriores, e duas
-rodadas de portão completas verdes, a última com load average de 38,40 na partida contra 7,17 na
-anterior.
+Não foi timeout. Reprovou em 2,59s no subteste `finding_drawer`, com asserção própria:
+`evidence_heading_disclosure_test.go:157: after clicking the heading aria-expanded=true with 0 items
+listed, want true with the one attached`. O subteste `findings_screen_pane` passou no mesmo momento.
 
-A contenção de CPU está medida e não reproduz a falha. O que não está medido é o que a rodada das
-18:05 tinha de distinto, e por isso ela não cai na categoria 2 nem autoriza a 3. O `fileproviderd`
-apareceu em 86% e 94% nas duas rodadas seguintes, uma vermelha por outro motivo e uma verde, então os
-números que existem não o separam de verde nem de vermelho: ele é variável não controlada na rodada
-que interessa, não suspeito apontado pela medição. Entra na lista de captura por ser entrada
-plausível de um teste que lê arquivo, não por evidência.
+O mecanismo está na sequência do teste: espera por `headingExpandedWithin("true")` com `awaitPromise`
+e logo depois lê `evidenceSectionExpr` sem espera nenhuma. A espera é pelo atributo `aria-expanded`;
+a asserção é sobre a contagem de itens. Dois sinais diferentes, e quando o item renderiza um
+microtask depois do atributo virar, a leitura chega antes e vê zero. É a primeira seção deste
+documento, e por isso aparece uma vez em 89 rodadas: o tempo quase sempre cai do outro lado, o que
+também explica por que trinta rodadas dirigidas não reproduziram.
 
-Sem quarentena: um vermelho em setenta e tantas rodadas não paga `t.Skip`, e o custo de errar aqui é
-uma rodada de portão, não defeito liberado. Se voltar, a captura da seção "Quando a triagem não pode
-começar" é o que decide entre contenção não caracterizada e não-determinismo real.
+Os dois `ERROR internal error ... context canceled` no mesmo segundo são consistentes com a
+requisição ainda em voo, mas não acusam nada por si: `context canceled` de requisição cancelada pela
+página aparece em 96 logs de portão, é ruído ambiente.
+
+Destino: consertar a espera para ser pelo sinal que a asserção lê. Não é quarentena e não é
+não-determinismo de produção.
+
+### `TestNewAssetFormDoesNotHideFindingFormOverBrowser` (`internal/webtest`, 2026-09-30 e 2026-10-05)
+
+**Sem categoria fechada**, com dois registros datados.
+
+Duas ocorrências, `1cb4c74` em 30/09 às 61,56s e `4b96dfa` em 05/10 às 61,50s, as duas na mesma linha
+(`finding_create_test.go:183`) com `chromedp.Run: context deadline exceeded` contra o teto de 60s, e
+tempo normal de 2,3s. A segunda rodada de portão no mesmo commit passou em 2,32s.
+
+A causalidade foi levada a sério e descartada por medição: a segunda ocorrência caiu num commit que
+acrescentou um controle ao cabeçalho do painel que esse teste exercita, com o botão renderizando no
+viewport padrão da suíte (1280px, acima do breakpoint), então o layout não descartava a suspeita. O
+que descartou foi a primeira ocorrência, cinco dias antes daquela mudança, na mesma linha com o mesmo
+erro e a mesma duração, mais 24 rodadas dirigidas sob carga deliberada, 12 com e 12 sem a mudança,
+sem uma única reprodução em nenhum dos dois braços.
+
+Sem categoria porque a contenção foi reproduzida e a falha não apareceu, que é o que a categoria 2
+exige; e a assinatura (duas falhas em cima do teto, nenhuma dispersão) diz que a espera não resolveu,
+não que o ambiente estava lento. Qual espera é a pergunta aberta. Um detalhe ambiental difere entre as
+duas: o log de 30/09 traz `profile-dirs=1631` e o de 05/10 traz `profile-dirs=0`, o que é mais um
+argumento contra causa ambiental única.
 
 ## O buraco que deixou o teste quebrado invisível (task CI-HTTPAPI-BROWSER-GAP, 2026-09-08)
 
