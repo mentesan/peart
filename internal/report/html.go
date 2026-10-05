@@ -22,6 +22,59 @@ import (
 // decide what belongs in the map, only refuses to reference anything the map does not name.
 type EvidencePaths map[string]string
 
+// evidenceRefs is what every builder below carries instead of the bare path allowlist: the staged
+// files an evidence:<id> reference can resolve to, and the ids this document knows about and could
+// not stage. One value rather than two parameters on purpose, because an id belongs to exactly one
+// of three outcomes -- a staged image, an unavailability marker, or nothing at all -- and two
+// parameters would let a caller describe two of them at once.
+//
+// The unavailable half never comes from the caller. It is read off the document itself, from the
+// FindingImage.Unavailable that loader.go set, so there is no way to generate a report whose
+// unavailable evidence is known to the model and invisible to the writer.
+type evidenceRefs struct {
+	paths       EvidencePaths
+	unavailable map[string]bool
+	// markerFormat is Labels.EvidenceUnavailable for this document's own locale, carried here
+	// because the node walk that rewrites a manually typed reference is far from the view that
+	// holds Labels, and a marker in the reader's language is the whole point of marking.
+	markerFormat string
+}
+
+// newEvidenceRefs pairs the caller's staged paths with every evidence id the document itself
+// reports as unavailable.
+func newEvidenceRefs(doc Document, paths EvidencePaths) evidenceRefs {
+	refs := evidenceRefs{paths: paths, markerFormat: ResolveLabels(doc.Locale).EvidenceUnavailable}
+	for _, group := range doc.AssetGroups {
+		for _, d := range group.Details {
+			for _, img := range d.Images {
+				if !img.Unavailable {
+					continue
+				}
+				if refs.unavailable == nil {
+					refs.unavailable = map[string]bool{}
+				}
+				refs.unavailable[img.ID] = true
+			}
+		}
+	}
+	return refs
+}
+
+// markerText is the sentence that stands where the evidence would have been, naming the id so a
+// reader can take it to the operator who ran the restore.
+func (e evidenceRefs) markerText(id string) string {
+	return fmt.Sprintf(e.markerFormat, id)
+}
+
+// resolve answers the one question every reference asks: the staged path when there is one, else
+// whether this id is evidence the report knows about and cannot show.
+func (e evidenceRefs) resolve(id string) (path string, unavailable bool) {
+	if p, ok := e.paths[id]; ok {
+		return p, false
+	}
+	return "", e.unavailable[id]
+}
+
 // GenerateHTML renders doc into the complete HTML document the PDF sidecar (a later task) consumes.
 // This is layer one of docs/security.md section 6.2's three-layer PDF rendering defence, and the
 // primary one: the custom url_fetcher (layer two) and the render process's own lack of network
@@ -57,7 +110,7 @@ type EvidencePaths map[string]string
 // does not have yet, which docs/prd.md's own discipline on speculative work rules out.
 func GenerateHTML(doc Document, evidence EvidencePaths) (string, error) {
 	renderer := content.NewRenderer()
-	view, err := buildPageView(doc, renderer, evidence)
+	view, err := buildPageView(doc, renderer, newEvidenceRefs(doc, evidence))
 	if err != nil {
 		return "", err
 	}
@@ -214,20 +267,23 @@ type coverageRowView struct {
 // evidence[image.ID] names, never the id itself, so the template never has to repeat resolveImg's
 // own allowlist lookup (or its own "drop what cannot be vouched for" rule) a second time.
 type findingImageView struct {
-	Src, Caption string
+	ID, Src, Caption string
+	// Unavailable means Src is empty on purpose: the evidence exists and the report cannot show
+	// it, so the template prints the marker instead of an <img> it has no file for.
+	Unavailable bool
 }
 
 // resolveFindingImages mirrors resolveImg's own rule for a manually typed evidence:<id> reference:
 // an image whose id is not in evidence is dropped outright, never left as a dangling reference for
 // something downstream to misinterpret.
-func resolveFindingImages(images []FindingImage, evidence EvidencePaths) []findingImageView {
+func resolveFindingImages(images []FindingImage, evidence evidenceRefs) []findingImageView {
 	var out []findingImageView
 	for _, img := range images {
-		path, ok := evidence[img.ID]
-		if !ok {
+		path, unavailable := evidence.resolve(img.ID)
+		if path == "" && !unavailable {
 			continue
 		}
-		out = append(out, findingImageView{Src: path, Caption: img.Caption})
+		out = append(out, findingImageView{ID: img.ID, Src: path, Caption: img.Caption, Unavailable: unavailable})
 	}
 	return out
 }
@@ -253,14 +309,15 @@ func restPageClass(headerImageSrc, headerImagePosition string) string {
 // resolveFindingImages already applies, singular here since a document has at most one cover and
 // one header image rather than a list. Empty id (no image resolved for this document at all) is not
 // an error, simply nothing to look up.
-func resolveDocImage(id string, evidence EvidencePaths) string {
+func resolveDocImage(id string, evidence evidenceRefs) string {
 	if id == "" {
 		return ""
 	}
-	return evidence[id]
+	path, _ := evidence.resolve(id)
+	return path
 }
 
-func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePaths) (pageView, error) {
+func buildPageView(doc Document, renderer *content.Renderer, evidence evidenceRefs) (pageView, error) {
 	scopeHTML, err := renderMarkdown(renderer, doc.ScopeText, evidence)
 	if err != nil {
 		return pageView{}, err
@@ -371,7 +428,7 @@ func buildCoverView(c Cover) coverView {
 	}
 }
 
-func buildAssetGroupView(g AssetGroup, renderer *content.Renderer, evidence EvidencePaths) (assetGroupView, error) {
+func buildAssetGroupView(g AssetGroup, renderer *content.Renderer, evidence evidenceRefs) (assetGroupView, error) {
 	matrix := make([]matrixRowView, 0, len(g.Matrix))
 	for _, r := range g.Matrix {
 		matrix = append(matrix, buildMatrixRowView(r))
@@ -397,7 +454,7 @@ func buildMatrixRowView(r MatrixRow) matrixRowView {
 }
 
 func buildFindingDetailView(
-	d FindingDetail, renderer *content.Renderer, evidence EvidencePaths,
+	d FindingDetail, renderer *content.Renderer, evidence evidenceRefs,
 ) (findingDetailView, error) {
 	executive, err := renderMarkdown(renderer, d.ExecutiveSummary, evidence)
 	if err != nil {
@@ -477,7 +534,7 @@ func formatScore(p *float64) string {
 // template.HTML deliberately: it has already been through goldmark's own entity escaping and this
 // function's own evidence-path substitution, and passing it through html/template's escaper again
 // would double-encode entities in the visible text.
-func renderMarkdown(renderer *content.Renderer, raw string, evidence EvidencePaths) (template.HTML, error) {
+func renderMarkdown(renderer *content.Renderer, raw string, evidence evidenceRefs) (template.HTML, error) {
 	if raw == "" {
 		return "", nil
 	}
@@ -515,7 +572,7 @@ func renderMarkdown(renderer *content.Renderer, raw string, evidence EvidencePat
 //     carve-out for an inert href. Unwrapping instead of stripping keeps the destination visible,
 //     which is what section 4.1's preservation rule asks for even when the link itself cannot
 //     survive as a live reference.
-func resolveEvidenceImages(fragment string, evidence EvidencePaths) (string, error) {
+func resolveEvidenceImages(fragment string, evidence evidenceRefs) (string, error) {
 	nodes, err := gohtml.ParseFragment(strings.NewReader(fragment), &gohtml.Node{
 		Type: gohtml.ElementNode, Data: "body", DataAtom: atom.Body,
 	})
@@ -539,7 +596,7 @@ func resolveEvidenceImages(fragment string, evidence EvidencePaths) (string, err
 // sanitizeReferences mutates every <img> and <a> under n in place. Children are collected before
 // mutation, since removing or replacing a node while iterating its siblings by NextSibling would
 // skip whatever followed it.
-func sanitizeReferences(n *gohtml.Node, evidence EvidencePaths) {
+func sanitizeReferences(n *gohtml.Node, evidence evidenceRefs) {
 	children := make([]*gohtml.Node, 0)
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		children = append(children, c)
@@ -557,13 +614,18 @@ func sanitizeReferences(n *gohtml.Node, evidence EvidencePaths) {
 	}
 }
 
-func resolveImg(parent, img *gohtml.Node, evidence EvidencePaths) {
+func resolveImg(parent, img *gohtml.Node, evidence evidenceRefs) {
 	id, ok := evidenceID(img)
-	var path string
-	if ok {
-		path, ok = evidence[id]
-	}
 	if !ok {
+		parent.RemoveChild(img)
+		return
+	}
+	path, unavailable := evidence.resolve(id)
+	if unavailable {
+		replaceWithMarker(parent, img, evidence.markerText(id))
+		return
+	}
+	if path == "" {
 		parent.RemoveChild(img)
 		return
 	}
@@ -572,6 +634,24 @@ func resolveImg(parent, img *gohtml.Node, evidence EvidencePaths) {
 			img.Attr[i].Val = path
 		}
 	}
+}
+
+// replaceWithMarker puts the unavailability marker where a manually typed evidence:<id> image
+// stood. The same three absences a finding's own gallery marks are marked here, for the same
+// reason: a reference that simply vanished leaves the sentence around it pointing at nothing, and
+// a reader has no way to tell a deliberate omission from a lost file.
+//
+// The marker is PEART's own output, not user content: a span with a fixed class and a text node
+// built from the document's own label and the evidence id. No attribute carries a reference, so
+// the no-network-reference guarantee of docs/security.md section 6.2 layer one is untouched.
+func replaceWithMarker(parent, img *gohtml.Node, text string) {
+	span := &gohtml.Node{
+		Type: gohtml.ElementNode, Data: "span", DataAtom: atom.Span,
+		Attr: []gohtml.Attribute{{Key: "class", Val: "evidence-unavailable"}},
+	}
+	span.AppendChild(&gohtml.Node{Type: gohtml.TextNode, Data: text})
+	parent.InsertBefore(span, img)
+	parent.RemoveChild(img)
 }
 
 // unwrapLink replaces an <a> element with a single text node: its own visible text, followed by
@@ -817,7 +897,10 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{if .Disposition}}<p>{{$.Labels.DispositionPrefix}}: {{$.Labels.DispositionLabel .Disposition}}
 {{if .DispositionReason}} — {{.DispositionReason}}{{end}}</p>{{end}}
 {{if .Images}}<h5>{{$.Labels.HeadingEvidence}}</h5>
-{{range .Images}}<figure class="finding-evidence"><img src="{{.Src}}">{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>
+{{range .Images}}<figure class="finding-evidence">
+{{- if .Unavailable}}<p class="evidence-unavailable">{{printf $.Labels.EvidenceUnavailable .ID}}</p>
+{{- else}}<img src="{{.Src}}">{{end}}
+{{- if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>
 {{end}}{{end}}
 </article>
 {{end}}

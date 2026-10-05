@@ -62,10 +62,18 @@ type Labels struct {
 	// Section* sibling: the identifier is one line inside the cover section, not a section of its
 	// own.
 	ReleaseIdentifierLabel string
-	SectionFindingsMatrix  string
-	SectionFindingsDetail  string
-	SectionCoverage        string
-	SectionConclusion      string
+
+	// EvidenceUnavailable stands where a piece of image evidence would have been when the report
+	// cannot show it: its rendition row is gone from the database, or the file that row names is
+	// gone from disk (docs/security-verification.md section 8). One %s, the evidence id, because
+	// the id is what the reader hands to whoever can go look for the file. The sentence says the
+	// evidence is unavailable and not that something failed to render: a reader who reads it as a
+	// defect of the document stops trusting the rest of it.
+	EvidenceUnavailable   string
+	SectionFindingsMatrix string
+	SectionFindingsDetail string
+	SectionCoverage       string
+	SectionConclusion     string
 
 	ColumnVersionDate, ColumnVersionNumber, ColumnVersionAuthor, ColumnVersionNotes string
 
@@ -252,6 +260,7 @@ var enLabels = Labels{
 	SectionContactInfo:     "Contact information",
 	SectionVersionHistory:  "Version history",
 	ReleaseIdentifierLabel: "Release identifier",
+	EvidenceUnavailable:    "Evidence %s is unavailable: its stored file could not be found.",
 	SectionFindingsMatrix:  "Findings matrix",
 	SectionFindingsDetail:  "Findings",
 	SectionCoverage:        "Coverage",
@@ -361,6 +370,7 @@ var ptBRLabels = Labels{
 	SectionContactInfo:     "Informações de contato",
 	SectionVersionHistory:  "Controle de versões",
 	ReleaseIdentifierLabel: "Identificador de liberação",
+	EvidenceUnavailable:    "Evidência %s indisponível: o arquivo armazenado não foi encontrado.",
 	SectionFindingsMatrix:  "Matriz de achados",
 	SectionFindingsDetail:  "Achados",
 	SectionCoverage:        "Cobertura",

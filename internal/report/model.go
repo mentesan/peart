@@ -398,6 +398,10 @@ type VersionEntry struct {
 // actual bytes live wherever the caller staged them (Render's own EvidencePaths), never here.
 type FindingImage struct {
 	ID, Caption string
+	// Unavailable is Asset.Unavailable carried down: this finding has the evidence, and the report
+	// cannot show it. The writers render a marker naming the id instead of an image, which is what
+	// keeps an incomplete restore visible in the deliverable rather than silently missing.
+	Unavailable bool
 }
 
 // Input is everything Resolve needs, already loaded by the caller. Every field is exactly what

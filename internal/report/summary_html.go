@@ -77,11 +77,11 @@ type summaryView struct {
 
 func buildSummaryView(doc Document, ref *SummaryReference) (summaryView, error) {
 	renderer := content.NewRenderer()
-	scopeHTML, err := renderMarkdown(renderer, doc.ScopeText, EvidencePaths{})
+	scopeHTML, err := renderMarkdown(renderer, doc.ScopeText, evidenceRefs{})
 	if err != nil {
 		return summaryView{}, err
 	}
-	limitationsHTML, err := renderMarkdown(renderer, doc.ScopeLimitationsText, EvidencePaths{})
+	limitationsHTML, err := renderMarkdown(renderer, doc.ScopeLimitationsText, evidenceRefs{})
 	if err != nil {
 		return summaryView{}, err
 	}

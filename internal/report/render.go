@@ -44,6 +44,14 @@ type Asset struct {
 	MIME    string
 	Data    []byte
 	Caption string
+	// Unavailable marks evidence this report knows about and cannot stage: its rendition row is
+	// gone from the database, or the file that row names is gone from disk. Set only by
+	// loadFindingAssets, and only for those two absences -- any other read failure is a storage
+	// fault and still aborts the whole generation (docs/security-verification.md section 8). Data
+	// and MIME are empty on one of these, so stageAssets writes no file and the id never reaches
+	// EvidencePaths; what carries the absence to the generator is FindingImage.Unavailable, which
+	// loader.go maps across, so the reference renders as a marker instead of vanishing.
+	Unavailable bool
 }
 
 // Client renders a Document into a PDF by driving the peart-render sidecar described in ADR 0005
@@ -445,6 +453,12 @@ func stageAssets(jobDir string, assets []Asset) (EvidencePaths, error) {
 
 	paths := make(EvidencePaths, len(assets))
 	for i, a := range assets {
+		// An unavailable asset has no bytes and no MIME to guess an extension from, and must not
+		// reach EvidencePaths: an id absent from that map is an id GenerateHTML never resolves to
+		// an image. FindingImage.Unavailable is what carries it to the marker instead.
+		if a.Unavailable {
+			continue
+		}
 		ext, err := extensionForMIME(a.MIME)
 		if err != nil {
 			return nil, fmt.Errorf("asset %q: %w", a.ID, err)

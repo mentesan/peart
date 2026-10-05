@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -255,7 +256,7 @@ func LoadInput(
 
 		images := make([]FindingImage, 0, len(assetsForFinding))
 		for _, a := range assetsForFinding {
-			images = append(images, FindingImage{ID: a.ID, Caption: a.Caption})
+			images = append(images, FindingImage{ID: a.ID, Caption: a.Caption, Unavailable: a.Unavailable})
 		}
 
 		// A released report's own ComplianceBlocks come from what that release actually froze
@@ -446,6 +447,12 @@ func loadFindingAssets(ctx context.Context, st *store.Store, engagementID, findi
 		rendition, err := st.GetEvidenceRendition(ctx, engagementID, item.ID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
+				// No rendition row is the ordinary state of evidence attached since the last
+				// publish, not a loss: evidence_rendition holds one row per evidence
+				// (migrations/0001_init.sql's idx_rendition_evidence) and only GenerateRenditions
+				// writes it, at publish time. Marking this case would tell a client that a
+				// screenshot the pentester attached yesterday had gone missing. Deliberately not
+				// the marker; see the report of ticket THE-UNAVAILABLE-EVIDENCE-SAYS-SO.
 				continue
 			}
 			return nil, fmt.Errorf("report: load rendition of evidence %s: %w", item.ID, err)
@@ -455,11 +462,29 @@ func loadFindingAssets(ctx context.Context, st *store.Store, engagementID, findi
 		// filename -- same pattern internal/portal/download.go's own GetRenditionContent documents.
 		data, err := os.ReadFile(filepath.Join(renditionRoot, filepath.FromSlash(rendition.StoragePath))) //nolint:gosec
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				out = append(out, unavailableAsset(item))
+				continue
+			}
 			return nil, fmt.Errorf("report: read rendition of evidence %s: %w", item.ID, err)
 		}
 		out = append(out, Asset{ID: item.ID, MIME: item.MIME, Data: data, Caption: item.Caption})
 	}
 	return out, nil
+}
+
+// unavailableAsset is the one shape both absences collapse to: a rendition row that is not in the
+// database and a rendition file that is not on disk mean the same thing to a reader, that this
+// evidence cannot be shown, and docs/security-verification.md section 8 promises them the same
+// marker. It carries the id so the marker can name what to ask the operator for, and the caption
+// because the caption is the sentence that explains what the figure would have shown; dropping it
+// leaves the prose around the figure hanging.
+//
+// It deliberately carries no MIME and no bytes. Those two absences are what keep stageAssets from
+// writing a file and from putting the id in EvidencePaths, so there is no path by which an
+// unavailable evidence resolves to an image.
+func unavailableAsset(item store.Evidence) Asset {
+	return Asset{ID: item.ID, Caption: item.Caption, Unavailable: true}
 }
 
 func listAllFindings(ctx context.Context, st *store.Store, engagementID string) ([]store.Finding, error) {

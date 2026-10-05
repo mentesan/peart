@@ -391,6 +391,21 @@ h3 + .finding {
   border: 0.5pt solid #cbd5e1;
 }
 
+/* The marker that stands where unavailable evidence would have been, in the finding's own gallery
+ * and inline where a manually typed evidence reference was. Dashed and muted on purpose: it has to
+ * read as a deliberate statement by the document, never as a figure that failed to load. */
+.evidence-unavailable {
+  display: block;
+  border: 0.5pt dashed #94a3b8;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 8pt;
+  font-style: italic;
+  padding: 6pt;
+  margin: 0;
+  text-align: center;
+}
+
 .finding-evidence figcaption {
   font-size: 8pt;
   color: #64748b;
