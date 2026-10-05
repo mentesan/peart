@@ -380,6 +380,70 @@ func TestDeactivateAccountRefusesLastActiveAdmin(t *testing.T) {
 	}
 }
 
+// TestDeactivateAccountRevokesSessionsOnlyWhenItSucceeds is the proof behind
+// docs/security-verification.md's "Sessão invalidada em desativação de conta", for the half the
+// word "transaction" exists to exclude: the revocation lives inside DeactivateAccount's own
+// WithTx, so a call that refuses leaves every session exactly as it found it.
+//
+// The refused case uses the last-active-admin guard as its rollback trigger, the only refusal path
+// DeactivateAccount has. If that business rule ever changes, this test reports a failure about
+// session revocation for a reason that lives in refuseIfLastActiveAdmin, so read the guard before
+// reading the UPDATE.
+//
+// The successful case is here as the control the refused one needs, not to re-prove revocation:
+// TestDeactivateAccountRevokesSessionsAndPreservesRow already proves that half on its own, and a
+// test asserting only "still unrevoked after a refusal" would stay green if the revocation were
+// deleted outright.
+func TestDeactivateAccountRevokesSessionsOnlyWhenItSucceeds(t *testing.T) {
+	tests := []struct {
+		name        string
+		setup       func(t *testing.T, s *Store) (targetID string)
+		wantErr     error
+		wantRevoked bool
+	}{
+		{
+			name: "a successful deactivation revokes the session",
+			setup: func(t *testing.T, s *Store) string {
+				return mustCreateActiveAccount(t, s, "pentester@example.com", domain.UserRolePentester)
+			},
+			wantRevoked: true,
+		},
+		{
+			name: "a refused deactivation leaves the session alone",
+			setup: func(t *testing.T, s *Store) string {
+				return mustCreateActiveAccount(t, s, "lone-admin@example.com", domain.UserRoleAdmin)
+			},
+			wantErr: ErrLastActiveAdmin,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStoreWithSchema(t)
+			targetID := tt.setup(t, s)
+			insertRawSession(t, s, "sess-target", targetID)
+
+			err := s.DeactivateAccount(ctx, CLIActor(), targetID)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("DeactivateAccount error = %v, want %v", err, tt.wantErr)
+				}
+			} else if err != nil {
+				t.Fatalf("DeactivateAccount: %v", err)
+			}
+
+			switch revoked := sessionRevokedAt(t, s, "sess-target"); {
+			case tt.wantRevoked && !revoked:
+				t.Error("session sess-target survived unrevoked a DeactivateAccount that reported success")
+			case !tt.wantRevoked && revoked:
+				t.Error("session sess-target was revoked by a DeactivateAccount that refused: the revocation" +
+					" escaped the transaction the refusal rolls back")
+			}
+		})
+	}
+}
+
 // TestDeleteAccountRemovesAnAccountWithNoHistory is task 14.4's own happy path: an account never
 // referenced by anything real is deleted for good, not merely deactivated.
 func TestDeleteAccountRemovesAnAccountWithNoHistory(t *testing.T) {

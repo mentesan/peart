@@ -312,6 +312,66 @@ func TestAuthServiceCompleteTOTPEstablishesSession(t *testing.T) {
 	}
 }
 
+// TestEveryAuthenticationGetsItsOwnSessionIdentifier is the proof behind
+// docs/security-verification.md's "Rotação do identificador de sessão na autenticação": two
+// authentications of the same credential land on two different session rows, each identified by
+// what the store generated for it.
+//
+// It goes through Login and CompleteTOTP rather than calling store.CreateSession twice because the
+// claim is about authentication, and only this path shows that authentication has no way of
+// obtaining a session other than creating a new one. The other half of what closes session
+// fixation is not a behaviour and so is not asserted here: CreateSession takes no identifier
+// parameter, so no caller can offer one, which is the shape of the interface rather than anything
+// a test can read.
+func TestEveryAuthenticationGetsItsOwnSessionIdentifier(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+
+	// A minute apart, each with the code valid at its own instant: two authentications one person
+	// could really perform, rather than the same instant presented twice.
+	now := time.Now()
+	first := authenticateForSessionID(t, svc, st, secret, now)
+	second := authenticateForSessionID(t, svc, st, secret, now.Add(time.Minute))
+
+	if first == second {
+		t.Errorf("both authentications got session identifier %q, want two different ones: an identifier"+
+			" repeated across authentications is what session fixation needs", first)
+	}
+}
+
+// authenticateForSessionID runs one full internal authentication at now and returns the identifier
+// of the session row it created, resolved from the cookie the way the session middleware resolves
+// it. An identifier repeated from an earlier session surfaces as a failure of CompleteTOTP rather
+// than as two equal returns, because session.id is a primary key and the insert conflicts; the
+// message says so, so that red names the repetition instead of only the error.
+func authenticateForSessionID(
+	t *testing.T, svc *AuthService, st *store.Store, secret []byte, now time.Time,
+) string {
+	t.Helper()
+	ctx := context.Background()
+	at := now.Format(time.RFC3339)
+
+	login, err := svc.Login(ctx, "alice@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login at %s: %v", at, err)
+	}
+	result, err := svc.CompleteTOTP(
+		ctx, login.ChallengeID, auth.GenerateTOTP(secret, now), "", "127.0.0.1", "test", now,
+	)
+	if err != nil {
+		t.Fatalf("CompleteTOTP at %s: %v (a session identifier repeated from an earlier authentication"+
+			" surfaces exactly here, as a conflict on the session.id primary key)", at, err)
+	}
+	rec, err := st.GetSessionByTokenHash(ctx, auth.HashSessionToken(result.Cookie.Value), auth.SurfaceInternal)
+	if err != nil {
+		t.Fatalf("GetSessionByTokenHash at %s: %v", at, err)
+	}
+	return rec.ID
+}
+
 // TestInternalAccountTOTPSecretIsEncryptedAtRestAndLoginStillWorks is task C-02's own required
 // proof #1 at this layer: what actually lands in totp_secret_enc for an internal account is age
 // ciphertext, not the plaintext secret -- and the full pipeline still works end to end through this
