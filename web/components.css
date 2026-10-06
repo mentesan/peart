@@ -3346,6 +3346,15 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
    THE-EMPTY-COMPLIANCE-SAYS-WHY). Warning colour rather than danger: the mapping is stored exactly
    as typed and nothing is broken, but compliance derivation never looks that code up, and the chip
    is where someone looks when they believe they have classified something. */
+/* The sentence beside a publish control that has nothing to do (task
+   THE-PUBLISH-CONTROL-KNOWS-THE-STATE). Visible text rather than a title attribute, because a
+   control that is inert and mute teaches nothing: the reader has to be able to see why without
+   hovering, and a screen reader reaches it through aria-describedby on the button. */
+.peart-finding-publish-reason {
+  font-size: 0.82rem;
+  color: var(--color-text-faint);
+}
+
 .peart-finding-mapping-chip--unrecognised {
   border-left: 3px solid var(--color-severity-medium);
 }

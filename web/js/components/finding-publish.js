@@ -1,6 +1,6 @@
 // @ts-check
 // SPDX-License-Identifier: AGPL-3.0-only
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { fieldLabels } from "../labels.js";
@@ -56,6 +56,7 @@ export class PeartFindingPublish extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
     noTrigger: { type: Boolean, attribute: "no-trigger" },
+    publicationState: { type: String, attribute: "publication-state" },
     _publishing: { state: true },
     _errorMessage: { state: true },
     _result: { state: true },
@@ -65,6 +66,7 @@ export class PeartFindingPublish extends BaseElement {
     super();
     this.findingId = "";
     this.noTrigger = false;
+    this.publicationState = "";
     this._publishing = false;
     this._errorMessage = "";
     /** @type {{revisionNumber: number, changedFields: string[], unchanged: boolean} | null} */
@@ -85,6 +87,15 @@ export class PeartFindingPublish extends BaseElement {
    * already dismissed, so the reset here (mirroring library-item-dialog.js's own `open()`) is what
    * keeps that second open from showing the first publish's stale result or error. */
   async open() {
+    // The one place the rule lives, so both hosts get it: findings-list.js calls open() from its
+    // own footer button and the drawer uses the trigger below, and neither should have to repeat
+    // the decision. A finding the client already has, byte for byte, has nothing to publish, and
+    // walking someone through an irreversible-action warning to tell them that at the end is the
+    // defect this guards.
+    //
+    // Empty publicationState means the host did not say, and then this behaves as it always did:
+    // offering the dialog is the safe default for a caller that has no state to offer.
+    if (!this.hasReasonToPublish) return;
     this._result = null;
     this._errorMessage = "";
     await this.updateComplete;
@@ -155,14 +166,43 @@ export class PeartFindingPublish extends BaseElement {
     }
   }
 
+  /** Whether publishing would carry anything to the client. Draft and pending both would; a
+   * finding published with nothing pending would not. Read from the state the server derives, never
+   * from a comparison made here: the client has no copy of the published revision to compare
+   * against, and guessing would be the kind of second source this codebase keeps refusing. */
+  get hasReasonToPublish() {
+    return this.publicationState !== "published";
+  }
+
+  /** The trigger's own words, which differ for the two actionable cases: a finding the client has
+   * never seen is not the same act as changes on top of one they have. */
+  get triggerLabel() {
+    if (!this.hasReasonToPublish) return this.t("findingPublish.nothingToPublish");
+    if (this.publicationState === "published_with_pending_changes") {
+      return this.t("findingPublish.publishChanges");
+    }
+    return this.t("common.publish");
+  }
+
   render() {
     return html`
       ${this.noTrigger
         ? ""
         : html`
-            <button type="button" class="peart-button peart-button--secondary peart-finding-publish-trigger" @click=${this.open}>
-              ${this.t("common.publish")}
+            <button
+              type="button"
+              class="peart-button peart-button--secondary peart-finding-publish-trigger"
+              ?disabled=${!this.hasReasonToPublish}
+              aria-describedby=${this.hasReasonToPublish ? nothing : "finding-publish-reason"}
+              @click=${this.open}
+            >
+              ${this.triggerLabel}
             </button>
+            ${this.hasReasonToPublish
+              ? ""
+              : html`<span class="peart-finding-publish-reason" id="finding-publish-reason"
+                  >${this.t("findingPublish.alreadyDelivered")}</span
+                >`}
           `}
       <dialog class="peart-finding-publish-dialog" @close=${this._onDialogClose}>
         <h3>${this.t("common.publish")}</h3>

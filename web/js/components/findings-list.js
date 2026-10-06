@@ -752,6 +752,28 @@ export class PeartFindingsList extends BaseElement {
    * FINDINGS-REDESIGN) is exactly that -- a save with no side effect on _editing or the lock -- so a
    * publish that fails validation leaves the pentester exactly where they were, mid-edit, free to
    * fix the field the dialog names and try again. */
+  /** The selected finding's own publication state, read from the row this list already holds.
+   * _patchRowFromEditor keeps that row current on every peart-finding-panel-changed, so the answer
+   * here follows an edit without the page being reloaded, which is what keeps the control from
+   * going inert on stale state. */
+  _selectedPublicationState() {
+    return this._items.find((item) => item.id === this._selectedId)?.publication_state ?? "";
+  }
+
+  _canPublishSelected() {
+    return this._selectedPublicationState() !== "published";
+  }
+
+  /** The same three words the mounted peart-finding-publish uses, because contract 6 of task
+   * THE-PUBLISH-CONTROL-KNOWS-THE-STATE is that both hosts show one criterion, not two that happen
+   * to agree today. */
+  _publishTriggerLabel() {
+    const state = this._selectedPublicationState();
+    if (state === "published") return this.t("findingPublish.nothingToPublish");
+    if (state === "published_with_pending_changes") return this.t("findingPublish.publishChanges");
+    return this.t("common.publish");
+  }
+
   async _publish() {
     const editorEl = this._detailEditorEl();
     if (editorEl?.isEditing) {
@@ -1255,9 +1277,19 @@ export class PeartFindingsList extends BaseElement {
         </div>
         ${i !== -1 ? html`<span class="peart-findings-detail-position">${this._tPosition(i + 1, total)}</span>` : ""}
         <span class="peart-findings-detail-grow"></span>
-        <button type="button" class="peart-button peart-button--primary peart-findings-publish-trigger" @click=${this._publish}>
-          ${this.t("common.publish")}
+        <button
+          type="button" class="peart-button peart-button--primary peart-findings-publish-trigger"
+          ?disabled=${!this._canPublishSelected()}
+          aria-describedby=${this._canPublishSelected() ? nothing : "findings-publish-reason"}
+          @click=${this._publish}
+        >
+          ${this._publishTriggerLabel()}
         </button>
+        ${this._canPublishSelected()
+          ? ""
+          : html`<span class="peart-finding-publish-reason" id="findings-publish-reason"
+              >${this.t("findingPublish.alreadyDelivered")}</span
+            >`}
         <button
           type="button" class="peart-button peart-button--secondary peart-findings-detail-close"
           aria-label=${this.t("findingsList.collapseButton")}
@@ -1267,7 +1299,11 @@ export class PeartFindingsList extends BaseElement {
       <div class="peart-findings-detail-body">
         <peart-finding-editor finding-id=${this._selectedId}></peart-finding-editor>
         <peart-evidence-annotator finding-id=${this._selectedId} collapsed></peart-evidence-annotator>
-        <peart-finding-publish finding-id=${this._selectedId} no-trigger></peart-finding-publish>
+        <peart-finding-publish
+          finding-id=${this._selectedId}
+          publication-state=${this._selectedPublicationState()}
+          no-trigger
+        ></peart-finding-publish>
       </div>
       <div class="peart-findings-detail-actions">${this._detailEditorEl()?.renderFooterActions() ?? ""}</div>
     `;

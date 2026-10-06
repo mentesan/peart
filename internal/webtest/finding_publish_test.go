@@ -95,6 +95,14 @@ func TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel(t *testin
 // TestFindingPublishUnchangedSecondTimeReportsNoNewRevision covers docs/ux-flows.md section 5's
 // "publicar sem alteração de conteúdo não cria revisão e informa isso ao usuário": publishing twice
 // with nothing changed between the two must not pretend a second revision exists.
+//
+// The route to that screen changed with task THE-PUBLISH-CONTROL-KNOWS-THE-STATE, and the test
+// changed with it rather than the behaviour: the control now refuses to open on a finding the
+// client already has unchanged, so clicking publish twice in a row no longer reaches the dialog at
+// all. What still reaches it, and is the case this actually happens in now, is an evidence write
+// between the two: it marks the finding as carrying changes (task THE-EVIDENCE-COUNTS-AS-A-CHANGE)
+// because the renditions the client gets are regenerated on publish, while the snapshot hash
+// Publish compares does not move, so the second publish legitimately reports no new revision.
 func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -125,6 +133,19 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 		Step{"dismiss the dialog", ClickWhenStill(".peart-finding-publish-result .peart-button")},
 		Step{"the dialog closes",
 			chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery)},
+		Step{"evidence changes, so there is something to publish and the snapshot still has not moved",
+			chromedp.ActionFunc(func(context.Context) error {
+				app.SeedEvidence(t, findingID, "second-pass.png", 12, 9)
+				return nil
+			})},
+		Step{"reload so the control sees the state that write created",
+			chromedp.Reload()},
+		Step{"the publish trigger offers again",
+			WaitFor("the publish control to offer publishing again", `((() => {
+				const button = document.querySelector(".peart-finding-publish-trigger");
+				const seen = { present: !!button, inert: button?.disabled };
+				return { done: !!button && button.disabled === false, seen };
+			})())`)},
 		Step{"open the publish dialog again",
 			ClickWhenStill(".peart-finding-publish-trigger")},
 		Step{"the dialog offers publishing again",

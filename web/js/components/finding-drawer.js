@@ -225,7 +225,10 @@ export class PeartFindingDrawer extends BaseElement {
         highlight-fields=${this.highlightFields}
       ></peart-finding-editor>
       <peart-evidence-annotator finding-id=${this.findingId} collapsed></peart-evidence-annotator>
-      <peart-finding-publish finding-id=${this.findingId}></peart-finding-publish>
+      <peart-finding-publish
+        finding-id=${this.findingId}
+        publication-state=${this._editorEl()?.finding?.publication_state ?? ""}
+      ></peart-finding-publish>
     `;
   }
 }
