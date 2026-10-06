@@ -43,15 +43,16 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 // type, not a resource that actually resolves; these are URNs rather than fabricated URLs on a
 // domain this project does not control.
 const (
-	problemTypeUnauthorized     = "urn:peart:problem:unauthorized"
-	problemTypeForbidden        = "urn:peart:problem:forbidden"
-	problemTypeNotFound         = "urn:peart:problem:not-found"
-	problemTypeConflict         = "urn:peart:problem:conflict"
-	problemTypeValidationFailed = "urn:peart:problem:validation-failed"
-	problemTypePayloadTooLarge  = "urn:peart:problem:payload-too-large"
-	problemTypeUnsupportedMedia = "urn:peart:problem:unsupported-media"
-	problemTypeTooManyRequests  = "urn:peart:problem:too-many-requests"
-	problemTypeInternal         = "urn:peart:problem:internal"
+	problemTypeUnauthorized      = "urn:peart:problem:unauthorized"
+	problemTypeForbidden         = "urn:peart:problem:forbidden"
+	problemTypeNotFound          = "urn:peart:problem:not-found"
+	problemTypeStoredFileMissing = "urn:peart:problem:stored-file-missing"
+	problemTypeConflict          = "urn:peart:problem:conflict"
+	problemTypeValidationFailed  = "urn:peart:problem:validation-failed"
+	problemTypePayloadTooLarge   = "urn:peart:problem:payload-too-large"
+	problemTypeUnsupportedMedia  = "urn:peart:problem:unsupported-media"
+	problemTypeTooManyRequests   = "urn:peart:problem:too-many-requests"
+	problemTypeInternal          = "urn:peart:problem:internal"
 )
 
 // Unauthorized, Forbidden, NotFound, Conflict, PayloadTooLarge, UnsupportedMedia and
@@ -71,6 +72,24 @@ func Forbidden(detail string) Problem {
 
 func NotFound(detail string) Problem {
 	return Problem{Type: problemTypeNotFound, Title: "Not Found", Status: http.StatusNotFound, Detail: detail}
+}
+
+// StoredFileMissing is the 404 for the one state a plain not-found cannot express: the row is alive
+// and the file it names is not on disk. A reader needs the two apart because they ask for different
+// reactions, an incomplete restore against a stale link, and because the interface cannot mark
+// evidence as unavailable without being able to tell them apart.
+//
+// 404 and not 410. Gone asserts a deliberate and permanent removal and invites the client to drop
+// the link; here the row is alive and a restore brings the file back, so the resource is missing,
+// not gone.
+//
+// One constructor, reached from each handler that knows its own route's meaning, rather than a case
+// in storeErrorProblem: a shared translator carrying a vocabulary decision that belongs to two
+// routes is what this task exists to undo.
+func StoredFileMissing(detail string) Problem {
+	return Problem{
+		Type: problemTypeStoredFileMissing, Title: "Not Found", Status: http.StatusNotFound, Detail: detail,
+	}
 }
 
 func Conflict(detail string) Problem {

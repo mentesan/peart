@@ -32,7 +32,9 @@ func newEvidenceOnlyMux(t *testing.T, st *store.Store) (*http.ServeMux, *crypto.
 	return mux, master, evidenceRoot
 }
 
-// contentHeaders are the four headers getEvidenceContentHandler commits for a successful download.
+// contentHeaders are three of the four headers getEvidenceContentHandler commits for a successful
+// download. Content-Type is left out on purpose: on a failed response it is set, to
+// application/problem+json, and the assertions below check it by that name instead.
 // None of them may appear on a response that failed, which is the point of the whole handler: a
 // header is a promise about a body, and a failed request has no body to promise anything about.
 var contentHeaders = []string{"Content-Disposition", "X-Content-Type-Options", "Content-Security-Policy"}

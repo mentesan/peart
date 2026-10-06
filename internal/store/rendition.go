@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -68,6 +69,14 @@ func (s *Store) GetEvidenceRendition(ctx context.Context, engagementID, evidence
 // cannot distinguish "not published yet" from "not an image" from the response alone, matching
 // api/openapi.yaml's own 404 for this route. No crypto.MasterIdentity, for the same reason
 // GenerateRenditions writes enc_scheme "none": the portal must be able to read this file directly.
+// ErrRenditionFileMissing means the rendition row exists and the file it names is not on disk. Its
+// own sentinel rather than ErrEvidenceFileMissing, because the two are different facts about the
+// installation: a rendition is derived and a republish makes it again, while an original that is
+// gone is gone. The HTTP layer answers both with the same term, which is the contract; keeping them
+// apart here is what lets that be revisited without coming back to this package, the same way
+// ErrNoClientLogo and its siblings already work.
+var ErrRenditionFileMissing = errors.New("store: rendition file is missing from disk")
+
 func (s *Store) GetEvidenceRenditionContent(
 	ctx context.Context, engagementID, evidenceID, root string,
 ) (EvidenceRendition, []byte, error) {
@@ -79,6 +88,11 @@ func (s *Store) GetEvidenceRenditionContent(
 
 	data, err := os.ReadFile(renditionFilePath(root, r.StoragePath))
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return EvidenceRendition{}, nil, fmt.Errorf(
+				"store: get rendition content of evidence %s in engagement %s: read file: %w: %w",
+				evidenceID, engagementID, ErrRenditionFileMissing, err)
+		}
 		return EvidenceRendition{}, nil, fmt.Errorf(
 			"store: get rendition content of evidence %s in engagement %s: read file: %w", evidenceID, engagementID, err)
 	}

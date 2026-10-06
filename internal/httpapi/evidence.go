@@ -330,6 +330,14 @@ func getEvidenceContentHandler(st *store.Store, master *crypto.MasterIdentity, r
 		// client could tell from a truncated download.
 		content, err := st.OpenEvidenceContent(r.Context(), engagementID, evidenceID, master, root)
 		if err != nil {
+			// Decided here and not in storeErrorProblem: the translator is shared by every handler,
+			// and a missing stored file means something to this route that it does not mean to the
+			// annotation route next door, which answers a server error for the same fact because
+			// nothing it was asked to do can be done without that file.
+			if errors.Is(err, store.ErrEvidenceFileMissing) {
+				WriteProblem(w, StoredFileMissing("the stored file for this evidence is not on disk"))
+				return
+			}
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
@@ -379,6 +387,14 @@ func getEvidenceRenditionHandler(st *store.Store, renditionRoot string) http.Han
 
 		_, data, err := st.GetEvidenceRenditionContent(r.Context(), engagementID, evidenceID, renditionRoot)
 		if err != nil {
+			// The same word as the content route for the same fact about the disk. A rendition row
+			// that does not exist at all stays ErrNotFound and keeps answering not-found: "never
+			// rendered yet" and "rendered and then lost" are different, and only the second is what
+			// the term above is for.
+			if errors.Is(err, store.ErrRenditionFileMissing) {
+				WriteProblem(w, StoredFileMissing("the stored file for this rendition is not on disk"))
+				return
+			}
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
