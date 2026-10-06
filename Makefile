@@ -1383,6 +1383,12 @@ SELFTEST_ARTEFACTS := \
 	internal/portal/zz_guards_selftest_import.go \
 	internal/portal/zz_guards_selftest_import_test.go \
 	web/js/zz_guards_selftest_undeclared.js \
+	internal/store/zz_guards_selftest_errcheck.go \
+	internal/store/zz_guards_selftest_govet.go \
+	internal/store/zz_guards_selftest_ineffassign.go \
+	internal/store/zz_guards_selftest_staticcheck.go \
+	internal/store/zz_guards_selftest_unused.go \
+	internal/store/zz_guards_selftest_gosec.go \
 	zz-guards-selftest-binary \
 	web/vendor/zz-guards-selftest.js
 
@@ -1649,6 +1655,42 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "creates peart-work with gid"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "one of the four gid declarations moves alone"; \
+	if ready lint; then \
+	f=internal/store/zz_guards_selftest_errcheck.go; \
+	printf 'package store\n\nimport "os"\n\n// ZzSelftestErrcheck drops the error os.Remove returns.\nfunc ZzSelftestErrcheck() {\n\tos.Remove("/tmp/zz-guards-selftest-does-not-exist")\n}\n' > $$f; \
+	red lint "(errcheck)"; rm -f $$f; green lint; \
+	fi; \
+	verdict lint "an error return nobody checks"; \
+	if ready lint; then \
+	f=internal/store/zz_guards_selftest_govet.go; \
+	printf 'package store\n\nimport "fmt"\n\n// ZzSelftestGovet formats a string with a numeric verb.\nfunc ZzSelftestGovet() string {\n\treturn fmt.Sprintf("%%d", "not a number")\n}\n' > $$f; \
+	red lint "(govet)"; rm -f $$f; green lint; \
+	fi; \
+	verdict lint "a printf verb that does not match its argument"; \
+	if ready lint; then \
+	f=internal/store/zz_guards_selftest_ineffassign.go; \
+	printf 'package store\n\n// ZzSelftestIneffassign overwrites a value before it is ever read.\nfunc ZzSelftestIneffassign() int {\n\tx := 1\n\tx = 2\n\treturn x\n}\n' > $$f; \
+	red lint "(ineffassign)"; rm -f $$f; green lint; \
+	fi; \
+	verdict lint "an assignment overwritten before it is read"; \
+	if ready lint; then \
+	f=internal/store/zz_guards_selftest_staticcheck.go; \
+	printf 'package store\n\n// ZzSelftestStaticcheck compares a bool to a bool constant.\nfunc ZzSelftestStaticcheck(b bool) bool {\n\tif b == true {\n\t\treturn false\n\t}\n\treturn true\n}\n' > $$f; \
+	red lint "S1002"; rm -f $$f; green lint; \
+	fi; \
+	verdict lint "a comparison to a bool constant (S1002)"; \
+	if ready lint; then \
+	f=internal/store/zz_guards_selftest_unused.go; \
+	printf 'package store\n\n// zzSelftestUnused is unexported and called by nothing.\nfunc zzSelftestUnused() int {\n\treturn 1\n}\n' > $$f; \
+	red lint "(unused)"; rm -f $$f; green lint; \
+	fi; \
+	verdict lint "an unexported function nothing calls"; \
+	if ready lint; then \
+	f=internal/store/zz_guards_selftest_gosec.go; \
+	printf 'package store\n\nimport (\n\t"crypto/md5"\n\t"hash"\n)\n\n// ZzSelftestGosec builds an MD5 hash.\nfunc ZzSelftestGosec() hash.Hash {\n\treturn md5.New()\n}\n' > $$f; \
+	red lint "G401"; rm -f $$f; green lint; \
+	fi; \
+	verdict lint "a weak cryptographic primitive (G401)"; \
 	if ready doc-comment-guard; then \
 	f=internal/store/rendition.go; save $$f; \
 	mutate $$f '/^var ErrRenditionFileMissing/{h;d;}; /^func (s \*Store) GetEvidenceRenditionContent($$/{x;G;}'; \
