@@ -1389,6 +1389,9 @@ SELFTEST_ARTEFACTS := \
 	internal/store/zz_guards_selftest_staticcheck.go \
 	internal/store/zz_guards_selftest_unused.go \
 	internal/store/zz_guards_selftest_gosec.go \
+	internal/store/zz_guards_selftest_doccomment_test.go \
+	internal/store/zz_guards_selftest_directive.go \
+	internal/report/zz_guards_selftest_emdash.go \
 	zz-guards-selftest-binary \
 	web/vendor/zz-guards-selftest.js
 
@@ -1430,6 +1433,10 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		elif ! printf '%s' "$$out" | grep -qF "$$2"; then red_ok=no; red_why="it failed without saying \"$$2\""; \
 		else red_ok=yes; red_why=''; fi; \
 	}; \
+	steady() { \
+		if $(MAKE) --no-print-directory -s $$1 >/dev/null 2>&1; then steady_ok=yes; steady_why=''; \
+		else steady_ok=no; steady_why='it spoke about something outside its own declared scope'; fi; \
+	}; \
 	green() { \
 		if $(MAKE) --no-print-directory -s $$1 >/dev/null 2>&1; then green_ok=yes; else green_ok=no; fi; \
 	}; \
@@ -1444,6 +1451,20 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		else \
 			fails=$$((fails+1)); \
 			if [ "$$red_ok" != yes ]; then printf '  %-24s %-46s BROKEN: %s\n' "$$1" "$$2" "$$red_why"; \
+			else printf '  %-24s %-46s BROKEN: still red after restore\n' "$$1" "$$2"; fi; \
+		fi; \
+	}; \
+	verdict_scope() { \
+		cases=$$((cases+1)); \
+		if [ "$$state" = skip ]; then \
+			skipped=$$((skipped+1)); \
+			printf '  %-24s %-46s skipped: cannot run here (%s)\n' "$$1" "$$2" "$$skip_why"; \
+		elif [ "$$steady_ok" = yes ] && [ "$$green_ok" = yes ]; then \
+			ran=$$((ran+1)); \
+			printf '  %-24s %-46s green under an out-of-scope mutation\n' "$$1" "$$2"; \
+		else \
+			fails=$$((fails+1)); \
+			if [ "$$steady_ok" != yes ]; then printf '  %-24s %-46s BROKEN: %s\n' "$$1" "$$2" "$$steady_why"; \
 			else printf '  %-24s %-46s BROKEN: still red after restore\n' "$$1" "$$2"; fi; \
 		fi; \
 	}; \
@@ -1697,6 +1718,24 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red doc-comment-guard "opens with"; restore $$f; green doc-comment-guard; \
 	fi; \
 	verdict doc-comment-guard "a declaration slides between a function and its comment"; \
+	if ready doc-comment-guard; then \
+	f=internal/store/zz_guards_selftest_doccomment_test.go; \
+	printf 'package store\n\n// NotTheName is the wrong opening word, in a file this guard does not read.\nfunc ZzSelftestDocCommentInTest() int {\n\treturn 1\n}\n' > $$f; \
+	steady doc-comment-guard; rm -f $$f; green doc-comment-guard; \
+	fi; \
+	verdict_scope doc-comment-guard "the same violation inside a test file"; \
+	if ready doc-comment-guard; then \
+	f=internal/store/zz_guards_selftest_directive.go; \
+	printf 'package store\n\n// NotTheName explains something else entirely.\n//go:generate echo nothing\nvar ZzSelftestDirective = 1\n' > $$f; \
+	steady doc-comment-guard; rm -f $$f; green doc-comment-guard; \
+	fi; \
+	verdict_scope doc-comment-guard "a //go: directive between the comment and the declaration"; \
+	if ready emdash-guard; then \
+	f=internal/report/zz_guards_selftest_emdash.go; \
+	printf 'package report\n\n// ZzSelftestEmdash carries an em dash \xe2\x80\x94 in Go, which this guard does not read.\nfunc ZzSelftestEmdash() int {\n\treturn 1\n}\n' > $$f; \
+	steady emdash-guard; rm -f $$f; green emdash-guard; \
+	fi; \
+	verdict_scope emdash-guard "an em dash in Go, outside the prose it guards"; \
 	if ready problem-vocabulary-guard; then \
 	f=internal/httpapi/problem.go; save $$f; \
 	mutate $$f 's|problemTypeInternal          = "urn:peart:problem:internal"|problemTypeInternal          = "urn:peart:problem:internal"\\n\\tproblemTypeInvented          = "urn:peart:problem:invented"|'; \
