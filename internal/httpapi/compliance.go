@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/store"
@@ -296,6 +297,26 @@ type complianceOverrideBody struct {
 	Condition  string `json:"condition"`
 }
 
+// nistControlIDExamples are the ids the refusal below shows, and they are a variable rather than
+// literal text inside the sentence so a test can hold each one against
+// compliance.NISTControlIDPattern. A refusal that teaches a shape the rule does not accept is worse
+// than one that teaches nothing, which is the defect the old message had in its own way: it named
+// what was wrong and never what would be right, so the second attempt was guesswork.
+var nistControlIDExamples = []string{"AC-3", "SI-10(6)", "IA-2(8)"}
+
+// malformedControlMessage is what a specialist who typed something else reads. It carries the shape
+// in prose as well as by example, because the two fail differently: prose alone leaves someone
+// wondering whether the parentheses are literal, and examples alone leave them guessing how many
+// digits are allowed. Empty gets its own sentence, since forgetting the field and writing the
+// framework name into it are different mistakes and a single text served neither.
+//
+// English, like the hundred other FieldError messages in this repository. Translating this one
+// alone would read worse than the inconsistency it fixed, and the language is a decision of its own.
+func malformedControlMessage() string {
+	return "control must be a NIST 800-53 control id: two uppercase letters, a dash, digits, and an" +
+		" optional enhancement in parentheses (" + strings.Join(nistControlIDExamples, ", ") + ")"
+}
+
 // validate applies the same shape migrations/0022's own CHECK constraint enforces, but rejected here
 // in validation rather than surfaced as an opaque 500 from a constraint violation -- validateMappings
 // (finding.go) gives finding_mapping.taxonomy the identical treatment.
@@ -306,10 +327,10 @@ func (b complianceOverrideBody) validate() []FieldError {
 			Field: "framework", Code: "invalid", Message: "framework is not a recognized value",
 		})
 	}
-	if b.Control == "" || !compliance.NISTControlIDPattern.MatchString(b.Control) {
-		errs = append(errs, FieldError{
-			Field: "control", Code: "invalid", Message: "control is not a well-formed NIST 800-53 control id",
-		})
+	if b.Control == "" {
+		errs = append(errs, FieldError{Field: "control", Code: "invalid", Message: "control is required"})
+	} else if !compliance.NISTControlIDPattern.MatchString(b.Control) {
+		errs = append(errs, FieldError{Field: "control", Code: "invalid", Message: malformedControlMessage()})
 	}
 	if !validComplianceOps[b.Op] {
 		errs = append(errs, FieldError{Field: "op", Code: "invalid", Message: "op must be one of add, remove, refine"})
