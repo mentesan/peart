@@ -63,12 +63,6 @@ func (s *Store) GetEvidenceRendition(ctx context.Context, engagementID, evidence
 	return r, nil
 }
 
-// GetEvidenceRenditionContent returns evidenceID's own rendition bytes together with its metadata,
-// scoped to engagementID. Refused with ErrNotFound under the same two conditions GetEvidenceRendition
-// already documents -- no such evidence, or evidence that has never been rendered -- so a caller
-// cannot distinguish "not published yet" from "not an image" from the response alone, matching
-// api/openapi.yaml's own 404 for this route. No crypto.MasterIdentity, for the same reason
-// GenerateRenditions writes enc_scheme "none": the portal must be able to read this file directly.
 // ErrRenditionFileMissing means the rendition row exists and the file it names is not on disk. Its
 // own sentinel rather than ErrEvidenceFileMissing, because the two are different facts about the
 // installation: a rendition is derived and a republish makes it again, while an original that is
@@ -77,6 +71,12 @@ func (s *Store) GetEvidenceRendition(ctx context.Context, engagementID, evidence
 // ErrNoClientLogo and its siblings already work.
 var ErrRenditionFileMissing = errors.New("store: rendition file is missing from disk")
 
+// GetEvidenceRenditionContent returns evidenceID's own rendition bytes together with its metadata,
+// scoped to engagementID. Refused with ErrNotFound under the same two conditions GetEvidenceRendition
+// already documents -- no such evidence, or evidence that has never been rendered -- so a caller
+// cannot distinguish "not published yet" from "not an image" from the response alone, matching
+// api/openapi.yaml's own 404 for this route. No crypto.MasterIdentity, for the same reason
+// GenerateRenditions writes enc_scheme "none": the portal must be able to read this file directly.
 func (s *Store) GetEvidenceRenditionContent(
 	ctx context.Context, engagementID, evidenceID, root string,
 ) (EvidenceRendition, []byte, error) {
