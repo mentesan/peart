@@ -434,6 +434,29 @@ normal de poucos segundos. Vale aqui o que a seção acima conclui, que o que n�
 espera, e qual espera continua sendo a pergunta aberta. O terceiro nome que aparecer com essa
 assinatura deve ser lido como medição da família, não como caso novo.
 
+### A família, medida sobre 126 logs de portão (2026-10-06)
+
+A contagem por nome documentado estava subestimando o tamanho disto. Varrendo todos os logs de
+portão guardados, por reprovação cuja duração cai entre 60 e 70 segundos:
+
+- 19 ocorrências, com **14 nomes distintos**, não três. Só um nome aparece três vezes
+  (`TestNewAssetFormDoesNotHideFindingFormOverBrowser`), três aparecem duas vezes, e os dez restantes
+  uma só.
+- as 19 estão em **10 logs de 126**, e três desses logs concentram 12 delas, com cinco, quatro e três
+  ocorrências cada.
+- dentro de um mesmo log, as ocorrências ficam espalhadas pela rodada inteira, não vizinhas: no log
+  de cinco, entre as linhas 1879 e 4692.
+- os três logs concentradores são de 18 e 19 de setembro, e dois deles são rodadas nomeadas de
+  experimento (`baseline-webtest`, `after-webtest`), com condição própria. Fora desses três, sobram
+  sete ocorrências isoladas, uma por log, espalhadas por semanas.
+
+Três consequências para quem for atacar isto. A unidade de investigação é a rodada, não o teste: com
+14 nomes em arquivos diferentes, dois nomes no mesmo arquivo é o que se espera por acaso num arquivo
+com muitos testes, e perseguir o setup compartilhado dele é caçar coincidência. As ocorrências
+espalhadas dentro da rodada afastam a explicação de janela ruim de poucos segundos. E as duas
+populações, as rodadas de experimento de setembro e as ocorrências isoladas recentes, podem não ser o
+mesmo fenômeno; separá-las vem antes de explicá-las.
+
 ## O buraco que deixou o teste quebrado invisível (task CI-HTTPAPI-BROWSER-GAP, 2026-09-08)
 
 Consertar `TestAPIClientHandlesCSRFPaginationAndProblemJSON` (acima) resolveu o sintoma, não a
