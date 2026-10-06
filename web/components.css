@@ -3342,6 +3342,30 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   border-left: 3px solid var(--color-brand);
 }
 
+/* The mark on a cwe chip whose code is not written as CWE-<number> (task
+   THE-EMPTY-COMPLIANCE-SAYS-WHY). Warning colour rather than danger: the mapping is stored exactly
+   as typed and nothing is broken, but compliance derivation never looks that code up, and the chip
+   is where someone looks when they believe they have classified something. */
+.peart-finding-mapping-chip--unrecognised {
+  border-left: 3px solid var(--color-severity-medium);
+}
+
+.peart-finding-mapping-unrecognised {
+  margin-left: var(--space-2);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-severity-medium);
+}
+
+/* The compliance section's own empty state when the finding does carry well-formed CWEs: the
+   derivation ran and found nothing, which is a known limit of the bundled crosswalk and not a
+   defect, so this reads as information rather than as an error. */
+.peart-compliance-no-crosswalk {
+  border-left: 3px solid var(--color-border);
+  padding-left: var(--space-3);
+}
+
 .peart-finding-mapping-origin {
   margin-left: var(--space-2);
   font-size: 0.66rem;

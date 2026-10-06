@@ -251,7 +251,44 @@ export function renderDispositionCard(model, actions) {
  *   onCancel: () => void, onRemoveDerived: (controlId: string) => void,
  *   onUndoOverride: (overrideId: string) => void, error?: string}} actions
  */
-function renderComplianceSection(model, actions) {
+// CWE_CANONICAL_FORM is the shape a cwe code has once canonicalCuratedCode
+// (internal/store/finding_mapping_union.go) has had its say on the way in. Read only here: nothing
+// on this screen refuses a write because of it, by decision 1 of docs/adr/0022. It exists to
+// explain a derivation that came back empty, which is the one thing the store cannot do from where
+// it sits.
+const CWE_CANONICAL_FORM = /^CWE-\d+$/;
+
+// cweState counts this finding's own cwe classification the way derivation reads it: only taxonomy
+// cwe feeds DeriveNISTControls, and only a code in canonical form is looked up at all. The two
+// counts separate the two reasons a compliance section can be empty, which is the whole point of
+// task THE-EMPTY-COMPLIANCE-SAYS-WHY: codes that were searched for and not found in the bundled
+// crosswalk, and codes that were never searched for because their form is not recognised.
+//
+// Decided here rather than asked of the server: derivation's only input is the cwe half of the
+// union, and the card already draws it, so "there are well-formed CWEs and no derived control" is
+// exactly "none of them is in the crosswalk" without a round trip or a field of API contract
+// nobody else needs.
+// @param {Array<{taxonomy: string, code: string}>} entries
+function cweState(entries) {
+  let wellFormed = 0;
+  let unrecognised = 0;
+  for (const mapping of entries) {
+    if (mapping.taxonomy !== "cwe") continue;
+    if (CWE_CANONICAL_FORM.test(mapping.code)) wellFormed += 1;
+    else unrecognised += 1;
+  }
+  return { wellFormed, unrecognised };
+}
+
+// isUnrecognisedCWE is the per-chip half of the same question, for the mark contract 5 of the task
+// asks for: on the chip itself, because that is where someone looks when they believe they have
+// classified something.
+// @param {{taxonomy: string, code: string}} mapping
+function isUnrecognisedCWE(mapping) {
+  return mapping.taxonomy === "cwe" && !CWE_CANONICAL_FORM.test(mapping.code);
+}
+
+function renderComplianceSection(model, actions, cwe) {
   const overrideIdByControl = new Map(model.overrides.map((o) => [o.control, o.id]));
   const formHasContent = model.form.control !== "";
   // The submit button's own label mirrors _onComplianceSubmit's own op inference (finding-editor.js):
@@ -264,7 +301,9 @@ function renderComplianceSection(model, actions) {
     <div class="peart-compliance-section">
       <h4 class="peart-compliance-section-title">${t("compliance.sectionTitle")}</h4>
       ${model.controls.length === 0
-        ? html`<p class="peart-card-empty">${t("compliance.noControls")}</p>`
+        ? cwe.wellFormed > 0
+          ? html`<p class="peart-card-empty peart-compliance-no-crosswalk">${t("compliance.noCrosswalkMatch")}</p>`
+          : html`<p class="peart-card-empty">${t("compliance.noControls")}</p>`
         : html`
             <div class="peart-compliance-control-list">
               ${model.controls.map((c) => {
@@ -462,10 +501,17 @@ export function renderMappingsCard(model, actions = {}) {
                   (mapping) => html`<span
                     class="peart-finding-mapping-chip ${
                       mapping.origin === "curated" ? "peart-finding-mapping-chip--curated" : ""
-                    }"
+                    } ${isUnrecognisedCWE(mapping) ? "peart-finding-mapping-chip--unrecognised" : ""}"
                     title=${mapping.label ?? nothing}
                   >
                     <b>${mapping.code}</b>
+                    ${isUnrecognisedCWE(mapping)
+                      ? html`<span
+                          class="peart-finding-mapping-unrecognised"
+                          title=${t("findingMappings.unrecognisedFormHint")}
+                          >${t("findingMappings.unrecognisedFormBadge")}</span
+                        >`
+                      : ""}
                     ${mapping.origin === "curated"
                       ? html`<span class="peart-finding-mapping-origin">${t("findingMappings.curatedBadge")}</span>
                           ${actions.onRemoveMapping
@@ -557,7 +603,9 @@ export function renderMappingsCard(model, actions = {}) {
             `
           : ""}
         ${renderExcludedMappings(model, actions)}
-        ${model.compliance && actions.compliance ? renderComplianceSection(model.compliance, actions.compliance) : ""}
+        ${model.compliance && actions.compliance
+          ? renderComplianceSection(model.compliance, actions.compliance, cweState(entries))
+          : ""}
       </div>
     </section>
   `;
