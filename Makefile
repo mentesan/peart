@@ -58,7 +58,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1649,6 +1649,30 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "creates peart-work with gid"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "one of the four gid declarations moves alone"; \
+	if ready problem-vocabulary-guard; then \
+	f=internal/httpapi/problem.go; save $$f; \
+	mutate $$f 's|problemTypeInternal          = "urn:peart:problem:internal"|problemTypeInternal          = "urn:peart:problem:internal"\\n\\tproblemTypeInvented          = "urn:peart:problem:invented"|'; \
+	red problem-vocabulary-guard "answers a term its spec does not declare"; restore $$f; green problem-vocabulary-guard; \
+	fi; \
+	verdict problem-vocabulary-guard "the internal API gains a term nobody declared"; \
+	if ready problem-vocabulary-guard; then \
+	f=api/openapi.yaml; save $$f; \
+	mutate $$f 's|^            - urn:peart:problem:conflict$$|            - urn:peart:problem:conflict\\n            - urn:peart:problem:imaginary|'; \
+	red problem-vocabulary-guard "declares a term no code answers"; restore $$f; green problem-vocabulary-guard; \
+	fi; \
+	verdict problem-vocabulary-guard "the internal spec declares a term that does not exist"; \
+	if ready problem-vocabulary-guard; then \
+	f=internal/portal/problem.go; save $$f; \
+	mutate $$f 's|problemTypeBadRequest      = "urn:peart:problem:bad-request"|problemTypeBadRequest      = "urn:peart:problem:bad-petition"|'; \
+	red problem-vocabulary-guard "answers a term its spec does not declare"; restore $$f; green problem-vocabulary-guard; \
+	fi; \
+	verdict problem-vocabulary-guard "the portal renames a term under its own spec"; \
+	if ready problem-vocabulary-guard; then \
+	f=api/openapi-portal.yaml; save $$f; \
+	mutate $$f '/^            - urn:peart:problem:forbidden$$/d'; \
+	red problem-vocabulary-guard "answers a term its spec does not declare"; restore $$f; green problem-vocabulary-guard; \
+	fi; \
+	verdict problem-vocabulary-guard "the portal spec loses a term the portal answers"; \
 	if ready severity-rank-guard; then \
 	f=web/portal/js/components/engagement-detail.js; save $$f; \
 	mutate $$f 's/critical: 0, high: 1, medium: 2, low: 3, info: 4/critical: 4, high: 3, medium: 2, low: 1, info: 0/'; \
@@ -1768,6 +1792,33 @@ i18n-check: ## Report missing translation keys; blocks the merge for any locale 
 .PHONY: severity-rank-guard
 severity-rank-guard: ## The portal's client-side gravity table covers exactly the contract's severities
 	@$(GO) run ./cmd/peart severity-rank-check
+
+.PHONY: problem-vocabulary-guard
+problem-vocabulary-guard: ## Each API's spec enumerates exactly the problem terms its own Go constants declare
+	@fail=0; \
+	for pair in "internal/httpapi/problem.go api/openapi.yaml internal" "internal/portal/problem.go api/openapi-portal.yaml portal"; do \
+		set -- $$pair; code=$$1; spec=$$2; surface=$$3; \
+		grep -o 'urn:peart:problem:[a-z-]*' $$code | sort -u > /tmp/pv-code.$$$$; \
+		grep -o 'urn:peart:problem:[a-z-]*' $$spec | sort -u > /tmp/pv-spec.$$$$; \
+		undeclared=$$(comm -23 /tmp/pv-code.$$$$ /tmp/pv-spec.$$$$); \
+		unanswered=$$(comm -13 /tmp/pv-code.$$$$ /tmp/pv-spec.$$$$); \
+		rm -f /tmp/pv-code.$$$$ /tmp/pv-spec.$$$$; \
+		if [ -n "$$undeclared" ]; then \
+			echo "problem-vocabulary-guard: the $$surface API answers a term its spec does not declare:"; \
+			echo "$$undeclared" | sed 's/^/  /'; \
+			echo "  add it to the Problem.type enum in $$spec. The vocabulary is contract, so a term"; \
+			echo "  costs two edits: the constant in $$code and the enum entry."; \
+			fail=1; \
+		fi; \
+		if [ -n "$$unanswered" ]; then \
+			echo "problem-vocabulary-guard: the $$surface spec declares a term no code answers:"; \
+			echo "$$unanswered" | sed 's/^/  /'; \
+			echo "  remove it from $$spec, or add the constant to $$code if the term is meant to exist."; \
+			echo "  A term declared and never answered misleads a client exactly as much as the reverse."; \
+			fail=1; \
+		fi; \
+	done; \
+	[ $$fail -eq 0 ] || exit 1
 
 .PHONY: binary-guard
 binary-guard: ## No tracked file is a compiled executable (ELF, Mach-O or PE), whatever its size or name

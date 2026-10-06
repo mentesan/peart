@@ -3670,7 +3670,26 @@ components:
       description: RFC 9457 problem details. The single error shape of the whole API.
       required: [type, title, status]
       properties:
-        type: { type: string, format: uri }
+        type:
+          type: string
+          format: uri
+          description: >-
+            The problem vocabulary of this API, enumerated because every design decision in this
+            project treats it as contract. Closed on purpose: a client may switch on these, and a
+            term added to the Go constants without being added here fails the gate
+            (problem-vocabulary-guard). This list is this API's own; the other surface declares its
+            own and neither inherits from the other.
+          enum:
+            - urn:peart:problem:unauthorized
+            - urn:peart:problem:forbidden
+            - urn:peart:problem:not-found
+            - urn:peart:problem:stored-file-missing
+            - urn:peart:problem:conflict
+            - urn:peart:problem:validation-failed
+            - urn:peart:problem:payload-too-large
+            - urn:peart:problem:unsupported-media
+            - urn:peart:problem:too-many-requests
+            - urn:peart:problem:internal
         title: { type: string }
         status: { type: integer }
         detail:
