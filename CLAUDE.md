@@ -310,6 +310,12 @@ nunca guarda, porque guarda com lista de exceções deixa de proteger.
 - `emdash-guard`: nenhum travessão na prosa portuguesa do handbook. As páginas em português pontuam
   com vírgula, ponto e vírgula, parênteses ou dois-pontos, cada um dizendo algo que o travessão deixa
   para o leitor. As páginas em inglês não são conferidas.
+- `doc-comment-guard`: comentário de documentação de declaração exportada abre com o nome dela, em
+  `.go` fora de `_test.go`. Regra condicional, e por isso total: ela só fala quando o comentário
+  existe, e exigir comentário onde não há é outra regra, com outras exceções. Nasceu de um defeito
+  que passou pelo portão: um `var` inserido entre uma função e o comentário dela transformou aquele
+  comentário na documentação do `var`, deixando a função sem a sua. Teste fica de fora porque lá a
+  regra não é total, e a mensagem fala da correspondência, não pede fórmula.
 - `vendor-guard`: todo arquivo de `web/vendor` e `web/portal/vendor` bate byte a byte com
   `SHA256SUMS`, e nenhum arquivo vive ali sem constar da lista. Dependência de front-end versionada no
   repositório só vale como controle se alguém conferir que ela não mudou.

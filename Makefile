@@ -58,7 +58,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1649,6 +1649,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "creates peart-work with gid"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "one of the four gid declarations moves alone"; \
+	if ready doc-comment-guard; then \
+	f=internal/store/rendition.go; save $$f; \
+	mutate $$f '/^var ErrRenditionFileMissing/{h;d;}; /^func (s \*Store) GetEvidenceRenditionContent($$/{x;G;}'; \
+	red doc-comment-guard "opens with"; restore $$f; green doc-comment-guard; \
+	fi; \
+	verdict doc-comment-guard "a declaration slides between a function and its comment"; \
 	if ready problem-vocabulary-guard; then \
 	f=internal/httpapi/problem.go; save $$f; \
 	mutate $$f 's|problemTypeInternal          = "urn:peart:problem:internal"|problemTypeInternal          = "urn:peart:problem:internal"\\n\\tproblemTypeInvented          = "urn:peart:problem:invented"|'; \
@@ -1792,6 +1798,23 @@ i18n-check: ## Report missing translation keys; blocks the merge for any locale 
 .PHONY: severity-rank-guard
 severity-rank-guard: ## The portal's client-side gravity table covers exactly the contract's severities
 	@$(GO) run ./cmd/peart severity-rank-check
+
+.PHONY: doc-comment-guard
+doc-comment-guard: ## A doc comment on an exported declaration opens with that declaration's own name (non-test Go)
+	@find . -name '*.go' -not -name '*_test.go' -not -path './.git/*' -print0 \
+		| xargs -0 -n1 awk -f scripts/doc-comment-guard.awk > /tmp/doc-comment-guard.$$$$ 2>&1; \
+	if [ -s /tmp/doc-comment-guard.$$$$ ]; then \
+		echo "doc-comment-guard: a doc comment names something other than what it sits on:"; \
+		sed 's/^/  /' /tmp/doc-comment-guard.$$$$; \
+		echo "  The problem is the correspondence, not the wording: the block above a declaration is"; \
+		echo "  read as that declaration's documentation, so one describing its neighbour leaves this"; \
+		echo "  one undocumented and says wrong things about it. Usually the fix is to move a"; \
+		echo "  declaration that was inserted between a comment and the function it belonged to, not"; \
+		echo "  to rewrite the sentence."; \
+		rm -f /tmp/doc-comment-guard.$$$$; \
+		exit 1; \
+	fi; \
+	rm -f /tmp/doc-comment-guard.$$$$
 
 .PHONY: problem-vocabulary-guard
 problem-vocabulary-guard: ## Each API's spec enumerates exactly the problem terms its own Go constants declare
