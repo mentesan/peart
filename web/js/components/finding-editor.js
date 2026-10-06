@@ -43,6 +43,23 @@ import "./library-item-dialog.js";
 // treat the lock as abandoned.
 const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
 
+// AUTOSAVE_DEBOUNCE_MS and AUTOSAVE_CEILING_MS are the two halves of the net task
+// THE-EDITOR-STOPS-LOSING-WHAT-WAS-TYPED puts under an edit in progress: until it existed, anything
+// that stopped the pentester from reaching Salvar, Ctrl/Cmd+Enter or "Concluir edicao" threw the
+// typing away, which happened in real use with a client on the line.
+//
+// The debounce is what makes the write cheap: a pause is the common shape of typing, and writing
+// after one means a long sentence costs one request rather than one per key. The ceiling is what
+// makes it honest for the other shape, someone who types without pausing at all: without it that
+// person is never written, which is exactly the case the net exists for. The ceiling is armed once
+// per unsaved stretch and deliberately never reset by further typing, or it would be a second
+// debounce and cover nothing the first does not.
+//
+// 1.5s bounds what a freeze can take to about a sentence; 10s bounds what continuous typing can
+// take to about a paragraph. Both are far above the per-key rate the task's own second risk names.
+const AUTOSAVE_DEBOUNCE_MS = 1500;
+const AUTOSAVE_CEILING_MS = 10 * 1000;
+
 // HIGHLIGHT_DURATION_MS bounds how long a field stays highlighted after a failed publish names it
 // missing (see _onPublishIncomplete below) if the pentester never touches it -- _setField itself
 // clears a field's own highlight the moment they start fixing it, this is only the fallback for
@@ -210,6 +227,10 @@ export class PeartFindingEditor extends BaseElement {
     this._highlightFields = new Set();
     /** @type {ReturnType<typeof setTimeout> | null} */
     this._highlightTimer = null;
+    /** @type {ReturnType<typeof setTimeout> | null} the pause-after-typing write */
+    this._autosaveTimer = null;
+    /** @type {ReturnType<typeof setTimeout> | null} the write for typing that never pauses */
+    this._autosaveCeiling = null;
     this._status = "loading";
     /** @type {import("../api.js").Finding | null} */
     this._finding = null;
@@ -1019,6 +1040,58 @@ export class PeartFindingEditor extends BaseElement {
       clearInterval(this._renewTimer);
       this._renewTimer = null;
     }
+    // Every exit from edit mode funnels through here: pagehide, disconnectedCallback, switching to
+    // another finding (willUpdate), a lock lost on renewal, and stopEditing. Stopping the autosave
+    // from this one place is what makes "no edit mode, no autosave" true without six callers having
+    // to remember it, and _autosave guards on _editing as well so a timer that was already queued
+    // when the mode ended writes nothing either.
+    this._stopAutosave();
+  }
+
+  /** Arms the two timers after a change to the draft. Called from the two places that write _form
+   * while editing, _setField and _setCvssMetric, and from _autosave itself when a write lands and
+   * the draft moved on while it was in flight. A no-op outside edit mode, so neither of the two
+   * callers has to ask. */
+  _scheduleAutosave() {
+    if (!this._editing) return;
+    if (this._autosaveTimer) clearTimeout(this._autosaveTimer);
+    this._autosaveTimer = setTimeout(() => this._autosave(), AUTOSAVE_DEBOUNCE_MS);
+    if (!this._autosaveCeiling) {
+      this._autosaveCeiling = setTimeout(() => this._autosave(), AUTOSAVE_CEILING_MS);
+    }
+  }
+
+  _stopAutosave() {
+    if (this._autosaveTimer) clearTimeout(this._autosaveTimer);
+    if (this._autosaveCeiling) clearTimeout(this._autosaveCeiling);
+    this._autosaveTimer = null;
+    this._autosaveCeiling = null;
+  }
+
+  /** The periodic write itself, through the same _save() the three deliberate gestures already
+   * call: no route of its own, no field of its own, and no part in publication, which stays the
+   * separate and explicit act it was.
+   *
+   * Three refusals, in order, and each one is a line of the contract. Nothing is written outside
+   * edit mode, nor when the draft matches what the server already has -- the second is what keeps a
+   * ceiling armed before a manual Salvar from writing the same thing twice. A trigger that arrives
+   * while a write is in flight waits for the next pause instead of queueing a second one, so there
+   * is never more than one in the air.
+   *
+   * A failed write does not retry on a timer. Retrying would rewrite the same error over the screen
+   * every few seconds while the pentester is still typing, and the next keystroke reschedules
+   * anyway, so nothing is given up for good. The draft is never discarded on failure: _save already
+   * leaves _form alone. */
+  async _autosave() {
+    this._stopAutosave();
+    if (!this._editing || !this._isDirty) return;
+    if (this._saving) {
+      this._scheduleAutosave();
+      return;
+    }
+    await this._save();
+    if (!this._editing || this._saveError) return;
+    if (this._isDirty) this._scheduleAutosave();
   }
 
   async _renew() {
@@ -1049,6 +1122,7 @@ export class PeartFindingEditor extends BaseElement {
     if (this._highlightFields.has(key)) {
       this._highlightFields = new Set([...this._highlightFields].filter((k) => k !== key));
     }
+    this._scheduleAutosave();
   }
 
   /** A plain flip (task EDITOR-ADJUST-6): unlike the old two-tier toggles, the group this gates is
@@ -1094,6 +1168,7 @@ export class PeartFindingEditor extends BaseElement {
     const score = calculateCvssV31Score(this._cvssDraft);
     this._form = { ...this._form, cvss_vector: vector ?? "", cvss_score: score ?? "" };
     this._deriveSeverityFromCvss(score);
+    this._scheduleAutosave();
   }
 
   /**
