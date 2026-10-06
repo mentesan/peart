@@ -360,3 +360,47 @@ func TestPublishOverHTTPWiresNotifySeveritiesThrough(t *testing.T) {
 		t.Errorf("notification rows = %d, want 1: notifySeverities never reached store.Publish", count)
 	}
 }
+
+// TestPublishingWithEvidenceLeavesTheFindingSettled is the trap of task
+// THE-EVIDENCE-COUNTS-AS-A-CHANGE, measured at the one place it would appear. Evidence writes now
+// mark a published finding as carrying changes, and GenerateRenditions writes about evidence and
+// runs immediately after Publish, which has just cleared that flag. If it marked too, every
+// finding would be pending the instant it was published and the portal's own badge would never go
+// away again.
+//
+// Driven through the publish route rather than the store, because it is the handler that calls
+// GenerateRenditions, and the whole question is what the sequence leaves behind.
+func TestPublishingWithEvidenceLeavesTheFindingSettled(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doUploadRequest(t, mux, "/findings/"+created.ID+"/evidence", &admin,
+		"screenshot.png", "image/png", samplePNGBytes(t, 12, 9), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("publish status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeBody[findingResponse](t, rec).PublicationState; got != string(domain.PublicationPublished) {
+		t.Errorf("right after publishing a finding with evidence the state is %q, want %q."+
+			" GenerateRenditions runs after Publish cleared the flag; if it marks, nothing is ever"+
+			" settled again.", got, domain.PublicationPublished)
+	}
+}

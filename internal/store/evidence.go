@@ -209,6 +209,11 @@ func (s *Store) CreateEvidence(
 			return fmt.Errorf("insert evidence: %w", err)
 		}
 
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
+			_ = os.Remove(fullPath)
+			return err
+		}
+
 		result = e
 		return nil
 	})
@@ -439,6 +444,29 @@ func (s *Store) WriteEvidenceContent(ctx context.Context, engagementID, evidence
 	return c.Evidence, nil
 }
 
+// markEvidenceOwnerPending marks the finding an evidence item belongs to as carrying changes the
+// client has not received (task THE-EVIDENCE-COUNTS-AS-A-CHANGE). Attaching, removing, recaptioning,
+// reordering and reannotating all change what the portal serves, because renditions are regenerated
+// on every successful publish, so a published finding whose evidence moved is a finding whose
+// deliverable has diverged from the client's copy.
+//
+// Nothing happens for evidence that belongs to a retest rather than a finding: there is no finding
+// whose publication state could be stale, and markPendingChanges needs one.
+//
+// Nothing happens for a draft either, and that is markPendingChanges' own doing rather than a rule
+// repeated here: it conditions the column on published_revision_id, so a finding never published
+// cannot become pending.
+//
+// GenerateRenditions deliberately does not call this. It runs immediately after Publish, which has
+// just cleared the column, and marking there would leave every finding pending the instant it was
+// published, with the portal's own badge never going away again.
+func markEvidenceOwnerPending(ctx context.Context, tx *sql.Tx, e Evidence) error {
+	if e.FindingID == nil {
+		return nil
+	}
+	return markPendingChanges(ctx, tx, *e.FindingID)
+}
+
 // DeleteEvidence removes the Evidence row identified by evidenceID, scoped to engagementID, and its
 // file on disk. The row is deleted first, inside the transaction: if the file removal that follows
 // fails, the transaction still commits -- an orphaned file on disk costs nothing but a few bytes,
@@ -450,11 +478,17 @@ func (s *Store) DeleteEvidence(ctx context.Context, engagementID, evidenceID, ro
 		return fmt.Errorf("store: delete evidence %s in engagement %s: %w", evidenceID, engagementID, err)
 	}
 
-	result, err := s.db.ExecContext(ctx, `DELETE FROM evidence WHERE id = ? AND engagement_id = ?`, evidenceID, engagementID)
-	if err != nil {
-		return fmt.Errorf("store: delete evidence %s in engagement %s: %w", evidenceID, engagementID, err)
-	}
-	if err := requireRowsAffected(result); err != nil {
+	if err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx,
+			`DELETE FROM evidence WHERE id = ? AND engagement_id = ?`, evidenceID, engagementID)
+		if err != nil {
+			return err
+		}
+		if err := requireRowsAffected(result); err != nil {
+			return err
+		}
+		return markEvidenceOwnerPending(ctx, tx, e)
+	}); err != nil {
 		return fmt.Errorf("store: delete evidence %s in engagement %s: %w", evidenceID, engagementID, err)
 	}
 
@@ -475,14 +509,23 @@ func (s *Store) DeleteEvidence(ctx context.Context, engagementID, evidenceID, ro
 func (s *Store) UpdateEvidence(
 	ctx context.Context, engagementID, evidenceID, caption string, position int,
 ) (Evidence, error) {
-	result, err := s.db.ExecContext(ctx, `
-		UPDATE evidence SET caption = ?, position = ? WHERE id = ? AND engagement_id = ?`,
-		caption, position, evidenceID, engagementID,
-	)
+	current, err := s.GetEvidence(ctx, engagementID, evidenceID)
 	if err != nil {
 		return Evidence{}, fmt.Errorf("store: update evidence %s in engagement %s: %w", evidenceID, engagementID, err)
 	}
-	if err := requireRowsAffected(result); err != nil {
+	if err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE evidence SET caption = ?, position = ? WHERE id = ? AND engagement_id = ?`,
+			caption, position, evidenceID, engagementID,
+		)
+		if err != nil {
+			return err
+		}
+		if err := requireRowsAffected(result); err != nil {
+			return err
+		}
+		return markEvidenceOwnerPending(ctx, tx, current)
+	}); err != nil {
 		return Evidence{}, fmt.Errorf("store: update evidence %s in engagement %s: %w", evidenceID, engagementID, err)
 	}
 	return s.GetEvidence(ctx, engagementID, evidenceID)
@@ -537,7 +580,7 @@ func (s *Store) SetEvidenceAnnotation(
 		); err != nil {
 			return fmt.Errorf("upsert evidence_annotation: %w", err)
 		}
-		return nil
+		return markEvidenceOwnerPending(ctx, tx, e)
 	})
 	if err != nil {
 		return Evidence{}, fmt.Errorf("store: set annotation of evidence %s in engagement %s: %w", evidenceID, engagementID, err)

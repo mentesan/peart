@@ -112,8 +112,18 @@ Como a classificação publicada é a união do curado com o herdado das técnic
 exclusões, curar mapeamento, excluir mapeamento herdado, vincular e desvincular técnica também
 marcam o achado. O import do catálogo não marca, embora regrave os mapeamentos herdados de todo
 achado que vincula a técnica atualizada: é uma escrita no catálogo, alcança achados de vários
-engajamentos de uma vez e regrava conjuntos idênticos, e acendê-los todos é decisão à parte. A
-marcação mora num ponto só (`markPendingChanges`, em `internal/store/publish.go`), não compara
+engajamentos de uma vez e regrava conjuntos idênticos, e acendê-los todos é decisão à parte.
+
+Escrita de evidência também marca, e por uma razão diferente das anteriores: anexar, remover, trocar
+legenda ou posição, e anotar não tocam o snapshot, mas tocam o entregável. As renditions que o portal
+serve são regeneradas em toda publicação bem-sucedida, de modo que um achado publicado cuja evidência
+mudou tem imagem divergente da que o cliente tem, sem nada no snapshot dizer isso. As quatro escritas
+de `internal/store/evidence.go` marcam; `GenerateRenditions` não marca em hipótese nenhuma, porque
+roda logo depois da publicação que acabou de limpar a coluna e deixaria todo achado pendente no
+instante seguinte ao de ser publicado. Evidência de reteste não marca nada, porque não há achado cujo
+estado de publicação pudesse estar velho.
+
+A marcação mora num ponto só (`markPendingChanges`, em `internal/store/publish.go`), não compara
 conteúdo (gravar o mesmo conjunto marca igual), e não é retroativa: achado cuja classificação mudou
 antes dessa regra existir segue sem marca até a próxima escrita.
 

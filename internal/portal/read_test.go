@@ -3,16 +3,21 @@
 package portal
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -972,4 +977,80 @@ func TestListReportsTellsTheDocumentsApart(t *testing.T) {
 		strings.Contains(string(body), "summary_of") {
 		t.Errorf("the portal exposes the internal link between the two documents: %s", body)
 	}
+}
+
+// TestGetFindingUnderRevisionFollowsAnEvidenceWrite is the client-facing half of task
+// THE-EVIDENCE-COUNTS-AS-A-CHANGE, and it is here because the consequence is deliberate rather
+// than incidental: annotating a published finding's evidence now shows the client an "under
+// revision" badge until someone republishes. The badge tells the truth, because the renditions the
+// portal serves are regenerated on every publish, so the image the client holds is the old one
+// until then. Proved rather than discovered in production, which is what the task asks for.
+func TestGetFindingUnderRevisionFollowsAnEvidenceWrite(t *testing.T) {
+	ctx := context.Background()
+	st, _, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	e := mustCreateTestEngagement(t, st, client.ID, nil)
+	asset := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
+
+	got, err := rs.GetFinding(ctx, testActor(client.ID), f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if got.UnderRevision {
+		t.Fatal("UnderRevision = true right after publish, want false: the scene starts settled")
+	}
+
+	master := mustGeneratePortalEvidenceMaster(t)
+	root := t.TempDir()
+	item, err := st.CreateEvidence(ctx, e.ID, f.ID, mustIngestPortalPNG(t), "shot.png", "", nil, master, root)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	got, err = rs.GetFinding(ctx, testActor(client.ID), f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if !got.UnderRevision {
+		t.Error("UnderRevision = false after attaching evidence to a published finding, want true:" +
+			" the deliverable diverged from what the client holds, and the badge is what says so")
+	}
+
+	// And the same for a write to evidence that was already there, which is the case the report
+	// that prompted this task actually described.
+	if _, err := st.UpdateEvidence(ctx, e.ID, item.ID, "a caption the client has not seen", 0); err != nil {
+		t.Fatalf("UpdateEvidence: %v", err)
+	}
+	if got, err = rs.GetFinding(ctx, testActor(client.ID), f.ID); err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if !got.UnderRevision {
+		t.Error("UnderRevision = false after recaptioning the evidence, want true")
+	}
+}
+
+// mustGeneratePortalEvidenceMaster and mustIngestPortalPNG are this file's own minimum for building
+// real evidence: the portal package has no evidence fixtures of its own, since nothing it serves is
+// written through it.
+func mustGeneratePortalEvidenceMaster(t *testing.T) *crypto.MasterIdentity {
+	t.Helper()
+	m, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("GenerateMasterIdentity: %v", err)
+	}
+	return m
+}
+
+func mustIngestPortalPNG(t *testing.T) *evidence.Result {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 12))); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	ingested, err := evidence.Ingest(bytes.NewReader(buf.Bytes()), 0, evidence.DefaultLimits)
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	return ingested
 }
