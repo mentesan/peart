@@ -24,6 +24,12 @@ marcador, e as sobreposições curadas congelam enquanto a linha de base derivad
 do relatório na liberação apresenta isso para uma última revisão. Nada disso pede que o pentester tagueie
 algo; pega carona nos vínculos de técnica.
 
+Quando não há controle nenhum, o card diz por quê, porque as três razões pedem reação diferente. O achado
+pode não ter CWE classificada, e aí não há o que derivar; pode ter CWEs que o crosswalk embarcado não
+cobre, e aí a classificação está certa e é a derivação que não alcança aqueles códigos; ou pode carregar
+um código escrito numa forma que a derivação nunca procura, e esse caso é marcado no próprio chip, porque
+é o único em que a tela parecia classificada sem estar.
+
 ## Excluir um mapeamento que não se aplica
 
 A técnica declara o que ela investiga, e o achado que nasceu dela pode realizar só parte disso. Por isso um
@@ -43,7 +49,18 @@ auditoria. As liberações automáticas nunca tomam a trava de outra pessoa, sej
 
 ## Salvar e publicar
 
-Salvar grava sua cópia de trabalho. Publicar valida os campos obrigatórios e cria uma revisão imutável
-que o cliente vê; ele faz flush das suas alterações pendentes primeiro, então um resumo que você acabou
-de digitar é considerado, em vez de recusado como faltante. Uma vez publicado, um achado não pode ser
-excluído, só substituído por uma nova revisão.
+Salvar grava sua cópia de trabalho, e você não precisa lembrar de fazer isso: enquanto a edição está
+aberta, o editor grava sozinho, por pausa na digitação e por um teto de tempo para quem digita sem
+parar, pelo mesmo caminho do botão. O indicador de "tudo salvo" diz a verdade por consequência. A
+gravação automática existe enquanto você detém a trava; se ela se perder, a gravação para e o que
+estiver na tela volta a existir só ali, que é o momento de copiar o texto antes de sair.
+
+Publicar valida os campos obrigatórios e cria uma revisão imutável que o cliente vê; ele faz flush das
+suas alterações pendentes primeiro, então um resumo que você acabou de digitar é considerado, em vez de
+recusado como faltante. Uma vez publicado, um achado não pode ser excluído, só substituído por uma nova
+revisão.
+
+O botão de publicar só se oferece quando há motivo, e diz qual: "publicar" para um achado que o cliente
+nunca viu, "publicar alterações" para um que ele já tem e que mudou desde então. Quando o cliente já
+tem exatamente aquilo, o botão fica inerte e explica, em vez de levar você pelo aviso de ação
+irreversível para informar no fim que nada mudou.
