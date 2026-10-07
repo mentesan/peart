@@ -286,8 +286,15 @@ antes de um push que a CI vai revisar de qualquer forma.
 # Guardas do portão
 
 Além dos testes, o `make check` e o `make check-fast` rodam guardas de texto, cada uma para uma regra
-**total**, sem exceção e verificável sem julgamento. Regra que exige julgamento fica convenção escrita,
-nunca guarda, porque guarda com lista de exceções deixa de proteger.
+**total** no domínio em que vale, e verificável sem julgamento. Regra que exige julgamento fica
+convenção escrita, nunca guarda, porque guarda cuja exceção se decide caso a caso deixa de proteger.
+
+Duas delas carregam baseline commitada, a `emdash-guard` para `docs/` e a `line-length`, e isso não
+contradiz o parágrafo acima: baseline aqui é dívida herdada congelada por assinatura, não exceção por
+julgamento. A diferença é aferível, e a `emdash-guard` a exerce nos dois sentidos: ela reprova tanto a
+linha nova que a baseline não perdoa quanto a assinatura que sobrou depois de a linha ser arrumada, de
+modo que a lista só encolhe e nunca cresce em silêncio. Quando a decisão de incluir ou não exige
+leitura humana do caso, aí sim a regra não é de guarda.
 
 - `click-guard`: nenhum `chromedp.Click` cru em `internal/webtest`. Todo clique passa por
   `ClickWhenStill`, que espera o elemento parar de se mexer e confirma que o clique chegou ao alvo,
