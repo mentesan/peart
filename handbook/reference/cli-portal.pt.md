@@ -23,9 +23,12 @@ interpretada sai com 2.
 
 ## O que ele alcança e o que não alcança
 
-O portal abre o banco em modo somente leitura pela própria string de conexão, não detém a chave
-mestra e não tem acesso ao diretório de evidências. Ele serve relatórios liberados e suas
-renditions, escopados ao cliente a que a conta pertence, e nada além disso.
+A conexão primária do portal com o banco é aberta em modo somente leitura pela própria string de
+conexão, e ele não detém a chave mestra nem alcança o diretório de evidências. A escrita que ele faz
+passa por uma segunda conexão, alcançada por uma interface de conjunto fixo de métodos em vez do
+armazenamento inteiro: a sessão, que sempre existiu, e a declaração de correção do cliente. Fora isso
+ele serve o que foi publicado e liberado, com as renditions, escopado ao cliente a que a conta
+pertence, e nada além disso.
 
 Rodar como usuário de sistema próprio é o que transforma esse desenho em algo que o sistema
 operacional impõe, em vez de algo que o código promete. Os modos de arquivo que permitem aos dois

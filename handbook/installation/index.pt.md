@@ -11,8 +11,9 @@ container vem em seguida, e é plenamente suportado.
 
 - **`peart`** serve a superfície interna que o pentester usa, detém a chave mestra de cifragem, e lê e
   escreve o banco e o diretório de evidências.
-- **`peart-portal`** serve a superfície somente leitura que o cliente usa, roda como usuário separado,
-  abre o banco em modo somente leitura e nunca toca na chave nem nas evidências.
+- **`peart-portal`** serve a superfície que o cliente usa, roda como usuário separado, abre a conexão
+  primária com o banco em modo somente leitura, escreve apenas a sessão e a declaração de correção do
+  cliente por uma segunda conexão estreita, e nunca toca na chave nem nas evidências.
 - **O sidecar de renderização** transforma o HTML do relatório em PDF, e roda sem rede e sem acesso ao
   banco, à chave ou às evidências. O isolamento de rede dele é um controle de segurança, não uma
   conveniência.

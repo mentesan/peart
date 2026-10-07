@@ -1,7 +1,7 @@
 # Instalação direta
 
 O PEART é distribuído como dois binários Go estáticos, `peart` (a superfície interna que o pentester
-usa) e `peart-portal` (a superfície somente leitura que o cliente usa), mais um sidecar de renderização
+usa) e `peart-portal` (a superfície que o cliente usa), mais um sidecar de renderização
 em Python que transforma o HTML do relatório em PDF. Esta página instala os binários direto num host
 Linux. O caminho por container fica em página própria; a instalação direta é a escolha certa para um
 host endurecido ou auditado, onde ter menos partes móveis já é uma propriedade de segurança.

@@ -13,10 +13,11 @@ dispositivo perdido é recuperado por eles ou por um reset de administrador.
 
 ## Contas de cliente
 
-Contas de cliente alcançam só o portal, em leitura, para baixar os relatórios liberados. São baseadas em
-senha. A implantação pretendida fica atrás de uma borda capaz de impor um segundo fator (o Cloudflare
-Access, por exemplo), então uma conta de portal é, por desenho, uma credencial de menor valor: sem campos
-internos, sem passos de exploração, só leitura.
+Contas de cliente alcançam só o portal, onde leem o que foi publicado e liberado para o cliente delas e
+escrevem uma única coisa, a declaração de correção daquele cliente. São baseadas em senha. A implantação
+pretendida fica atrás de uma borda capaz de impor um segundo fator (o Cloudflare Access, por exemplo),
+então uma conta de portal é, por desenho, uma credencial de menor valor: sem campos internos, sem passos
+de exploração, e sem alcançar nada da superfície interna.
 
 Elas são administradas no cliente a que pertencem, e não nesta tela. Uma conta de portal não existe sem
 cliente, e revogar uma é coisa que se faz no fim de um engajamento, naquele cliente; então é no drawer de

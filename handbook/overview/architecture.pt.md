@@ -3,7 +3,8 @@
 ## Dois binários, três processos
 
 O PEART são dois binários Go. O `peart` serve a **superfície interna** que o pentester usa; o
-`peart-portal` serve o **portal** somente leitura que o cliente usa. São binários separados, não um com
+`peart-portal` serve o **portal** que o cliente usa, que lê o que foi publicado e escreve apenas a
+sessão e a declaração de correção do cliente. São binários separados, não um com
 uma flag, então o processo do portal não alcança um handler interno nem por acidente. Um terceiro
 processo, o **sidecar de renderização**, transforma o HTML do relatório em PDF com o WeasyPrint, isolado
 sem rede e sem acesso ao banco, à chave ou às evidências.
