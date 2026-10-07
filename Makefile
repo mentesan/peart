@@ -58,7 +58,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1712,6 +1712,18 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red lint "G401"; rm -f $$f; green lint; \
 	fi; \
 	verdict lint "a weak cryptographic primitive (G401)"; \
+	if ready guard-list-guard; then \
+	f=Makefile; save $$f; \
+	mutate $$f 's|problem-vocabulary-guard doc-comment-guard guard-list-guard|problem-vocabulary-guard doc-comment-guard guard-list-guard zz-selftest-guard|'; \
+	red guard-list-guard "the CLAUDE.md section does not name"; restore $$f; green guard-list-guard; \
+	fi; \
+	verdict guard-list-guard "a guard enters the gate and no paragraph with it"; \
+	if ready guard-list-guard; then \
+	f=CLAUDE.md; save $$f; \
+	mutate $$f 's|^- `binary-guard`:|- `zz-selftest-guard`: a guard nobody runs.\n- `binary-guard`:|'; \
+	red guard-list-guard "is no target of check-go"; restore $$f; green guard-list-guard; \
+	fi; \
+	verdict guard-list-guard "a paragraph outlives the guard it describes"; \
 	if ready doc-comment-guard; then \
 	f=internal/store/rendition.go; save $$f; \
 	mutate $$f '/^var ErrRenditionFileMissing/{h;d;}; /^func (s \*Store) GetEvidenceRenditionContent($$/{x;G;}'; \
@@ -1879,6 +1891,31 @@ i18n-check: ## Report missing translation keys; blocks the merge for any locale 
 .PHONY: severity-rank-guard
 severity-rank-guard: ## The portal's client-side gravity table covers exactly the contract's severities
 	@$(GO) run ./cmd/peart severity-rank-check
+
+.PHONY: guard-list-guard
+guard-list-guard: ## Every -guard target check-go runs is named in CLAUDE.md's own guards section, and the reverse
+	@sed -n '/^check-go:/p' Makefile | tr ' ' '\n' | grep -E -- '-guard$$' | sort -u > /tmp/gl-make.$$$$; \
+	awk '/^# Guardas do portão/{f=1;next} f&&/^# /{exit} f' CLAUDE.md \
+		| grep -oE -- '`[a-z-]+-guard`' | tr -d '`' | sort -u > /tmp/gl-doc.$$$$; \
+	undocumented=$$(comm -23 /tmp/gl-make.$$$$ /tmp/gl-doc.$$$$); \
+	phantom=$$(comm -13 /tmp/gl-make.$$$$ /tmp/gl-doc.$$$$); \
+	rm -f /tmp/gl-make.$$$$ /tmp/gl-doc.$$$$; \
+	fail=0; \
+	if [ -n "$$undocumented" ]; then \
+		echo "guard-list-guard: check-go runs a guard the CLAUDE.md section does not name:"; \
+		echo "$$undocumented" | sed 's/^/  /'; \
+		echo "  the document is the list that fell behind. Add a line under \"Guardas do portão\""; \
+		echo "  saying what the guard refuses, read off its own target, not a generic sentence."; \
+		fail=1; \
+	fi; \
+	if [ -n "$$phantom" ]; then \
+		echo "guard-list-guard: the CLAUDE.md section names a guard that is no target of check-go:"; \
+		echo "$$phantom" | sed 's/^/  /'; \
+		echo "  the Makefile is the list that fell behind, or the name is stale. A section that"; \
+		echo "  promises a guard nobody runs misleads a reader exactly as much as the reverse."; \
+		fail=1; \
+	fi; \
+	[ $$fail -eq 0 ] || exit 1
 
 .PHONY: doc-comment-guard
 doc-comment-guard: ## A doc comment on an exported declaration opens with that declaration's own name (non-test Go)

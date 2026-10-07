@@ -324,6 +324,62 @@ nunca guarda, porque guarda com lista de exceções deixa de proteger.
 - `portal-guard`: nome de campo fora da lista revisada não aparece no contrato do portal.
 - `line-length`: 120 colunas em `.go`, com dívida antiga listada em `.line-length-allow`.
 
+As que seguem entraram depois da primeira versão desta seção e ficaram sem parágrafo até a task
+THE-GUARD-LIST-CANNOT-FALL-BEHIND, que também pôs a aferição que impede a lista de atrasar de novo.
+Agrupadas por assunto, porque vinte e três nomes em lista plana é inventário e não explicação; o nome
+continua extraível mecanicamente de qualquer forma.
+
+**Fronteira entre as superfícies e o que cada processo alcança.**
+
+- `portal-import-guard`: `internal/portal` não depende de `internal/httpapi`, testes incluídos.
+  Afere por `go list -deps -test`, e reprova explicitamente quando não consegue listar a dependência,
+  porque guarda que não lê a própria entrada não pode passar.
+- `portal-isolation-guard`: a unit do portal continua declarando `InaccessiblePaths=` para
+  `/var/lib/peart/evidence` e `/etc/peart/master.key`. É a metade systemd da fronteira que impede o
+  portal comprometido de alcançar a evidência original e a chave.
+- `deployment-isolation-guard`: a mesma fronteira na outra linguagem de implantação, o `compose.yaml`,
+  onde ela é a **ausência** de duas montagens, mais o diretório de trabalho do renderizador. Alvo
+  separado do anterior de propósito: leem artefatos diferentes, e um vermelho que nomeia um só é mais
+  rápido de consertar.
+
+**Contrato que precisa concordar com código.**
+
+- `problem-vocabulary-guard`: cada especificação enumera exatamente os termos de Problem que as
+  constantes Go da sua própria superfície declaram. Reprova nos dois sentidos, e as duas APIs são
+  conferidas em separado porque nenhuma herda o vocabulário da outra.
+- `severity-rank-guard`: a tabela de gravidade do cliente do portal cobre exatamente as severidades
+  que o contrato declara, na ordem que ele declara.
+- `ci-parity-guard`: todo grupo de que o `check` depende é invocado como `make <grupo>` por algum
+  arquivo sob `.github/workflows`. É o que impede apagar um job de encolher o portão em silêncio.
+- `guard-list-guard`: toda guarda que o `check-go` executa está nomeada nesta seção, e todo nome
+  citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`: `fmt-check`,
+  `vet`, `lint`, `secrets` e `i18n-check` são ferramenta ou checagem de outra natureza e não entram.
+
+**Licença, procedência e o que entra no repositório.**
+
+- `licence-header-guard`: todo `.go` e `.js` autorado carrega o cabeçalho SPDX `AGPL-3.0-only`.
+  `web/vendor` e `web/portal/vendor` ficam fora, porque não são autorados aqui.
+- `catalogue-licence-guard`: cada arquivo de catálogo carrega o identificador CC do seu diretório,
+  `CC-BY-4.0` em `catalogs/crosswalks/` e `CC-BY-SA-4.0` no resto.
+- `binary-guard`: nenhum arquivo versionado é executável compilado, ELF, Mach-O ou PE, qualquer que
+  seja o tamanho ou o nome.
+
+**Front-end e documentação.**
+
+- `undeclared-guard`: nome referenciado em JS e declarado em lugar nenhum reprova. Não é verificador
+  de tipos, e nome importado que o módulo de origem não exporta passa.
+- `wordmark-home-guard`: página do portal que carrega o componente de identidade carrega também o
+  link do wordmark para a home, e vice-versa. Uma das duas sozinha reprova.
+- `handbook-modes-guard`: comando do handbook não ensina a pôr diretório governado num modo que a
+  instalação não cria. Lê o comando e o caminho que ele de fato toca, não qualquer octal perto de
+  qualquer caminho, que era como a versão anterior lia ADR e ano de CVE como modo de diretório.
+
+**Suíte de navegador.**
+
+- `chain-guard`: nenhuma expressão de navegador encadeia a partir de uma busca por predicado, nas três
+  suítes que usam chromedp. Encadear em cima de um elemento que a busca pode não ter achado produz
+  erro que não diz o que faltou.
+
 O raciocínio por trás das duas primeiras, e as armadilhas que elas não cobrem, estão em
 `docs/browser-test-conventions.md`.
 
