@@ -5,10 +5,10 @@
 > inclusive em comentários escritos esta semana, e um documento citado como norma não pode avisar
 > que não foi conferido.
 >
-> **Reconferida contra o código em 07/10/2026: a seção 5.** As demais continuam históricas, descrevem
-> os fluxos como foram desenhados para a v1, e não foram conferidas; para o comportamento vigente
-> delas, veja `docs/prd.md` e o código. A ordem de reconferência segue o que o código mais cita: 5
-> (19 citações), 3 (16), 8 (13) e 9 (11).
+> **Reconferidas contra o código em 07/10/2026: as seções 3, 5, 8 e 9**, que concentram 59 das 72
+> citações que o código faz a este documento nomeando seção. As demais continuam históricas,
+> descrevem os fluxos como foram desenhados para a v1, e não foram conferidas; para o comportamento
+> vigente delas, veja `docs/prd.md` e o código.
 
 Este documento cobre os fluxos onde errar é caro: os que envolvem visibilidade para o cliente,
 estado derivado, operação em massa ou perda de dado. Não é uma especificação de todas as telas.
@@ -62,23 +62,30 @@ pessoa afetada é o próprio pentester.
 
 ## 3. Primeiro acesso da instalação
 
+> Reconferido contra o código em 07/10/2026.
+
 **Gatilho:** instalação recém-subida, sem administrador.
 
-1. Qualquer rota redireciona para a configuração inicial. Nenhuma outra tela é servida.
+1. A página inicial pergunta ao servidor se a instalação já tem administrador e, enquanto não tiver,
+   serve a configuração inicial no lugar do painel. As demais páginas não fazem essa pergunta: quem
+   abrir uma delas direto encontra as telas vazias e os erros de uma sessão que não existe. O
+   encaminhamento é conveniência, e quem garante que nada acontece antes do primeiro administrador é
+   a autorização das rotas, somada ao `CHECK` do schema citado no fim desta seção.
 2. Formulário de criação do administrador: nome, e-mail, senha.
 3. Inscrição de TOTP na mesma sequência, com QR code e confirmação de um código válido. A conta só
    fica ativa depois disso.
 4. Exibição única dos códigos de recuperação, com confirmação explícita de que foram guardados.
-5. Aviso sobre a chave mestra de cifragem: onde ela está, que precisa de cópia em local separado do
-   backup, e que perdê-la significa perder todas as evidências.
-6. Redirecionamento para o painel.
+5. Aviso sobre a chave mestra de cifragem: que ela acabou de ser gerada, qual comando a exporta, e
+   que o valor exportado precisa ser guardado em local separado do backup dos dados, porque perdê-la
+   significa perder todas as evidências, permanentemente.
+6. Seguir para o painel. Não há etapa de login depois: a sessão já foi estabelecida na confirmação.
 
 **Erros.** Código TOTP inválido mantém a etapa e não cria a conta. Recarregar a página no meio não
 deixa uma conta ativa sem segundo fator, porque a ativação é a última operação.
 
 **O que não acontece.** Não existe credencial padrão. Não existe conta de demonstração habilitada.
 Não é possível pular a etapa de TOTP, nem pela API, porque o schema recusa conta interna ativa sem
-segundo fator.
+segundo fator: `CHECK (kind = 'client' OR totp_enabled = 1 OR is_active = 0)`.
 
 ---
 
@@ -204,27 +211,36 @@ teste originou cada achado.
 
 ## 8. Gerar um relatório
 
+> Reconferido contra o código em 07/10/2026.
+
 **Gatilho:** fim do engajamento, ou entrega parcial.
 
 1. Ação "gerar relatório" no engajamento.
-2. Escolha do perfil e do formato. A tela mostra um resumo do que o perfil inclui: seções ativas,
-   modo da cadeia de ataque, nível do anexo de cobertura, idioma.
+2. Escolha do perfil, do tipo de documento e do formato. Tipo e formato são coisas diferentes desde a
+   migração 0031: o tipo diz que documento é aquele (relatório do engajamento, resumo de reteste), e o
+   formato diz em que codificação ele sai. A tela mostra um resumo do que o perfil inclui: seções
+   ativas, modo da cadeia de ataque, nível do anexo de cobertura, idioma.
 3. Aviso quando há achados com alterações não publicadas, porque eles entrarão pela última revisão
    publicada e não pela cópia de trabalho. É a hora de publicar, e a tela oferece o atalho.
 4. Confirmar. A geração é assíncrona e a tela acompanha o progresso.
 5. Concluída, o relatório aparece na lista com data, perfil, formato, tamanho e **hash SHA-256**, e
-   fica disponível para download.
+   fica disponível para download pela consultoria.
+6. **Gerar não é entregar.** O cliente não recebe nada até a liberação, que é ato separado e
+   explícito; o portal lista apenas relatórios liberados. A retirada desfaz a liberação, e o
+   documento para de ser servido ao cliente sem deixar de existir para a consultoria.
 
 **Erros.** Falha na renderização mostra a causa em linguagem útil, sem expor caminho de arquivo,
 versão de ferramenta ou detalhe interno, e o registro completo fica no log do servidor.
 
 **O que não acontece.** A geração não bloqueia a interface. Nenhum formato de saída expõe campo
 interno quando o perfil é destinado ao cliente. Gerar duas vezes o mesmo perfil sobre as mesmas
-revisões produz conteúdo idêntico.
+revisões produz conteúdo idêntico. Gerar não publica, não libera e não notifica ninguém.
 
 ---
 
 ## 9. Portal do cliente
+
+> Reconferido contra o código em 07/10/2026.
 
 **Gatilho:** o cliente quer acompanhar sem esperar o PDF.
 
@@ -232,16 +248,23 @@ revisões produz conteúdo idêntico.
 2. Lista de engajamentos do cliente, com período e contagem de achados por severidade.
 3. Dentro de um engajamento: identificação, escopo, ativos, lista de achados publicados com filtro
    por severidade, classe e estado de verificação.
-4. Detalhe do achado: campos destinados ao cliente, evidências, histórico de retestes.
-5. Achado em revisão exibe um indicador neutro.
-6. Aba de relatórios com download e hash de cada arquivo.
+4. Detalhe do achado: campos destinados ao cliente, evidências, histórico de retestes, e a
+   declaração de correção que o próprio cliente tenha registrado.
+5. Achado em revisão exibe um indicador neutro. Ele acende enquanto houver alteração não publicada,
+   o que inclui escrita de evidência, e apaga quando a consultoria republica.
+6. Aba de relatórios liberados, com download e hash de cada arquivo.
+7. **Declarar correção.** O cliente registra o que afirma ter feito, em `fixed`, `mitigated` ou
+   `withdrawn`, com nota opcional. É a única escrita do portal.
 
 **Erros.** Tentativa de acessar engajamento de outro cliente devolve "não encontrado", nunca
 "proibido", para não confirmar existência, e é registrada na auditoria como negada.
 
 **O que não acontece.** O cliente não vê rascunho, campo interno, nome de quem edita, lista de
 campos alterados, nem evidência original: apenas as renditions com a redação já aplicada de forma
-destrutiva. O portal não tem nenhuma ação de escrita.
+destrutiva. A declaração que ele escreve não altera nem a verificação nem a disposição, que são
+afirmações da consultoria, não entra em revisão publicada e não alcança o relatório: o que o
+documento diz sobre remediação continua vindo de reteste. Declaração não se apaga nem se edita;
+corrigir é declarar de novo, e retirar é declarar `withdrawn`.
 
 ---
 
