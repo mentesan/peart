@@ -23,9 +23,12 @@ parsed exits 2.
 
 ## What it can and cannot reach
 
-The portal opens the database read-only through its own connection string, holds no master key, and
-has no access to the evidence directory. It serves released reports and their renditions, scoped to
-the client the account belongs to, and nothing else.
+The portal's primary database connection is opened read-only through its own connection string, and it
+holds no master key and no access to the evidence directory. The writing it does goes through a second
+connection, reached by an interface with a fixed set of methods rather than the whole store: the
+session, which always existed, and the client's fix declaration. Beyond that it serves what has been
+published and released, with the renditions, scoped to the client the account belongs to, and nothing
+else.
 
 Running it as its own system user is what turns that design into something the operating system
 enforces rather than something the code promises. The file modes that make both binaries able to read

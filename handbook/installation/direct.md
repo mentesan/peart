@@ -1,7 +1,7 @@
 # Direct install
 
 PEART ships as two static, pure-Go binaries, `peart` (the internal surface the pentester uses) and
-`peart-portal` (the read-only surface the client uses), plus a Python rendering sidecar that turns
+`peart-portal` (the surface the client uses), plus a Python rendering sidecar that turns
 report HTML into PDF. This page installs the binaries directly on a Linux host. The container path is
 on its own page; the direct install is the right choice for a hardened or audited host, where fewer
 moving parts is itself a security property.

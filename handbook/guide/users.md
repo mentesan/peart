@@ -13,10 +13,11 @@ device is recovered through them or an administrator reset.
 
 ## Client accounts
 
-Client accounts reach only the portal, read-only, to download their released reports. They are
-password-based. The intended deployment sits behind an edge that can enforce a second factor
-(for example Cloudflare Access), so a portal account is a lower-value credential by design: no internal
-fields, no exploitation steps, read only.
+Client accounts reach only the portal, where they read what has been published and released to their
+own client and write exactly one thing, that client's fix declaration. They are password-based. The
+intended deployment sits behind an edge that can enforce a second factor (for example Cloudflare
+Access), so a portal account is a lower-value credential by design: no internal fields, no exploitation
+steps, and no reach into the internal surface at all.
 
 They are administered on the client they belong to, not on this screen. A portal account cannot exist
 without a client, and revoking one is something you do at the end of an engagement, on that client -- so

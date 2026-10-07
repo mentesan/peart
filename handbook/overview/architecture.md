@@ -3,7 +3,8 @@
 ## Two binaries, three processes
 
 PEART is two Go binaries. `peart` serves the **internal surface** the pentester uses; `peart-portal`
-serves the read-only **portal** the client uses. They are separate binaries, not one with a flag, so the
+serves the **portal** the client uses, which reads what has been published and writes only the session
+and the client's fix declaration. They are separate binaries, not one with a flag, so the
 portal process cannot reach an internal handler even by accident. A third process, the **rendering
 sidecar**, turns report HTML into PDF with WeasyPrint, isolated with no network and no access to the
 database, the key or the evidence.

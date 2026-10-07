@@ -11,8 +11,9 @@ container path follows, and it is fully supported.
 
 - **`peart`** serves the internal surface the pentester uses, holds the master encryption key, and
   reads and writes the database and the evidence directory.
-- **`peart-portal`** serves the read-only surface the client uses, runs as a separate user, opens the
-  database read-only, and never touches the key or the evidence.
+- **`peart-portal`** serves the surface the client uses, runs as a separate user, opens its primary
+  database connection read-only, writes only the session and the client's fix declaration through a
+  second narrow connection, and never touches the key or the evidence.
 - **The rendering sidecar** turns report HTML into PDF, and runs with no network and no access to the
   database, the key or the evidence. Its network isolation is a security control, not a convenience.
 
