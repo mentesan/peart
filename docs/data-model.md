@@ -211,6 +211,33 @@ por acaso vira `fixed` + `risk_accepted`, e isso é informação útil, não con
 
 ---
 
+### 4.5 Declaração do cliente
+
+`fixed`, `mitigated`, `withdrawn`, em `client_fix_declaration` (migração 0032, ADR 0021). É o
+terceiro eixo, e o único escrito por quem não é da consultoria.
+
+Ele não compartilha valor nenhum com os outros dois de propósito. A verificação (4.2) é o que a
+consultoria **conferiu**, derivada do reteste mais recente; a disposição (4.4) é o que a consultoria
+**declarou** sobre o achado permanecer de pé; esta é o que o **cliente** afirma ter feito. Escrever a
+afirmação do cliente em qualquer um dos outros dois faria o produto mentir no único artefato que ele
+existe para produzir: um relatório que diz "verificado" sem ninguém ter verificado não vale nada, e
+nenhuma interface acrescentada depois conserta isso.
+
+A tabela é **somente acréscimo**, e isso é desenho e não conveniência. Corrigir uma declaração é
+declarar de novo, e retirar uma também é declarar: a linha que disse `fixed` continua lá, de modo que
+ninguém retira o que disse depois de um reteste ter ido contra. É o mesmo raciocínio que torna
+`finding_revision` imutável, aplicado ao outro lado da conversa. Por isso `withdrawn` existe como
+valor: é a ausência de alegação, dita como alegação, para a história continuar legível.
+
+O estado corrente de um achado é a linha mais nova dele, resolvida por `(finding_id, declared_at
+DESC, id DESC)`, com o id desempatando duas declarações no mesmo segundo para que a ordem não troque
+entre leituras.
+
+Nada disto alcança `finding_revision.snapshot` nem o caminho de renderização. O relatório continua
+sendo a afirmação da consultoria, e o que ele diz sobre remediação vem de reteste.
+
+---
+
 ## 5. Derivações
 
 Quatro valores são derivados. Nenhum deles é editável por interface, API ou CLI.
@@ -387,6 +414,16 @@ distintos: dois chips na tela, duas entradas no relatório, para uma classifica�
 gravam `CWE-<dígitos>`, e a migração converteu as linhas que eram só dígitos. `finding_revision` não
 foi tocada de propósito: revisão publicada congelou a classificação como estava, e reescrever
 snapshot é o que a ADR 0006 proíbe.
+
+**Declaração de correção do cliente (`client_fix_declaration`, migração 0032).** Primeira tabela do
+schema escrita por um usuário de portal, e por isso a primeira cujo conteúdo é texto hostil por
+origem, tratado pelo mesmo modelo de escape no ponto de uso que o resto do produto aplica. A autoria
+é coluna simples com rótulo ao lado (`declared_by`, `declared_by_label`), nunca chave estrangeira,
+na mesma forma que `audit_event` já usa: uma chave com `RESTRICT` tornaria impossível remover a conta
+de portal que declarou, reconstruindo o impasse que o ciclo de vida da conta tinha acabado de fechar,
+numa funcionalidade cujo pressuposto é que a relação com o cliente termina um dia. Com o id e o
+rótulo na linha, apagar a conta deixa a declaração legível e atribuível. A máquina de estados está
+em 4.5.
 
 **Notificação (`notification`, migração 0028).** Primeira das três peças da notificação mínima do
 1.0 (sem e-mail): esta tabela é só a fonte, escrita na publicação do achado e na liberação do
