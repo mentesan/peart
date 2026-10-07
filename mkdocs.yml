@@ -121,6 +121,7 @@ plugins:
             Evidence and the annotator: Evidências e o anotador
             Clone and retest: Clonar e retestar
             Releasing a report and its language: Liberar um relatório e seu idioma
+            The client portal: O portal do cliente
             Users, roles, permissions: Usuários, papéis, permissões
             Reference: Referência
             peart CLI: CLI do peart
@@ -200,6 +201,7 @@ nav:
       - Evidence and the annotator: guide/evidence.md
       - Clone and retest: guide/clone-retest.md
       - Releasing a report and its language: guide/reports.md
+      - The client portal: guide/portal.md
       - Users, roles, permissions: guide/users.md
   - Reference:
       - reference/index.md
