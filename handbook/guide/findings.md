@@ -23,6 +23,13 @@ expert can add, remove or refine a control on a finding; a curated finding shows
 curated overrides freeze while the derived baseline stays live. The report checkpoint at release presents
 these for a last review. None of this asks the pentester to tag anything; it rides on the technique links.
 
+When there is no control at all, the card says why, because the three reasons ask for different
+reactions. The finding may carry no CWE, and then there is nothing to derive; it may carry CWEs the
+bundled crosswalk does not cover, and then the classification is right and it is derivation that does not
+reach those codes; or it may carry a code written in a shape derivation never looks up, and that one is
+marked on the chip itself, because it is the only case where the screen looked classified without
+being so.
+
 ## Excluding a mapping that does not apply
 
 A technique states what it investigates, and a finding produced by it may only realise part of that. So a
@@ -41,6 +48,17 @@ The automatic releases never take someone else's lock, whoever is signed in.
 
 ## Saving and publishing
 
-Save writes your working copy. Publishing validates the required fields and creates an immutable revision
-the client sees; it flushes your pending edits first, so a summary you just typed is considered rather
-than refused as missing. Once published, a finding cannot be deleted, only superseded by a new revision.
+Save writes your working copy, and you do not have to remember to do it: while an edit is open, the
+editor writes on its own, after a pause in typing and under a time ceiling for whoever types without
+pausing, through the same path the button takes. The "all saved" indicator tells the truth as a
+consequence. Automatic saving exists while you hold the lock; if the lock is lost it stops, and whatever
+is on screen exists only there again, which is the moment to copy your text before leaving.
+
+Publishing validates the required fields and creates an immutable revision the client sees; it flushes
+your pending edits first, so a summary you just typed is considered rather than refused as missing. Once
+published, a finding cannot be deleted, only superseded by a new revision.
+
+The publish control only offers itself when there is a reason, and it says which: "publish" for a finding
+the client has never seen, "publish changes" for one they already have that has moved since. When the
+client already has exactly this, the control sits inert and explains itself, rather than walking you
+through an irreversible-action warning to tell you at the end that nothing changed.

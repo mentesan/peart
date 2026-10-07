@@ -27,3 +27,11 @@ the evidence goes anywhere near a report.
 Client-facing report renditions of evidence are produced from the annotated, redacted version, and are
 served by the portal, which never holds the encryption key or reaches the original evidence directory.
 The original stays encrypted on the internal side; the client sees the rendition.
+
+They are regenerated when the finding is published, and only then. That is why touching the evidence of
+an already published finding counts as a pending change: attaching, removing, recaptioning, reordering
+and reannotating all leave the finding marked as carrying a change the client has not received, and the
+portal lights its neutral revision mark until someone republishes. Until then the image the client holds
+is the previous one, with the previous annotation, and republishing is what updates it. It is also why
+publishing a finding whose text did not change still makes sense: the publish that creates no new
+revision still remakes the images.
