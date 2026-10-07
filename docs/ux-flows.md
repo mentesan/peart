@@ -1,9 +1,14 @@
 # PEART — Fluxos de interface
 
-> Este documento é **histórico**, congelado em 03/08/2026. Ele descreve os fluxos de interface como
-> foram desenhados para a v1. Boa parte das garantias que ele enuncia continua valendo, mas as telas
-> mudaram desde então (gaveta de achado, cockpit de execução, resumo de reteste), e nada aqui foi
-> conferido contra o código atual. Para o comportamento vigente, veja `docs/prd.md` e o código.
+> Este documento foi congelado em 03/08/2026 como histórico, e saiu parcialmente desse estado em
+> 07/10/2026. O motivo: o código o cita 79 vezes como norma, em comentários de Go e de JavaScript,
+> inclusive em comentários escritos esta semana, e um documento citado como norma não pode avisar
+> que não foi conferido.
+>
+> **Reconferida contra o código em 07/10/2026: a seção 5.** As demais continuam históricas, descrevem
+> os fluxos como foram desenhados para a v1, e não foram conferidas; para o comportamento vigente
+> delas, veja `docs/prd.md` e o código. A ordem de reconferência segue o que o código mais cita: 5
+> (19 citações), 3 (16), 8 (13) e 9 (11).
 
 Este documento cobre os fluxos onde errar é caro: os que envolvem visibilidade para o cliente,
 estado derivado, operação em massa ou perda de dado. Não é uma especificação de todas as telas.
@@ -105,35 +110,52 @@ em disco.
 
 ## 5. Publicar edição de um achado já visível ao cliente
 
+> Reconferido contra o código em 07/10/2026.
+
 Este é o fluxo mais sutil do sistema e o que mais recompensa cuidado.
 
 **Gatilho:** um achado já publicado precisa de correção de texto ou de evidência adicional.
 
-1. O pentester abre o achado. A interface mostra que ele está publicado, com o número da revisão
-   corrente.
+1. O pentester abre o achado. A interface mostra o estado de publicação e o número da revisão
+   publicada corrente.
 2. Ação "editar" adquire a trava. Se outro pentester já a detém, a tela mostra quem e desde quando,
    e a edição fica indisponível.
-3. Alterações são feitas na cópia de trabalho. O indicador mostra "alterações não publicadas".
-4. Durante todo esse período, o portal continua exibindo a revisão publicada, acompanhada de um
+3. Alterações são feitas na cópia de trabalho. O indicador mostra "alterações não publicadas". A
+   cópia de trabalho é gravada sozinha enquanto se digita, por pausa e por teto de tempo, pelo mesmo
+   caminho do botão Salvar: nada de rascunho no navegador, e o indicador "Tudo salvo" diz a verdade
+   em vez de descrever só o que foi salvo à mão. A gravação automática existe enquanto a trava está
+   em mãos; perdida a trava, ela para, e o que estiver digitado volta a viver apenas na tela.
+4. Escrever evidência conta como alteração pendente, e isso inclui anexar, remover, mudar legenda ou
+   posição e mudar anotação. A razão é que o que o cliente vê de uma evidência é a rendição, e ela só
+   é regerada quando se publica.
+5. Durante todo esse período, o portal continua exibindo a revisão publicada, acompanhada de um
    indicador neutro de que o achado está em revisão.
-5. Ação "publicar". A validação roda antes de qualquer escrita.
-6. Publicação bem sucedida cria a revisão seguinte, regenera as renditions das evidências cuja
-   anotação mudou, e mostra ao pentester a lista de campos alterados.
-7. A lista de campos alterados permanece visível até ser dispensada ou até a próxima publicação.
+6. Ação "publicar". O controle só a oferece quando há motivo: achado em rascunho, ou publicado com
+   alterações pendentes. Publicado e idêntico ao que o cliente já tem, o controle fica inerte e diz
+   por quê, em vez de levar alguém por um aviso de ação irreversível para informar no fim que nada
+   mudou.
+7. A validação roda antes de qualquer escrita.
+8. Publicação bem sucedida cria a revisão seguinte, regenera as rendições de **todas** as evidências
+   do achado, e mostra ao pentester a lista de campos alterados. A regeneração acontece em toda
+   publicação bem sucedida, inclusive naquela que não cria revisão nova, porque as formas da anotação
+   não entram no hash de conteúdo que a publicação compara: sem isso, corrigir uma anotação deixaria
+   a imagem do cliente velha para sempre.
+9. A lista de campos alterados permanece visível até ser dispensada ou até a próxima publicação.
 
 **Estados observados por cada lado:**
 
 | Situação | Pentester vê | Cliente vê |
 |---|---|---|
 | Rascunho nunca publicado | Rascunho | Nada, o achado não existe |
-| Publicado, sem alterações | Revisão N | Revisão N |
+| Publicado, sem alterações | Revisão N, e o controle de publicar inerte | Revisão N |
 | Editando | Cópia de trabalho, trava, quem edita | Revisão N mais indicador neutro de revisão |
 | Publicado após edição | Revisão N+1 mais campos alterados | Revisão N+1 |
 
 **Erros.** Publicar com campo obrigatório vazio é recusado, indica o que falta e **não cria
 revisão**; a revisão anterior segue intacta. Publicar sem alteração de conteúdo não cria revisão e
-informa isso ao usuário. Trava vencida por inatividade é liberada e o próximo editor a assume, com
-registro em auditoria.
+informa isso ao usuário, situação que agora se alcança quando há pendência sem mudança de conteúdo,
+tipicamente uma escrita de evidência. Trava vencida por inatividade é liberada e o próximo editor a
+assume, com registro em auditoria.
 
 **O que não acontece.** A edição em andamento nunca vaza para o cliente, nem parcialmente. O cliente
 nunca vê o nome de quem edita nem quais campos estão mudando. Ninguém digita um resumo da alteração:
