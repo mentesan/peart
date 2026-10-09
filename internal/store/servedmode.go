@@ -4,14 +4,19 @@ package store
 
 import "io/fs"
 
-// The two things the portal serves from disk are written by peart and read by peart-portal, which
-// is a different user. handbook/installation/configuration.md tells the operator to create
-// renditions/ and reports/ as 2750 peart:peart-portal, and that setgid bit gives the children their
-// GROUP -- the MODE comes from whoever creates them, and both paths asked for 0700 and 0600. On an
+// The three things the portal serves from disk are written by peart and read by peart-portal, which
+// is a different user: the evidence rendition, the generated report, and the externally-signed
+// artefact that replaces the generated report's bytes in the download whenever one has been imported
+// (internal/portal/download.go's own GetReportContent prefers it, so it is served material and not
+// an archive copy). handbook/installation/configuration.md tells the operator to create renditions/
+// and reports/ as 2750 peart:peart-portal, and that setgid bit gives the children their GROUP -- the
+// MODE comes from whoever creates them, and all three paths asked for 0700 and 0600. On an
 // installation with separate users the portal therefore could not traverse the subdirectory nor
 // read the file: evidence renditions rendered broken and the report download answered 500, because
 // the query succeeded and the os.ReadFile after it did not
-// (task WHAT-THE-PORTAL-SERVES-THE-PORTAL-CAN-READ).
+// (tasks WHAT-THE-PORTAL-SERVES-THE-PORTAL-CAN-READ and
+// THE-SIGNED-ARTEFACT-IS-BORN-READABLE-TOO, which found the signed artefact left behind by the
+// first: a signed badge in the list and a download answering an error).
 //
 // It is the same mechanism as the SQLite companions, which THE-DATABASE-COMPANIONS-FOLLOW-THE-DATABASE
 // already had to fix once: a directory declaring an intent that the creating process then ignores.

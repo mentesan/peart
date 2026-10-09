@@ -66,7 +66,10 @@ func signatureFilePath(root, storagePath string) string {
 //
 // The artefact is stored unencrypted, enc_scheme fixed to 'none', the same reasoning
 // FinalizeGeneratedReport's own doc comment gives: it exists to be served by the portal, which holds
-// no crypto.MasterIdentity at all (ADR 0007).
+// no crypto.MasterIdentity at all (ADR 0007). That same sentence is why the file and its directory
+// are created with servedFileMode and servedDirMode: the portal reads these bytes as a different
+// user, and when a signature exists it is these bytes it serves, not the generated report's
+// (internal/portal/download.go).
 func (s *Store) ImportGeneratedReportSignature(
 	ctx context.Context, engagementID, reportID string, plaintext []byte,
 	provider, signedAt, reference string, importedBy *string, root string,
@@ -76,11 +79,11 @@ func (s *Store) ImportGeneratedReportSignature(
 	storagePath := engagementID + "/" + reportID + "-signed"
 	fullPath := signatureFilePath(root, storagePath)
 
-	if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(fullPath), servedDirMode); err != nil {
 		return GeneratedReportSignature{}, fmt.Errorf(
 			"store: import signature for report %s in engagement %s: create directory: %w", reportID, engagementID, err)
 	}
-	if err := os.WriteFile(fullPath, plaintext, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, plaintext, servedFileMode); err != nil {
 		return GeneratedReportSignature{}, fmt.Errorf(
 			"store: import signature for report %s in engagement %s: write file: %w", reportID, engagementID, err)
 	}

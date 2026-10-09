@@ -229,3 +229,100 @@ func mustInsertRevisionFor(t *testing.T, s *Store, findingID string) string {
 	}
 	return id
 }
+
+// mustReleaseReportInto is the shared setup for the two signature tests below: a released
+// generated_report whose generated PDF was finalized under the root the caller names.
+//
+// report_signature_test.go's own mustReleaseGeneratedReport finalizes into a root it picks itself,
+// which these two cannot use: one of them is about the import receiving a root where the engagement
+// directory does not exist yet, and that claim only means something when the test decides both
+// roots.
+func mustReleaseReportInto(
+	t *testing.T, ctx context.Context, s *Store, root string,
+) (Engagement, GeneratedReport) {
+	t.Helper()
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("%PDF-1.4 generated"), nil, root); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-" + r.ID
+	insertRawUser(t, s, releaser)
+	released, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, "")
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+	return e, released
+}
+
+// mustImportSignature runs the import with the metadata these tests do not care about, so what each
+// one shows is the root it passes and the mode it then measures.
+func mustImportSignature(
+	t *testing.T, ctx context.Context, s *Store, engagementID, reportID, root string,
+) GeneratedReportSignature {
+	t.Helper()
+	importer := "importer-" + reportID
+	insertRawUser(t, s, importer)
+	sig, err := s.ImportGeneratedReportSignature(
+		ctx, engagementID, reportID, []byte("%PDF-1.4 pretend signed bytes"),
+		"ICP-Brasil / DocuSign", "2026-10-01T12:00:00Z", "ref-signed-mode", &importer, root)
+	if err != nil {
+		t.Fatalf("ImportGeneratedReportSignature: %v", err)
+	}
+	return sig
+}
+
+// TestASignedArtefactIsBornReadableByTheGroupThatServesIt is criterion 1, driven through the real
+// path: the report created, finalized, released, and only then the signature imported, because
+// ImportGeneratedReportSignature refuses every other order (ErrReportNotReleased).
+//
+// The signed artefact is the third thing the portal serves from disk and the one
+// WHAT-THE-PORTAL-SERVES-THE-PORTAL-CAN-READ left behind. It is worse than the generated report's
+// own 500 was: GetReportContent prefers the signature path whenever a row exists, so an
+// installation with separate users got the badge saying the document is signed next to a download
+// that could never answer.
+//
+// The import gets the same root the finalisation used, so the directory is already there and the
+// only mode this test can be measuring is the file's own.
+func TestASignedArtefactIsBornReadableByTheGroupThatServesIt(t *testing.T) {
+	withKnownUmask(t)
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	root := t.TempDir()
+	e, r := mustReleaseReportInto(t, ctx, s, root)
+
+	sig := mustImportSignature(t, ctx, s, e.ID, r.ID, root)
+
+	assertMode(t, signatureFilePath(root, sig.StoragePath), 0o640, "the signed artefact file")
+}
+
+// TestTheSignedArtefactsDirectoryIsBornTraversableByThatGroup is criterion 2.
+//
+// The import gets a root the finalisation never touched, which is the point: with the report's own
+// root reused, the engagement directory already exists and MkdirAll returns without creating
+// anything, so the mode asserted would be FinalizeGeneratedReport's work and this function could ask
+// for anything at all and stay green. An import root of its own is the only way the directory under
+// test is the one ImportGeneratedReportSignature made.
+//
+// 0750 and not 2750 for the reason servedDirMode's own comment measures: the setgid bit belongs to
+// the root the operator creates, and what a child inherits from it is the group, not the bit.
+func TestTheSignedArtefactsDirectoryIsBornTraversableByThatGroup(t *testing.T) {
+	withKnownUmask(t)
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	reportRoot, signatureRoot := t.TempDir(), t.TempDir()
+	e, r := mustReleaseReportInto(t, ctx, s, reportRoot)
+	if _, err := os.Stat(filepath.Join(signatureRoot, e.ID)); !os.IsNotExist(err) {
+		t.Fatalf("the signature root already holds the engagement directory: stat err = %v, want not exist", err)
+	}
+
+	sig := mustImportSignature(t, ctx, s, e.ID, r.ID, signatureRoot)
+
+	path := signatureFilePath(signatureRoot, sig.StoragePath)
+	assertMode(t, filepath.Dir(path), 0o750, "the directory holding the signed artefact")
+}
