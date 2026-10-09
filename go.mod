@@ -13,6 +13,26 @@ go 1.26
 // currently unpatched CVE rather than pass quietly, so use it to decide when a bump is due, not a
 // fixed schedule.
 //
+// Bumped again to go1.26.9 (task THE-PIN-FOLLOWS-THE-PATCH-THAT-FIXES-IT), on the signal the last
+// paragraph of this comment describes: `make vuln` went red locally on 12 reachable stdlib advisories
+// while CI, which resolves the `go` line above to the newest 1.26 patch, was already running the
+// toolchain that fixes them. GO-2026-6599 and -6600 are html/template, reached through
+// internal/report/html.go's pageTemplate.Execute -- the output-escaping layer invariant 3 of
+// CLAUDE.md rests on, which is why this one is not merely housekeeping. The other ten are net/http
+// (-6617, -6613, -6612, -6611, -6610, -6609, -6605, -6603), net/textproto (-6608) and crypto/tls
+// (-6607), all reachable through the same sidecar client the paragraph above names.
+//
+// Five of them (-6617, -6612, -6611, -6610, -6603) are the same advisories in golang.org/x/net,
+// which this module also requires, and before the bump govulncheck counted them as called through
+// the stdlib half. With the stdlib half fixed they fall to govulncheck's module results -- present
+// in a required module, not called from anywhere here -- so `make vuln` is green with x/net left at
+// v0.57.0, and nothing is silenced to get there. The pin on that line therefore does not move in
+// this task: the same reasoning its own comment already gives applies, that govulncheck only flags a
+// dependency's vulnerability the code actually calls.
+//
+// Already-built binaries do not inherit this: an installation has to be recompiled under the new
+// toolchain for the html/template fix to reach it.
+//
 // `go` only ever raises the toolchain in use to satisfy this line, never lowers it: invoked from a
 // `go` binary on PATH that is already newer (a later 1.26.x patch, or a later minor like 1.27),
 // GOTOOLCHAIN=auto (the default) just runs that newer binary unchanged. Harmless for `go build`/`go
@@ -30,7 +50,7 @@ go 1.26
 // reproduces the cross-minor lint/vuln panic this pin exists to prevent locally -- but it does mean
 // this line can lag behind what CI actually runs; a green CI vuln job with a red local `make vuln` is
 // the signal that it has.
-toolchain go1.26.7
+toolchain go1.26.9
 
 require (
 	github.com/yuin/goldmark v1.7.17
