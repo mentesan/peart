@@ -146,3 +146,49 @@ func TestHashPasswordUsesRequestedParameters(t *testing.T) {
 		t.Fatalf("decoded params = %+v, want %+v", decoded, params)
 	}
 }
+
+// TestVerifyPasswordAcceptsAFrozenWitnessHash is the only assertion here that can notice the Argon2id
+// implementation itself changing output.
+//
+// Every other test in this file, TestVerifyPasswordAcceptsHashMadeWithOlderParameters included, hashes
+// and verifies with the same library in the same run: if argon2.IDKey started deriving a different key
+// for the same inputs, both ends would move together and they would all stay green, while every
+// password already stored in an installation stopped validating and nobody could log in. The hash
+// below was produced by HashPassword under DefaultPasswordParams and golang.org/x/crypto v0.54.0,
+// pasted here before task THE-BUMP-LEAVES-A-WITNESS-BEHIND raised that dependency, and it is never
+// recomputed: what VerifyPassword gets is these exact bytes, the way it gets them from the database.
+//
+// Frozen on DefaultPasswordParams rather than the fast test parameters the rest of the package uses,
+// because what this stands in for is a row written by a real installation, and the parameters are part
+// of what the string carries. One Argon2id call at m=19456,t=2,p=1 costs milliseconds.
+//
+// Changing it is not a maintenance chore to be done by regenerating it: a red here means either the
+// derivation changed (and then stored passwords are the problem, not this literal) or PHC parsing
+// changed (and then the format is the problem).
+func TestVerifyPasswordAcceptsAFrozenWitnessHash(t *testing.T) {
+	const (
+		password = "witness-de-uma-senha-ja-armazenada"
+		witness  = "$argon2id$v=19$m=19456,t=2,p=1$OoESU6isnc29loOwk5VU1Q$P6+HIBjvHyt5uCUco7id4qIz5fT3MbTkis1ujKI9cnU"
+	)
+
+	ok, err := VerifyPassword(password, witness)
+	if err != nil {
+		t.Fatalf("VerifyPassword on the frozen witness: %v", err)
+	}
+	if !ok {
+		t.Fatal("VerifyPassword rejected the frozen witness hash. Either argon2.IDKey derives a" +
+			" different key than it did when this literal was written, in which case every password" +
+			" stored in an existing installation has stopped validating, or PHC decoding changed." +
+			" Do not regenerate this string to make the test pass")
+	}
+
+	// The negative half, so the test cannot pass by VerifyPassword answering true to anything: the
+	// same frozen string must refuse a password that is not the one it was made from.
+	ok, err = VerifyPassword(password+"x", witness)
+	if err != nil {
+		t.Fatalf("VerifyPassword with a wrong password: %v", err)
+	}
+	if ok {
+		t.Error("VerifyPassword accepted a wrong password against the frozen witness hash")
+	}
+}
