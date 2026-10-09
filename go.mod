@@ -2,7 +2,7 @@ module github.com/mentesan/peart
 
 // The method and wildcard patterns of net/http.ServeMux require 1.22, which is why no third party
 // router is a dependency here.
-go 1.26
+go 1.26.0
 
 // Pinned to the current patched 1.26.x release. Bumped from go1.26.5 (task TOOLCHAIN-PARITY) once
 // govulncheck, run under this exact toolchain, showed 7 real reachable stdlib CVEs go1.26.5 had and
@@ -35,21 +35,34 @@ go 1.26
 //
 // `go` only ever raises the toolchain in use to satisfy this line, never lowers it: invoked from a
 // `go` binary on PATH that is already newer (a later 1.26.x patch, or a later minor like 1.27),
-// GOTOOLCHAIN=auto (the default) just runs that newer binary unchanged. Harmless for `go build`/`go
-// test`, since a newer toolchain is never less secure -- but golangci-lint and govulncheck are
-// prebuilt binaries whose own go/types was compiled against one specific toolchain, and pointed at a
-// *newer minor's* GOROOT (1.27 syntax against a go1.26-built parser) they panic instead of just
-// running against fresher code. The Makefile's lint/vuln targets force GOTOOLCHAIN to this exact
-// line for that reason (see their own comments there) -- the one thing this repo actually needs this
-// line, rather than the `go` line above, to pin.
+// GOTOOLCHAIN=auto (the default) just runs that newer binary unchanged, and invoked from an older one
+// it fetches this version as a module and runs that instead. Harmless for `go build`/`go test`, since
+// a newer toolchain is never less secure -- but golangci-lint and govulncheck are prebuilt binaries
+// whose own go/types was compiled against one specific toolchain, and pointed at a *newer minor's*
+// GOROOT (1.27 syntax against a go1.26-built parser) they panic instead of just running against
+// fresher code. The Makefile's lint/vuln targets force GOTOOLCHAIN to this exact line for that reason
+// (see their own comments there) -- the one thing this repo actually needs this line, rather than the
+// `go` line above, to pin.
 //
-// CI (.github/workflows/ci.yml, actions/setup-go@v5, go-version-file: go.mod) does not read this
-// line at all: it only resolves the `go` directive above as a floating "latest release in the 1.26.x
-// line" spec, so CI always runs whatever 1.26 patch is newest, not necessarily this one. Accepted and
-// safe -- a newer patch in the same minor only adds fixes, and setup-go's own install never
-// reproduces the cross-minor lint/vuln panic this pin exists to prevent locally -- but it does mean
-// this line can lag behind what CI actually runs; a green CI vuln job with a red local `make vuln` is
-// the signal that it has.
+// What CI does with the two lines is measured and not assumed (task
+// THE-GO-LINE-RISES-AND-THE-COMMENT-STOPS-LYING). actions/setup-go@v5 with `go-version-file: go.mod`
+// takes its version spec from the `go` directive above and not from this line: run 37993889294's
+// "Vulnerable dependencies" job logged `Setup go version spec 1.26` and installed go1.26.8 while this
+// file said `toolchain go1.26.7`. So the earlier claim here, that CI "always runs whatever 1.26 patch
+// is newest", described setup-go's install correctly and then drew the wrong conclusion from it: that
+// install is only the bootstrap `go` binary. The same job's environment dump in the same run reads
+// GOVERSION='go1.26.9' and GOROOT='.../toolchain@v0.0.1-go1.26.9.linux-amd64', because GOTOOLCHAIN is
+// 'auto' in every job (no workflow overrides it) and auto raises the toolchain in use to satisfy this
+// line, fetching it. The compiler CI actually uses is therefore this line's, whatever setup-go put on
+// PATH first.
+//
+// Two consequences worth stating, because both were got wrong before. The `go` directive above now
+// reads 1.26.0, the floor the x/net and x/crypto requirements impose, which makes setup-go's spec
+// exact and its bootstrap install go1.26.0 -- and that still cannot lower what compiles anything, for
+// the reason just measured. And the asymmetry the old paragraph offered as a signal, a green CI vuln
+// job beside a red local `make vuln`, is not a thing that can happen: both run the same `make` target,
+// which forces GOTOOLCHAIN to this line on both sides. When this line lags, both go red together, as
+// run 37978790564 did. Bump it because `make vuln` says so, never because CI looked different.
 toolchain go1.26.9
 
 require (
@@ -91,7 +104,23 @@ require golang.org/x/image v0.45.0
 // in); task 4.1 is the first thing that imports it directly, for the same reason as every other
 // primitive in this project -- a reviewed, standard implementation of a construction that is easy
 // to get quietly wrong by hand, not something to reimplement from the RFC. Pure Go, no CGO.
-require golang.org/x/crypto v0.54.0
+//
+// v0.58.0, up from v0.54.0, closes GO-2026-6355 and GO-2026-6354 (fixed in v0.56.0) and GO-2026-6303
+// (fixed in v0.55.0), the same reasoning the x/net block below gives for its own bump. The Argon2id
+// output itself is unchanged across that range, which is not an assumption here: internal/auth's
+// TestVerifyPasswordAcceptsAFrozenWitnessHash holds a PHC string generated under v0.54.0 and verifies
+// it without recomputing, so a derivation that moved would fail the gate rather than silently stop
+// every stored password from validating (task THE-BUMP-LEAVES-A-WITNESS-BEHIND).
+//
+// GO-2026-5932 stays, and stays explained rather than silenced. It is golang.org/x/crypto/openpgp and
+// its subpackages (packet, armor, clearsign, errors, elgamal, s2k), reported as "unmaintained, unsafe
+// by design, and has known security issues": affected from version 0 with no fix event at all, so
+// there is no version of this module that closes it and no bump that would. Nothing in this
+// repository imports any of those paths, which is why govulncheck reports it among module results and
+// not as called -- `make vuln` is green with it present, and no tool exception, no suppression and no
+// narrowing of that target's `./...` is involved in that. A reader finding it in the output is looking
+// at the one advisory here that is a property of the dependency and not a pin that fell behind.
+require golang.org/x/crypto v0.58.0
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
@@ -114,8 +143,8 @@ require (
 	github.com/xuri/efp v0.0.1 // indirect
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.41.0 // indirect
+	golang.org/x/sys v0.49.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
 	modernc.org/libc v1.74.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
@@ -131,12 +160,26 @@ require github.com/oklog/ulid/v2 v2.1.2
 // matching patterns against it, since a string check for an event handler attribute fires on
 // correctly escaped text and would fail a working implementation). Task 7.2 makes it a production
 // dependency too: internal/report/html.go parses and re-serialises content.Renderer's own output to
-// resolve evidence:<id> images and unwrap links, the same parse-mutate-render technique. Pinned to
-// v0.57.0, not the v0.47.0 the corpus suite alone needed, specifically to close GO-2026-5025
+// resolve evidence:<id> images and unwrap links, the same parse-mutate-render technique. First pinned
+// to v0.57.0, not the v0.47.0 the corpus suite alone needed, specifically to close GO-2026-5025
 // (incorrect handling of namespaced elements in foreign content, fixed in v0.55.0): govulncheck only
 // flags a dependency's vulnerabilities that the code actually calls, and html.ParseFragment was not
-// reachable from anywhere until this task added a real caller.
-require golang.org/x/net v0.57.0
+// reachable from anywhere until that task added a real caller.
+//
+// v0.61.0 now, for the same kind of reason and with one extra consequence. It closes GO-2026-6617,
+// -6612, -6611, -6610 and -6603, five advisories this module shared with the standard library's own
+// net/http; the toolchain bump of THE-PIN-FOLLOWS-THE-PATCH-THAT-FIXES-IT closed the stdlib half and
+// left these reported against this module alone. v0.60.0 is the first release that carries them, and
+// every release from v0.59.0 on declares `go 1.26.0`, which is what raised the `go` directive at the
+// top of this file to 1.26.0: that line is the floor these requirements impose, not a version anyone
+// chose, and the comment above `toolchain` has the measurement showing it lowers nothing in CI.
+//
+// What this bump risks is the parser, not the advisory: html.ParseFragment re-serialises the content
+// that goes into the report the client reads, so a parser that treats odd markup differently changes
+// that document. internal/report's corpus suite is the detector, and it parses rendered output rather
+// than matching patterns against it, which is why it can see such a change at all; it was run
+// uncached against this bump before the bump was committed.
+require golang.org/x/net v0.61.0
 
 // Task 7.3's sidecar client (internal/report/render.go) normalises the PDF WeasyPrint returns
 // before it ever reaches a caller, docs/security.md section 6.3: "os metadados do PDF gerado são
