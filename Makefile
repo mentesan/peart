@@ -156,6 +156,23 @@ check-fast: check-go check-vuln check-spec check-render test-short ## Same gates
 # both sides and still compare correctly.
 CHECK_LOG_RUN_PATTERN ?= go test .*-coverprofile=
 
+# Which of those runs were served from the go test cache (task THE-LOG-SAYS-WHICH-RUNS-RAN). A cached
+# result prints its own result line, so CHECK_LOG_RUN_PATTERN counts it like any other and `exit: 0`
+# alone never said whether the suite executed or was reused. The validity of a cached result is not in
+# question -- Go keys the cache on the test binary and the inputs it read, so a reused result belongs
+# to the tree that was measured -- but an acceptance criterion that asks for the browser suite
+# executed cannot be judged from a log that does not say. Twice the answer was a `go clean -testcache`
+# re-run by hand; this counts instead.
+#
+# Counted and never judged: a fully cached run stays exit 0, and no target gains -count=1. Forcing
+# execution would spend the two browser suites' time on every gate, about twenty-three minutes, to fix
+# what is a reading problem in the log.
+#
+# This string is the one new coupling to another tool's output format, which is why it is a named
+# variable beside the other one rather than a grep buried in the recipe: the day `go test` spells it
+# differently, it changes here.
+CHECK_LOG_CACHED_PATTERN ?= ^ok[[:space:]].*\(cached\)
+
 CHECK_LOG_DIR ?= $(HOME)/peart-check-runs
 CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check TEST_VERBOSE=-v
 CHECK_LOG_ALLOW_DIRTY ?=
@@ -197,6 +214,9 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 	fi; \
 	runs_wanted=$$($(MAKE) -n test 2>/dev/null | grep -cE '$(CHECK_LOG_RUN_PATTERN)' || true); \
 	runs_had=$$(grep -cE '$(CHECK_LOG_RUN_PATTERN)' "$$log" || true); \
+	cached=$$(grep -cE '$(CHECK_LOG_CACHED_PATTERN)' "$$log" || true); \
+	cached_field=""; \
+	if [ "$$cached" -gt 0 ]; then cached_field=" cached=$$cached"; fi; \
 	reached=""; wall_field="wall=$${wall}s"; wall_line="wall-time-seconds: $$wall"; \
 	if [ "$$runs_wanted" -eq 0 ]; then \
 		reached=" SUITE-REACH-UNKNOWN: the test target's own go test runs could not be counted"; \
@@ -209,6 +229,7 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 	fi; \
 	echo "$$wall_line" >> "$$log"; \
 	echo "go-test-runs: $$runs_had/$$runs_wanted" >> "$$log"; \
+	echo "cached-test-runs: $$cached" >> "$$log"; \
 	echo "tree-at-end: $${moved:-unchanged}" >> "$$log"; \
 	echo "exit: $$status" >> "$$log"; \
 	mark="commit=$$head_before$${dirty:+ DIRTY-TREE}"; \
@@ -217,12 +238,12 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 		| sort -rn | head -5 | awk '{ printf "%s%s %ss", (NR>1 ? ", " : ""), $$2, $$1 }'); \
 	slow="$${slowest:+ slowest: $$slowest}"; \
 	if [ $$status -eq 0 ]; then \
-		verdict="check-log: PASS exit=0 $$wall_field $$mark log=$$log$$reached$$slow"; \
+		verdict="check-log: PASS exit=0 $$wall_field $$mark log=$$log$$reached$$cached_field$$slow"; \
 	else \
 		failed=$$(grep -E '^[[:space:]]*--- FAIL: ' "$$log" | sed -E 's/^[[:space:]]*--- FAIL: ([^ ]+).*/\1/' \
 			| sort -u | tr '\n' ' ' | sed 's/ $$//'); \
 		failed=$${failed:-(no --- FAIL line: a build, lint or timeout failure, see the log)}; \
-		verdict="check-log: FAIL exit=$$status $$wall_field $$mark log=$$log$$reached$$slow failed: $$failed"; \
+		verdict="check-log: FAIL exit=$$status $$wall_field $$mark log=$$log$$reached$$cached_field$$slow failed: $$failed"; \
 	fi; \
 	if [ -n "$$moved" ]; then \
 		echo "$$verdict MEASURED-TWO-TREES: $$moved -- this run says nothing about either"; \
