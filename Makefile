@@ -332,23 +332,33 @@ line-length-baseline: ## Regenerate .line-length-allow from the current tree
 vet: ## go vet
 	$(GO) vet ./...
 
-.PHONY: toolchain-check
-# golangci-lint and govulncheck (below) are prebuilt binaries with their own go/types, compiled
-# against one specific toolchain. Pointed, via `go list`, at a GOROOT from a newer minor version --
-# the ordinary state of a dev machine whose own `go` on PATH is ahead of go.mod's toolchain line --
-# they panic instead of just analysing fresher code, rather than fail cleanly or skip. Forcing
-# GOTOOLCHAIN to the exact pin avoids that (go.mod's own comment above `toolchain` has the full
-# story); this preflight is what stops either target from silently not running at all when the pinned
-# toolchain cannot be resolved or a tool is missing, which is the failure task TOOLCHAIN-PARITY exists
-# to close: `make check` passing green without lint or vuln ever actually executing.
+.PHONY: toolchain-pin-check
+# golangci-lint and govulncheck are prebuilt binaries with their own go/types, compiled against one
+# specific toolchain. Pointed, via `go list`, at a GOROOT from a newer minor version -- the ordinary
+# state of a dev machine whose own `go` on PATH is ahead of go.mod's toolchain line -- they panic
+# instead of just analysing fresher code, rather than fail cleanly or skip. Forcing GOTOOLCHAIN to the
+# exact pin avoids that (go.mod's own comment above `toolchain` has the full story); this preflight is
+# what stops either target from silently not running at all when the pinned toolchain cannot be
+# resolved, which is the failure task TOOLCHAIN-PARITY exists to close: `make check` passing green
+# without lint or vuln ever actually executing.
 #
-# The golangci-lint version check below is a narrower, related gap the same gate-integrity review
-# found: a local `golangci-lint` newer or older than CI's own pin can enable or disable whole linters
-# CI never runs (or vice versa) -- a passing local `make lint` that still disagrees with CI, silently,
-# because nothing ever compared the two. Comparing against CI_GOLANGCI_LINT_VERSION (read from
-# .golangci-lint-version, the one place both sides read) closes that the same way the toolchain pin
-# closes the Go version one.
-toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golangci-lint pinned version, govulncheck on PATH
+# This half is what both of them need and neither owns, so it is its own target and each tool's own
+# preflight depends on it. The split is task THE-PREFLIGHT-ASKS-ONLY-FOR-ITS-OWN-TOOL, and the defect
+# it repairs is that there was no split: one preflight demanded the pin, golangci-lint AND govulncheck,
+# unconditionally, and both `lint` (in check-go) and `vuln` (in check-vuln) depended on it. A CI job
+# installs the tool its own group uses, which is the right arrangement, so the job running
+# `make check-go` failed for the missing govulncheck and the job running `make check-vuln` failed for
+# the missing golangci-lint -- each one refused by the other group's tool, before executing what it
+# came to execute. From ca9701c (2026-09-08), which introduced the preflight already asking for both,
+# until this split, no push passed CI and the vulnerability job never reached govulncheck once. It
+# stayed invisible locally because a dev machine has both installed, and ci-parity-guard does not see
+# it either: that guard asks whether every gate group is named as `make <group>` by some workflow,
+# which was true throughout. Naming is not executability.
+#
+# The principle, stated so the next preflight follows it: a preflight asks for what its own target
+# needs. Demanding another group's tool turns every specialised environment -- and a CI job is exactly
+# that -- into a guaranteed refusal, and it was only ever convenient because one laptop has everything.
+toolchain-pin-check: ## Preflight shared by lint/vuln: go on PATH and go.mod's toolchain pin resolvable
 	@command -v $(GO) >/dev/null 2>&1 || { \
 		echo "$(GO) is not in PATH. The pinned toolchain is read out of go.mod with '$(GO) mod edit',"; \
 		echo "so without the binary there is nothing to read it with -- this is a missing tool, not a"; \
@@ -365,6 +375,14 @@ toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golang
 		echo "network access to cache it, then retry."; \
 		exit 1; \
 	fi
+
+.PHONY: lint-tool-check
+# The version check here is a narrower gap the same gate-integrity review found: a local
+# golangci-lint newer or older than CI's own pin can enable or disable whole linters CI never runs (or
+# vice versa) -- a passing local `make lint` that still disagrees with CI, silently, because nothing
+# ever compared the two. Comparing against CI_GOLANGCI_LINT_VERSION (read from .golangci-lint-version,
+# the one place both sides read) closes that the same way the toolchain pin closes the Go version one.
+lint-tool-check: toolchain-pin-check ## Preflight for lint: golangci-lint present, at the pinned version
 	@command -v golangci-lint >/dev/null 2>&1 || { \
 		echo "golangci-lint not found in PATH; see CONTRIBUTING.md's dev environment section"; \
 		exit 1; \
@@ -382,13 +400,27 @@ toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golang
 		echo "to match: https://golangci-lint.run/welcome/install/"; \
 		exit 1; \
 	fi
+
+.PHONY: vuln-tool-check
+# govulncheck has no pinned version to compare: it is installed at @latest (CONTRIBUTING.md, and the
+# CI job's own install step), because a vulnerability scanner older than its own database is the one
+# tool in this gate whose newest version is always the right one. Presence is therefore the whole
+# check, and it is not a formality: without it `make vuln` would be a target that cannot run, and the
+# whole point of a preflight here is that a gate which cannot run must say so instead of passing.
+vuln-tool-check: toolchain-pin-check ## Preflight for vuln: govulncheck on PATH
 	@command -v govulncheck >/dev/null 2>&1 || { \
 		echo "govulncheck not found in PATH; run: go install golang.org/x/vuln/cmd/govulncheck@latest"; \
 		exit 1; \
 	}
 
+.PHONY: toolchain-check
+# Both tool preflights at once, which is what a dev machine wants to ask and what CONTRIBUTING.md
+# tells a newcomer to run. No CI job depends on it, deliberately: a job that asked for both would be
+# back to the defect the split above repairs.
+toolchain-check: lint-tool-check vuln-tool-check ## Preflight for lint and vuln together, for a dev machine
+
 .PHONY: lint
-lint: toolchain-check ## golangci-lint
+lint: lint-tool-check ## golangci-lint
 	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) golangci-lint run
 
 .PHONY: js-syntax
@@ -505,7 +537,7 @@ secrets: ## gitleaks over the current working tree, offline
 	gitleaks dir . --no-banner
 
 .PHONY: vuln
-vuln: toolchain-check ## Known vulnerabilities in dependencies. Blocks the merge.
+vuln: vuln-tool-check ## Known vulnerabilities in dependencies. Blocks the merge.
 	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) govulncheck ./...
 
 .PHONY: test

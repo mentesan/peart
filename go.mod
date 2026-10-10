@@ -61,8 +61,17 @@ go 1.26.0
 // exact and its bootstrap install go1.26.0 -- and that still cannot lower what compiles anything, for
 // the reason just measured. And the asymmetry the old paragraph offered as a signal, a green CI vuln
 // job beside a red local `make vuln`, is not a thing that can happen: both run the same `make` target,
-// which forces GOTOOLCHAIN to this line on both sides. When this line lags, both go red together, as
-// run 37978790564 did. Bump it because `make vuln` says so, never because CI looked different.
+// which forces GOTOOLCHAIN to this line on both sides, so when this line lags both go red together.
+// Bump it because `make vuln` says so, never because CI looked different.
+//
+// Said with a correction, because the first version of this paragraph cited run 37978790564's red
+// vulnerability job as that happening and it was not: that job never reached govulncheck. It was
+// refused by the shared lint/vuln preflight for a tool its own group does not install, which is the
+// defect task THE-PREFLIGHT-ASKS-ONLY-FOR-ITS-OWN-TOOL split apart (the Makefile's
+// toolchain-pin-check has the full account). Between ca9701c, 2026-09-08, and that split, the CI
+// vulnerability job did not run govulncheck even once, so no red of its in that window says anything
+// about any advisory. The comparison between the two sides is real only from that split onward, and
+// the first CI run after it is the first one whose colour here means what this paragraph claims.
 toolchain go1.26.9
 
 require (
