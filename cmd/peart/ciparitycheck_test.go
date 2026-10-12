@@ -176,10 +176,244 @@ func TestCIParityCheckAgainstTheRealTree(t *testing.T) {
 // workflow -- and the way that is guaranteed is the naming rule, not a list of exceptions.
 func TestTheSuiteIsNotTreatedAsAGroup(t *testing.T) {
 	mk, dir := parityFixture(t, gateWithGroups, map[string]string{
-		"ci.yml": "- run: make check-go\n- run: make check-vuln\n- run: make check-spec\n",
+		"ci.yml": "jobs:\n  go:\n    steps:\n      - run: make check-go\n      - run: make check-vuln\n" +
+			"      - run: make check-spec\n",
 	})
 	if err := runCIParityCheck(mk, dir, io.Discard); err != nil {
 		t.Errorf("no workflow runs `make test` and the check refused the tree, so the suite is being"+
 			" demanded of the CI as if it were a group: %v", err)
+	}
+}
+
+// The shape of the arrangement this guard now measures, as the two halves a fixture needs: a Makefile
+// whose groups reach preflights that probe for a tool, and jobs that install one tool each.
+//
+// Written out instead of reusing gateWithGroups because the point of these cases is the chain -- group
+// to target to preflight to `command -v` -- and a fixture whose gate has no preflight at all could not
+// fail for the reason being tested.
+const (
+	splitPreflights = "check: check-go check-vuln test ## Everything CI runs\n" +
+		"check-go: lint ## Go side\n" +
+		"check-vuln: vuln ## Vuln side\n" +
+		"GO ?= go\n" +
+		"toolchain-pin-check:\n\t@command -v $(GO) >/dev/null 2>&1 || exit 1\n" +
+		"lint-tool-check: toolchain-pin-check\n\t@command -v golangci-lint >/dev/null 2>&1 || exit 1\n" +
+		"vuln-tool-check: toolchain-pin-check\n\t@command -v govulncheck >/dev/null 2>&1 || exit 1\n" +
+		"lint: lint-tool-check\n\tgolangci-lint run\n" +
+		"vuln: vuln-tool-check\n\tgovulncheck ./...\n"
+
+	// sharedPreflight is ca9701c's arrangement: one preflight probing for both tools, and both targets
+	// depending on it.
+	sharedPreflight = "check: check-go check-vuln test ## Everything CI runs\n" +
+		"check-go: lint ## Go side\n" +
+		"check-vuln: vuln ## Vuln side\n" +
+		"GO ?= go\n" +
+		"toolchain-check:\n\t@command -v $(GO) >/dev/null 2>&1 || exit 1\n" +
+		"\t@command -v golangci-lint >/dev/null 2>&1 || exit 1\n" +
+		"\t@command -v govulncheck >/dev/null 2>&1 || exit 1\n" +
+		"lint: toolchain-check\n\tgolangci-lint run\n" +
+		"vuln: toolchain-check\n\tgovulncheck ./...\n"
+
+	// twoJobs is the arrangement that is right and that the guard has to accept: each job installs the
+	// tool its own group uses, and nothing else.
+	twoJobs = "jobs:\n" +
+		"  go:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+		"      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2\n" +
+		"      - run: make check-go\n" +
+		"  vuln:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+		"      - run: go install golang.org/x/vuln/cmd/govulncheck@latest\n" +
+		"      - run: make check-vuln\n"
+)
+
+// TestCIParityCheckMeasuresWhatAJobCanRun is the half this guard was missing: a job that invokes a
+// group it cannot run. Each case asserts which job and which tool the refusal names, never the whole
+// sentence, so rewording the message does not rewrite the test.
+func TestCIParityCheckMeasuresWhatAJobCanRun(t *testing.T) {
+	cases := []struct {
+		name      string
+		makefile  string
+		workflows map[string]string
+		// wantNamed are the substrings the refusal has to carry: the job, the group, the tool, the file.
+		wantNamed []string
+	}{
+		{
+			name:      "each job provides its own group's tool",
+			makefile:  splitPreflights,
+			workflows: map[string]string{"ci.yml": twoJobs},
+		},
+		{
+			// ca9701c, which this guard would have failed on the day it was written.
+			name:      "one shared preflight demands both tools of both jobs",
+			makefile:  sharedPreflight,
+			workflows: map[string]string{"ci.yml": twoJobs},
+			wantNamed: []string{`"go"`, `"vuln"`, "check-go", "check-vuln", "golangci-lint",
+				"govulncheck", "ci.yml"},
+		},
+		{
+			name:     "the install step is gone from the job that needs it",
+			makefile: splitPreflights,
+			workflows: map[string]string{"ci.yml": "jobs:\n" +
+				"  go:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+				"      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2\n" +
+				"      - run: make check-go\n" +
+				"  vuln:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+				"      - run: make check-vuln\n"},
+			wantNamed: []string{`"vuln"`, "check-vuln", "govulncheck", "ci.yml"},
+		},
+		{
+			// The tool is installed, but in the job next door, which is the whole point of measuring
+			// per job instead of per file.
+			name:     "the tool is installed in another job of the same file",
+			makefile: splitPreflights,
+			workflows: map[string]string{"ci.yml": "jobs:\n" +
+				"  go:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+				"      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2\n" +
+				"      - run: go install golang.org/x/vuln/cmd/govulncheck@latest\n" +
+				"      - run: make check-go\n" +
+				"  vuln:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+				"      - run: make check-vuln\n"},
+			wantNamed: []string{`"vuln"`, "govulncheck"},
+		},
+		{
+			// A job cannot provide a tool by naming it in a comment.
+			name:     "the install step is commented out",
+			makefile: splitPreflights,
+			workflows: map[string]string{"ci.yml": "jobs:\n" +
+				"  go:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+				"      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2\n" +
+				"      - run: make check-go\n" +
+				"  vuln:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+				"      # - run: go install golang.org/x/vuln/cmd/govulncheck@latest\n" +
+				"      - run: make check-vuln\n"},
+			wantNamed: []string{`"vuln"`, "govulncheck"},
+		},
+		{
+			// gofmt is provided, not exempted: the action installs one distribution holding both
+			// commands, so a job with setup-go satisfies a preflight that probes for either.
+			name: "a preflight probing gofmt is satisfied by setup-go",
+			makefile: "check: check-go test ## Everything CI runs\n" +
+				"check-go: fmt-check ## Go side\n" +
+				"fmt-check:\n\t@command -v gofmt >/dev/null 2>&1 || exit 1\n",
+			workflows: map[string]string{
+				"ci.yml": "jobs:\n  go:\n    steps:\n      - uses: actions/setup-go@v5\n" +
+					"      - run: make check-go\n",
+			},
+		},
+		{
+			// go is the one exemption, and it is what lets a job with no setup step at all run a group
+			// whose only probe is for the Go binary.
+			name: "the go exemption holds",
+			makefile: "check: check-go test ## Everything CI runs\n" +
+				"check-go: pin ## Go side\n" +
+				"GO ?= go\n" +
+				"pin:\n\t@command -v $(GO) >/dev/null 2>&1 || exit 1\n",
+			workflows: map[string]string{
+				"ci.yml": "jobs:\n  go:\n    steps:\n      - run: make check-go\n",
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mk, dir := parityFixture(t, tc.makefile, tc.workflows)
+			err := runCIParityCheck(mk, dir, io.Discard)
+			if len(tc.wantNamed) == 0 {
+				if err != nil {
+					t.Fatalf("runCIParityCheck = %v, want no error", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("runCIParityCheck = nil, want a refusal naming %v", tc.wantNamed)
+			}
+			for _, want := range tc.wantNamed {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not name %q, so whoever reads it cannot tell what to"+
+						" install where:\n%v", want, err)
+				}
+			}
+		})
+	}
+}
+
+// TestCIParityCheckFailsClosedOnUnreadableJobs is the price of the new coupling. This check now reads
+// the shape of the workflow files, and the way that dependency stays honest is that a shape it cannot
+// read is red: a workflow that measures nothing must not pass as a workflow that needs nothing.
+func TestCIParityCheckFailsClosedOnUnreadableJobs(t *testing.T) {
+	cases := []struct {
+		name      string
+		workflow  string
+		wantNamed string
+	}{
+		{
+			name:      "no jobs mapping at all",
+			workflow:  "name: ci\nsteps:\n  - run: make check-go\n  - run: make check-vuln\n",
+			wantNamed: `no "jobs:" mapping`,
+		},
+		{
+			// The invocations are there, so the half above passes and this case is only about the shape
+			// of the mapping -- which is the half under test.
+			name: "the jobs mapping is written inline",
+			workflow: "jobs: {}\nsteps:\n  - run: make check-go\n" +
+				"  - run: make check-vuln\n",
+			wantNamed: "found no job under it",
+		},
+		{
+			name: "the job keys moved to an indentation this check does not read",
+			workflow: "jobs:\n    go:\n      steps:\n        - run: make check-go\n" +
+				"    vuln:\n      steps:\n        - run: make check-vuln\n",
+			wantNamed: "found no job under it",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mk, dir := parityFixture(t, splitPreflights, map[string]string{"ci.yml": tc.workflow})
+			err := runCIParityCheck(mk, dir, io.Discard)
+			if err == nil {
+				t.Fatalf("the jobs could not be read and the check passed, so it stopped measuring" +
+					" without saying so")
+			}
+			if !strings.Contains(err.Error(), tc.wantNamed) {
+				t.Errorf("the failure does not say what could not be read (%q):\n%v", tc.wantNamed, err)
+			}
+		})
+	}
+}
+
+// TestCIParityCheckFailsOnACircularChain is the third fail-closed direction contract 5 asks for: a
+// dependency chain that cannot be walked stops the check instead of reporting the requirements it
+// managed to collect before giving up.
+func TestCIParityCheckFailsOnACircularChain(t *testing.T) {
+	makefile := "check: check-go test ## Everything CI runs\n" +
+		"check-go: a ## Go side\n" +
+		"a: b\n\t@command -v golangci-lint >/dev/null 2>&1 || exit 1\n" +
+		"b: a\n"
+	mk, dir := parityFixture(t, makefile, map[string]string{
+		"ci.yml": "jobs:\n  go:\n    steps:\n      - run: make check-go\n",
+	})
+	err := runCIParityCheck(mk, dir, io.Discard)
+	if err == nil {
+		t.Fatal("a circular dependency chain and the check passed")
+	}
+	if !strings.Contains(err.Error(), "circular") {
+		t.Errorf("the failure does not say the chain is circular:\n%v", err)
+	}
+}
+
+// TestCIParityCheckResolvesAProbedVariable covers the one expansion this check does, and the refusal
+// when it cannot: `command -v $(GO)` is a requirement spelled through a variable, and a tool literally
+// named "$(GO)" would be a requirement nothing could ever satisfy.
+func TestCIParityCheckResolvesAProbedVariable(t *testing.T) {
+	makefile := "check: check-go test ## Everything CI runs\n" +
+		"check-go: pin ## Go side\n" +
+		"pin:\n\t@command -v $(LINTER) >/dev/null 2>&1 || exit 1\n"
+	mk, dir := parityFixture(t, makefile, map[string]string{
+		"ci.yml": "jobs:\n  go:\n    steps:\n      - run: make check-go\n",
+	})
+	err := runCIParityCheck(mk, dir, io.Discard)
+	if err == nil {
+		t.Fatal("the probed variable is assigned nowhere and the check passed")
+	}
+	if !strings.Contains(err.Error(), "LINTER") {
+		t.Errorf("the failure does not name the variable it could not resolve:\n%v", err)
 	}
 }

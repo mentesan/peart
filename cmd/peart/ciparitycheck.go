@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -58,7 +59,11 @@ func cmdCIParityCheck(args []string) int {
 // with nothing to compare, and "nothing to compare" has to read as red, because the one thing this
 // check exists to prevent is a list shrinking without anybody noticing.
 func runCIParityCheck(makefile, workflows string, out io.Writer) error {
-	groups, err := gateGroups(makefile)
+	graph, err := loadMakefile(makefile)
+	if err != nil {
+		return err
+	}
+	groups, err := gateGroups(graph, makefile)
 	if err != nil {
 		return err
 	}
@@ -81,14 +86,55 @@ func runCIParityCheck(makefile, workflows string, out io.Writer) error {
 			"make "+strings.Join(missing, " / make "), gateTarget)
 	}
 
+	jobs, err := workflowJobs(workflows)
+	if err != nil {
+		return err
+	}
+	pairs, err := checkJobsCanRunTheirGroups(graph, groups, jobs)
+	if err != nil {
+		return err
+	}
+
 	_, _ = fmt.Fprintf(out, "ci-parity-check: %s depends on %d group(s) -- %s -- and every one of them"+
-		" is invoked by one of the %d workflow file(s) under %s\n",
-		gateTarget, len(groups), strings.Join(groups, ", "), files, workflows)
+		" is invoked by one of the %d workflow file(s) under %s; of the %d job(s) there, the %d that"+
+		" invoke a group provide every tool their group's preflights probe for%s\n",
+		gateTarget, len(groups), strings.Join(groups, ", "), files, workflows,
+		len(jobs), pairs, unguardedGroupNote(graph, groups))
 	return nil
 }
 
-// gateGroups returns the group targets the gate depends on, in the order the Makefile lists them.
-func gateGroups(makefile string) ([]string, error) {
+// unguardedGroupNote names the groups whose chain reaches no `command -v` at all, so a zero is read as
+// measured rather than as nothing to measure.
+//
+// It is a note and not a refusal, and that is a deviation from this task's own contract, recorded here
+// because the alternative was worse. check-spec reaches no preflight today: the spec target runs
+// openapi-spec-validator directly, with no probe, exactly like secrets runs gitleaks. Refusing a group
+// with no preflight would therefore turn the gate red on a tree the same task calls correct, and the
+// repair is to give spec a preflight -- a Makefile change this task puts out of scope. Until that
+// happens the number stays visible, because an unmeasured group that says nothing is how the defect
+// above survived a month.
+func unguardedGroupNote(graph *makefileGraph, groups []string) string {
+	var unguarded []string
+	for _, group := range groups {
+		tools, err := graph.toolsRequiredBy(group)
+		if err != nil || len(tools) > 0 {
+			continue
+		}
+		unguarded = append(unguarded, group)
+	}
+	if len(unguarded) == 0 {
+		return ""
+	}
+	verb := "declares"
+	if len(unguarded) > 1 {
+		verb = "declare"
+	}
+	return fmt.Sprintf(". %s %s no tool by preflight, so nothing was compared there",
+		strings.Join(unguarded, ", "), verb)
+}
+
+// loadMakefile reads and parses the Makefile both halves of this check read.
+func loadMakefile(makefile string) (*makefileGraph, error) {
 	raw, err := os.ReadFile(makefile) //nolint:gosec // path is this subcommand's own -makefile flag
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -97,8 +143,12 @@ func gateGroups(makefile string) ([]string, error) {
 	case err != nil:
 		return nil, fmt.Errorf("read %s: %w", makefile, err)
 	}
+	return parseMakefile(string(raw)), nil
+}
 
-	prereqs, ok := prerequisitesOf(string(raw), gateTarget)
+// gateGroups returns the group targets the gate depends on, in the order the Makefile lists them.
+func gateGroups(graph *makefileGraph, makefile string) ([]string, error) {
+	prereqs, ok := graph.prereqs[gateTarget]
 	if !ok {
 		return nil, fmt.Errorf("%s defines no %q target: this check reads the gate's own prerequisite"+
 			" list, and without that line it has nothing to read", makefile, gateTarget)
@@ -116,34 +166,6 @@ func gateGroups(makefile string) ([]string, error) {
 			makefile, gateTarget, groupPrefix)
 	}
 	return groups, nil
-}
-
-// prerequisitesOf returns the prerequisites of one target, following backslash continuations and
-// stopping at the trailing ## help text.
-//
-// The continuations matter even though the gate's own line is short today: a prerequisite list long
-// enough to wrap is exactly what the gate line used to be, and a parser that quietly read only the
-// first physical line would report a shorter list than the Makefile has, which is the failure this
-// check exists to prevent rather than commit.
-func prerequisitesOf(makefile, target string) ([]string, bool) {
-	prefix := target + ":"
-	lines := strings.Split(makefile, "\n")
-	for i, line := range lines {
-		if !strings.HasPrefix(line, prefix) {
-			continue
-		}
-		rest := strings.TrimPrefix(line, prefix)
-		for strings.HasSuffix(strings.TrimRight(rest, " \t"), "\\") && i+1 < len(lines) {
-			trimmed := strings.TrimRight(rest, " \t")
-			rest = strings.TrimSuffix(trimmed, "\\") + " " + lines[i+1]
-			i++
-		}
-		if j := strings.Index(rest, "##"); j >= 0 {
-			rest = rest[:j]
-		}
-		return strings.Fields(rest), true
-	}
-	return nil, false
 }
 
 // invokedTargets collects every target any workflow MENTIONS as `make <name>` outside a comment, and
@@ -221,4 +243,403 @@ func invokedTargets(workflows string) (map[string]bool, int, error) {
 			" happens to be empty", workflows)
 	}
 	return invoked, files, nil
+}
+
+// The second half of the same question (task THE-PARITY-GUARD-MEASURES-WHAT-A-JOB-CAN-RUN). Naming is
+// what the check above measures; executability is what it missed. ca9701c (2026-09-08) gave lint and
+// vuln one shared preflight that demanded golangci-lint AND govulncheck, so the job running
+// `make check-go` was refused for the missing govulncheck and the job running `make check-vuln` for the
+// missing golangci-lint. Every group was still named by a workflow, so this file stayed green for a
+// month while no push passed CI and the vulnerability job never reached govulncheck once.
+//
+// What a group demands is read from the Makefile and never written here: the tools that appear in
+// `command -v <tool>` inside the preflight targets reachable from the group through the dependency
+// chain. A list in Go would be a second place to forget, which is the shape of the defect this whole
+// file exists to prevent.
+//
+// What a job provides is read from the job's own block. The three forms this repository uses are
+// below, each with its reason, and anything a required tool needs beyond them reads as not provided --
+// fail closed, so a new way of installing a tool arrives as a red naming the tool, not as silence.
+//
+// Green here does not predict a green CI. This compares what a job provides against what a group's
+// preflights demand; it runs nothing, and a group's work can still fail for its own reasons.
+const (
+	// exemptTool is the one tool a job never has to provide, and the exemption is named rather than a
+	// list because a list is where the second one hides. actions/setup-go installs the Go distribution
+	// in every job that uses it, and a job that runs any make target at all has it.
+	exemptTool = "go"
+	// jobsKey starts the mapping whose two-space keys are the job names.
+	jobsKey = "jobs:"
+)
+
+// toolProviders maps a step this repository really writes to the tools that step puts on PATH.
+//
+// Deliberately three entries and not a guess about names: a step is recognised by what it is, not by
+// whether some substring of it looks like a tool. The Go distribution entry carries gofmt as well as
+// go, because the action installs one distribution and gofmt is one of its commands -- fmt-check's own
+// preflight asks for gofmt by name, and it is provided, not exempted.
+var toolProviders = []struct {
+	// marker is the text that identifies the step inside the job's block.
+	marker string
+	// tools are what that step puts on PATH.
+	tools []string
+	// why records the reason, so a later reader does not have to rediscover it.
+	why string
+}{
+	{
+		marker: "uses: actions/setup-go",
+		tools:  []string{"go", "gofmt"},
+		why:    "the action installs a Go distribution, whose bin directory holds both commands",
+	},
+	{
+		marker: "uses: actions/setup-python",
+		tools:  []string{"python3"},
+		why:    "the action puts the interpreter on PATH under that name",
+	},
+}
+
+// goInstall matches `go install <module path>@<version>`, which is how this repository installs every
+// tool that is not an action: the binary lands in GOBIN under the last element of the path, with a
+// major-version element (/v2, /v8) skipped because it names the module and never the command.
+var goInstall = regexp.MustCompile(`\bgo\s+install\s+"?([^\s"@]+)@`)
+
+// commandProbe matches a preflight's own `command -v <tool>`, which is the only declaration of a tool
+// requirement this check reads. A tool a target merely runs stays invisible here, and that is the
+// documented boundary: the answer to an unguarded tool is to give the target a preflight, not to teach
+// this check to recognise tool names inside recipes. secrets runs gitleaks that way today, and the go
+// job does install it.
+var commandProbe = regexp.MustCompile(`command -v (\S+)`)
+
+// makefileGraph is the Makefile read as a graph: what each target depends on, what each target's recipe
+// says, and the simple variable assignments needed to resolve a probed tool spelled `$(GO)`.
+type makefileGraph struct {
+	prereqs map[string][]string
+	recipe  map[string][]string
+	vars    map[string]string
+}
+
+// parseMakefile reads the graph in one pass.
+//
+// Targets are recognised the way make itself distinguishes them from assignments: a colon that is not
+// part of `:=`. Recipe lines are the tab-indented ones, which is also make's own rule, so a line that
+// merely mentions a colon inside a recipe is never mistaken for a target.
+func parseMakefile(raw string) *makefileGraph {
+	g := &makefileGraph{
+		prereqs: map[string][]string{},
+		recipe:  map[string][]string{},
+		vars:    map[string]string{},
+	}
+	assignment := regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*[:?+]?=\s*(.*)$`)
+	lines := strings.Split(raw, "\n")
+	current := ""
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if strings.HasPrefix(line, "\t") {
+			if current != "" {
+				g.recipe[current] = append(g.recipe[current], line)
+			}
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, " ") {
+			continue
+		}
+		if m := assignment.FindStringSubmatch(line); m != nil {
+			g.vars[m[1]] = strings.TrimSpace(m[2])
+			continue
+		}
+		colon := strings.Index(line, ":")
+		if colon < 0 {
+			continue
+		}
+		left := strings.TrimSpace(line[:colon])
+		rest := line[colon+1:]
+		for strings.HasSuffix(strings.TrimRight(rest, " \t"), "\\") && i+1 < len(lines) {
+			rest = strings.TrimSuffix(strings.TrimRight(rest, " \t"), "\\") + " " + lines[i+1]
+			i++
+		}
+		if j := strings.Index(rest, "##"); j >= 0 {
+			rest = rest[:j]
+		}
+		names := strings.Fields(left)
+		if len(names) == 0 {
+			continue
+		}
+		current = names[len(names)-1]
+		for _, name := range names {
+			g.prereqs[name] = append(g.prereqs[name], strings.Fields(rest)...)
+		}
+	}
+	return g
+}
+
+// resolveTool expands a probed name that is a variable reference, so `command -v $(GO)` reads as the
+// tool the Makefile means. An unresolvable reference is an error and never a tool named "$(X)":
+// guessing there would turn an unreadable Makefile into a requirement nobody can satisfy.
+func (g *makefileGraph) resolveTool(name string) (string, error) {
+	for strings.HasPrefix(name, "$(") && strings.HasSuffix(name, ")") ||
+		strings.HasPrefix(name, "${") && strings.HasSuffix(name, "}") {
+		key := name[2 : len(name)-1]
+		value, ok := g.vars[key]
+		if !ok {
+			return "", fmt.Errorf("a preflight probes `command -v %s` and the Makefile assigns no %s:"+
+				" this check cannot tell which tool is being asked for, and a requirement it cannot"+
+				" read is not a requirement it may skip", name, key)
+		}
+		if fields := strings.Fields(value); len(fields) > 0 {
+			name = fields[0]
+		} else {
+			return "", fmt.Errorf("the Makefile assigns %s an empty value, so `command -v %s` names no"+
+				" tool", key, name)
+		}
+	}
+	return name, nil
+}
+
+// toolsRequiredBy returns the tools the preflights reachable from target demand, sorted.
+//
+// Cycles are an error rather than a stack overflow: a dependency chain that cannot be walked is the
+// third fail-closed case, and a check that crashed would at least be loud while one that silently
+// stopped walking would report fewer requirements than the Makefile has.
+func (g *makefileGraph) toolsRequiredBy(target string) ([]string, error) {
+	found := map[string]bool{}
+	state := map[string]int{}
+	var walk func(string) error
+	walk = func(name string) error {
+		switch state[name] {
+		case 1:
+			return fmt.Errorf("the Makefile's dependency chain through %q is circular, so this check"+
+				" cannot resolve what that target requires", name)
+		case 2:
+			return nil
+		}
+		state[name] = 1
+		for _, line := range g.recipe[name] {
+			for _, m := range commandProbe.FindAllStringSubmatch(line, -1) {
+				tool, err := g.resolveTool(m[1])
+				if err != nil {
+					return err
+				}
+				found[tool] = true
+			}
+		}
+		for _, prereq := range g.prereqs[name] {
+			if err := walk(prereq); err != nil {
+				return err
+			}
+		}
+		state[name] = 2
+		return nil
+	}
+	if err := walk(target); err != nil {
+		return nil, err
+	}
+	tools := make([]string, 0, len(found))
+	for tool := range found {
+		if tool != exemptTool {
+			tools = append(tools, tool)
+		}
+	}
+	sort.Strings(tools)
+	return tools, nil
+}
+
+// workflowJob is one job's name and the lines of its own block, which is the unit that matters: a job
+// is what installs a tool, and attributing a whole file's steps to a whole file's invocations is how
+// the measurement this file used to make could be true of a repository whose CI could not run.
+type workflowJob struct {
+	file string
+	name string
+	body []string
+}
+
+// jobsOf splits one workflow into its jobs.
+//
+// Fail closed on a structure it does not recognise, which is the acoupling this task accepts
+// deliberately: the check now depends on the shape of the workflow files, and the way that dependency
+// stays honest is that an unreadable shape is red. A file with no jobs mapping, or a jobs mapping whose
+// keys it cannot see, stops the check instead of contributing nothing.
+func jobsOf(file string, raw string) ([]workflowJob, error) {
+	lines := strings.Split(raw, "\n")
+	start := -1
+	for i, line := range lines {
+		if !strings.HasPrefix(line, jobsKey) {
+			continue
+		}
+		// A jobs mapping written inline (`jobs: {}`) is a mapping this check cannot walk. Saying so is
+		// different from saying the key is absent, and the difference is the whole repair.
+		if rest := strings.TrimSpace(strings.TrimPrefix(line, jobsKey)); rest != "" {
+			return nil, fmt.Errorf("%s writes its %q inline (%s): this check reads the job names as the"+
+				" two-space keys of a block mapping, so it found no job under it and cannot tell which"+
+				" job provides which tool", file, jobsKey, rest)
+		}
+		start = i + 1
+		break
+	}
+	if start < 0 {
+		return nil, fmt.Errorf("%s has no %q mapping of its own: this check reads tools per job, and a"+
+			" workflow whose jobs it cannot find is a workflow it cannot measure. Not having been able"+
+			" to read the jobs is not the same as a job providing everything it needs", file, jobsKey)
+	}
+	jobKey := regexp.MustCompile(`^  ([A-Za-z0-9_.-]+):`)
+	var jobs []workflowJob
+	for i := start; i < len(lines); i++ {
+		line := lines[i]
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(line, " ") {
+			break
+		}
+		if m := jobKey.FindStringSubmatch(line); m != nil {
+			jobs = append(jobs, workflowJob{file: file, name: m[1]})
+			continue
+		}
+		if len(jobs) > 0 {
+			jobs[len(jobs)-1].body = append(jobs[len(jobs)-1].body, line)
+		}
+	}
+	if len(jobs) == 0 {
+		return nil, fmt.Errorf("%s declares %q and this check found no job under it: the keys are read"+
+			" at two spaces of indentation, and finding none means the structure changed into something"+
+			" this check no longer understands", file, jobsKey)
+	}
+	return jobs, nil
+}
+
+// workflowJobs collects every job of every workflow file, walked the same way the sweep above walks.
+//
+// Walked a second time rather than threaded through the first: the sweep's own fail-closed messages are
+// the ones this file has always printed for a missing, unreadable or empty directory, and leaving them
+// untouched is worth one extra pass over four small files.
+func workflowJobs(workflows string) ([]workflowJob, error) {
+	var jobs []workflowJob
+	err := filepath.WalkDir(workflows, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if ext := strings.ToLower(filepath.Ext(path)); ext != ".yml" && ext != ".yaml" {
+			return nil
+		}
+		raw, err := os.ReadFile(path) //nolint:gosec // path comes from walking the directory given
+		if err != nil {
+			return fmt.Errorf("read %s: %w", path, err)
+		}
+		found, err := jobsOf(filepath.Base(path), string(raw))
+		if err != nil {
+			return err
+		}
+		jobs = append(jobs, found...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return jobs, nil
+}
+
+// invokes reports whether the job's own block runs `make target`, under the same comment rules the
+// whole-directory sweep above uses.
+func (j workflowJob) invokes(target string) bool {
+	want := regexp.MustCompile(`\bmake\s+` + regexp.QuoteMeta(target) + `\b`)
+	for _, line := range j.body {
+		if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if i := strings.Index(line, " #"); i >= 0 {
+			line = line[:i]
+		}
+		if want.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
+// provides returns the tools the job's own steps put on PATH.
+func (j workflowJob) provides() map[string]bool {
+	tools := map[string]bool{}
+	for _, line := range j.body {
+		if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		for _, provider := range toolProviders {
+			if strings.Contains(line, provider.marker) {
+				for _, tool := range provider.tools {
+					tools[tool] = true
+				}
+			}
+		}
+		for _, m := range goInstall.FindAllStringSubmatch(line, -1) {
+			if name := commandOfModule(m[1]); name != "" {
+				tools[name] = true
+			}
+		}
+	}
+	return tools
+}
+
+// commandOfModule names the binary `go install` writes for a module path: its last element, skipping a
+// major-version element, which names the module and never the command.
+func commandOfModule(path string) string {
+	parts := strings.Split(path, "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := parts[i]
+		if part == "" {
+			continue
+		}
+		if len(part) > 1 && part[0] == 'v' && strings.IndexFunc(part[1:], func(r rune) bool {
+			return r < '0' || r > '9'
+		}) < 0 {
+			continue
+		}
+		return part
+	}
+	return ""
+}
+
+// checkJobsCanRunTheirGroups is the per-job half: every job that invokes a group provides every tool
+// that group's preflights demand.
+//
+// Every violation is collected before failing, rather than returning on the first. The arrangement
+// this check exists to catch was symmetric -- the go job refused for govulncheck, the vuln job for
+// golangci-lint -- and a red that named one of the two would send whoever reads it to install the
+// wrong tool in the wrong job and come back for a second round.
+func checkJobsCanRunTheirGroups(graph *makefileGraph, groups []string, jobs []workflowJob) (int, error) {
+	required := map[string][]string{}
+	for _, group := range groups {
+		tools, err := graph.toolsRequiredBy(group)
+		if err != nil {
+			return 0, err
+		}
+		required[group] = tools
+	}
+	pairs := 0
+	var violations []string
+	for _, job := range jobs {
+		provided := job.provides()
+		for _, group := range groups {
+			if !job.invokes(group) {
+				continue
+			}
+			pairs++
+			for _, tool := range required[group] {
+				if provided[tool] {
+					continue
+				}
+				violations = append(violations, fmt.Sprintf("job %q in %s runs `make %s`, which needs"+
+					" %s because a preflight of it probes `command -v %s`, and that job does not"+
+					" provide %s", job.name, job.file, group, tool, tool, tool))
+			}
+		}
+	}
+	if len(violations) > 0 {
+		return 0, fmt.Errorf("%d job/tool pair(s) where the job cannot run the group it invokes:\n  %s"+
+			"\nThe group refuses in its own preflight, so that job fails on the missing tool instead of"+
+			" on the thing it was asked to check, and every push stays red for a reason no local run"+
+			" reproduces. A job provides a tool through actions/setup-go, actions/setup-python or"+
+			" `go install <module>@<version>`. Either the job installs it, or the group does not belong"+
+			" in that job", len(violations), strings.Join(violations, "\n  "))
+	}
+	return pairs, nil
 }

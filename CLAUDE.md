@@ -356,8 +356,18 @@ continua extraível mecanicamente de qualquer forma.
   conferidas em separado porque nenhuma herda o vocabulário da outra.
 - `severity-rank-guard`: a tabela de gravidade do cliente do portal cobre exatamente as severidades
   que o contrato declara, na ordem que ele declara.
-- `ci-parity-guard`: todo grupo de que o `check` depende é invocado como `make <grupo>` por algum
-  arquivo sob `.github/workflows`. É o que impede apagar um job de encolher o portão em silêncio.
+- `ci-parity-guard`: duas perguntas sobre a mesma lista. A primeira, que todo grupo de que o `check`
+  depende é invocado como `make <grupo>` por algum arquivo sob `.github/workflows`, é o que impede
+  apagar um job de encolher o portão em silêncio. A segunda, que o job que invoca um grupo provê as
+  ferramentas que aquele grupo exige, é o que faltava: nomeação não é executabilidade, e o arranjo de
+  `ca9701c` deixou a CI vermelha por um mês com todos os grupos nomeados, cada job recusado pela
+  ferramenta do outro. O que um grupo exige sai do `Makefile`, dos `command -v` nos preflights
+  alcançáveis pela cadeia de dependências, nunca de lista escrita em Go; o que um job provê sai do
+  bloco do próprio job (`actions/setup-go`, `actions/setup-python`, `go install <módulo>@<versão>`).
+  Uma só ferramenta é dispensada, o `go`, com a razão escrita no código. Verde aqui não prevê CI
+  verde: ele compara o que o job provê com o que os preflights do grupo pedem, e não roda nada da CI.
+  Ferramenta que um alvo usa sem preflight segue invisível, e a resposta certa para isso é dar
+  preflight ao alvo, não ensinar o guarda a adivinhar nome de ferramenta em receita.
 - `guard-list-guard`: toda guarda que o `check-go` executa está nomeada nesta seção, e todo nome
   citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`: `fmt-check`,
   `vet`, `lint`, `secrets` e `i18n-check` são ferramenta ou checagem de outra natureza e não entram.
