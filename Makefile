@@ -611,7 +611,7 @@ spec-tool-check:
 	}
 
 .PHONY: spec
-spec: spec-tool-check ## Validate the OpenAPI contracts, diff them against the registered routes
+spec: spec-tool-check ## Validate the OpenAPI contracts, diff them against the registered routes, check nullability
 	openapi-spec-validator api/openapi.yaml
 	openapi-spec-validator api/openapi-portal.yaml
 	# Diffs both surfaces' real registered routes against their own contract, -strict (task
