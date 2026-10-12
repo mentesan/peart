@@ -526,6 +526,24 @@ dead-css: ## Fail on a class selector in web/*.css that nothing in web/js or web
 		exit 1; \
 	fi
 
+.PHONY: secrets-tool-check
+# gitleaks is the one tool check-go uses that is neither the Go distribution nor golangci-lint, and
+# until task EVERY-GROUP-DECLARES-THE-TOOL-IT-USES it was the group's one undeclared requirement:
+# secrets simply ran the binary, so ci-parity-guard could not see that check-go needs it and a job
+# without it would have failed on "command not found" instead of on a secret.
+#
+# Not a prerequisite of toolchain-pin-check, deliberately. That pin exists for the prebuilt binaries
+# that analyse a GOROOT (golangci-lint, govulncheck) and gitleaks reads files, not Go types; demanding
+# the pin resolve here would be the same defect THE-PREFLIGHT-ASKS-ONLY-FOR-ITS-OWN-TOOL undid, one
+# target refused for a requirement that is not its own.
+secrets-tool-check:
+	@command -v gitleaks >/dev/null 2>&1 || { \
+		echo "gitleaks not found in PATH, and the secret sweep is not skipped when it cannot run:"; \
+		echo "a gate that passes without having looked reads as a verdict that there is no secret."; \
+		echo "Install it with: go install github.com/zricethezav/gitleaks/v8@latest"; \
+		exit 1; \
+	}
+
 .PHONY: secrets
 # SAST (gosec, above) and secret detection are both moved-to-code checks: they only change result
 # when the code does, so both belong in every commit's own check, not a schedule -- unlike the
@@ -533,7 +551,7 @@ dead-css: ## Fail on a class selector in web/*.css that nothing in web/js or web
 # instead. --no-git reads the working tree directly rather than walking git history, which is the
 # separate, heavier, opt-in sweep task SECURITY-MAKE-CHECK's own ticket keeps out of this target by
 # cost, not by risk; .gitleaks.toml's own allowlist explains what it excludes and why.
-secrets: ## gitleaks over the current working tree, offline
+secrets: secrets-tool-check ## gitleaks over the current working tree, offline
 	gitleaks dir . --no-banner
 
 .PHONY: vuln
@@ -577,8 +595,23 @@ test-short: js-syntax ## Fast local loop: unit+integration under -race, browser 
 test-payloads: ## Only the hostile content corpus, across every output context
 	$(GO) test -race -run 'TestPayload' ./...
 
+.PHONY: spec-tool-check
+# openapi-spec-validator is the contract half of the gate, and the same reasoning as secrets-tool-check
+# applies: the target ran the validator directly, so nothing declared that check-spec needs it.
+#
+# Not a prerequisite of toolchain-pin-check either. This one does not touch Go at all -- the validator
+# is Python, and the spec-diff beside it runs through `go run`, which needs the Go on PATH and not the
+# pinned toolchain the prebuilt analysers need.
+spec-tool-check:
+	@command -v openapi-spec-validator >/dev/null 2>&1 || { \
+		echo "openapi-spec-validator not found in PATH. The contracts in api/ are what both surfaces"; \
+		echo "are diffed against, so a gate that skipped it would be comparing nothing."; \
+		echo "Install it with: pip install openapi-spec-validator"; \
+		exit 1; \
+	}
+
 .PHONY: spec
-spec: ## Validate the OpenAPI contracts, diff them against the registered routes, check nullability
+spec: spec-tool-check ## Validate the OpenAPI contracts, diff them against the registered routes
 	openapi-spec-validator api/openapi.yaml
 	openapi-spec-validator api/openapi-portal.yaml
 	# Diffs both surfaces' real registered routes against their own contract, -strict (task

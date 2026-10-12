@@ -97,40 +97,10 @@ func runCIParityCheck(makefile, workflows string, out io.Writer) error {
 
 	_, _ = fmt.Fprintf(out, "ci-parity-check: %s depends on %d group(s) -- %s -- and every one of them"+
 		" is invoked by one of the %d workflow file(s) under %s; of the %d job(s) there, the %d that"+
-		" invoke a group provide every tool their group's preflights probe for%s\n",
+		" invoke a group provide every tool their group's preflights probe for\n",
 		gateTarget, len(groups), strings.Join(groups, ", "), files, workflows,
-		len(jobs), pairs, unguardedGroupNote(graph, groups))
+		len(jobs), pairs)
 	return nil
-}
-
-// unguardedGroupNote names the groups whose chain reaches no `command -v` at all, so a zero is read as
-// measured rather than as nothing to measure.
-//
-// It is a note and not a refusal, and that is a deviation from this task's own contract, recorded here
-// because the alternative was worse. check-spec reaches no preflight today: the spec target runs
-// openapi-spec-validator directly, with no probe, exactly like secrets runs gitleaks. Refusing a group
-// with no preflight would therefore turn the gate red on a tree the same task calls correct, and the
-// repair is to give spec a preflight -- a Makefile change this task puts out of scope. Until that
-// happens the number stays visible, because an unmeasured group that says nothing is how the defect
-// above survived a month.
-func unguardedGroupNote(graph *makefileGraph, groups []string) string {
-	var unguarded []string
-	for _, group := range groups {
-		tools, err := graph.toolsRequiredBy(group)
-		if err != nil || len(tools) > 0 {
-			continue
-		}
-		unguarded = append(unguarded, group)
-	}
-	if len(unguarded) == 0 {
-		return ""
-	}
-	verb := "declares"
-	if len(unguarded) > 1 {
-		verb = "declare"
-	}
-	return fmt.Sprintf(". %s %s no tool by preflight, so nothing was compared there",
-		strings.Join(unguarded, ", "), verb)
 }
 
 // loadMakefile reads and parses the Makefile both halves of this check read.
@@ -298,6 +268,14 @@ var toolProviders = []struct {
 	},
 }
 
+// pipInstall matches `pip install <distribution>`, which is how the spec job gets
+// openapi-spec-validator. The distribution name is taken as the command name, and that equality is
+// true in this tree and false in general: PyPI names a distribution, not the console script it
+// installs, and plenty of them differ. The honest handling is this one -- assume the names match and
+// let the guard refuse, naming the tool it cannot find, the day one does not. The repair then is to
+// declare that provision here with its reason, never to loosen the matching into guessing.
+var pipInstall = regexp.MustCompile(`\bpip3?\s+install\s+(.+)$`)
+
 // goInstall matches `go install <module path>@<version>`, which is how this repository installs every
 // tool that is not an action: the binary lands in GOBIN under the last element of the path, with a
 // major-version element (/v2, /v8) skipped because it names the module and never the command.
@@ -395,7 +373,10 @@ func (g *makefileGraph) resolveTool(name string) (string, error) {
 	return name, nil
 }
 
-// toolsRequiredBy returns the tools the preflights reachable from target demand, sorted.
+// toolsRequiredBy returns every tool the preflights reachable from target probe for, sorted, with the
+// exemption deliberately not applied: a group whose only probe is for the Go binary has declared a
+// preflight, and a group that probes nothing has not. Filtering here would collapse the two, and the
+// refusal for the second one would then fire on the first.
 //
 // Cycles are an error rather than a stack overflow: a dependency chain that cannot be walked is the
 // third fail-closed case, and a check that crashed would at least be loud while one that silently
@@ -435,9 +416,7 @@ func (g *makefileGraph) toolsRequiredBy(target string) ([]string, error) {
 	}
 	tools := make([]string, 0, len(found))
 	for tool := range found {
-		if tool != exemptTool {
-			tools = append(tools, tool)
-		}
+		tools = append(tools, tool)
 	}
 	sort.Strings(tools)
 	return tools, nil
@@ -575,6 +554,11 @@ func (j workflowJob) provides() map[string]bool {
 				tools[name] = true
 			}
 		}
+		for _, m := range pipInstall.FindAllStringSubmatch(line, -1) {
+			for _, name := range distributionsOf(m[1]) {
+				tools[name] = true
+			}
+		}
 	}
 	return tools
 }
@@ -598,6 +582,26 @@ func commandOfModule(path string) string {
 	return ""
 }
 
+// distributionsOf names the distributions one `pip install` line asks for: its arguments, with flags
+// dropped and any version constraint cut off, because `openapi-spec-validator==0.7.1` installs a
+// command called openapi-spec-validator.
+func distributionsOf(args string) []string {
+	var names []string
+	for _, arg := range strings.Fields(args) {
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name := strings.TrimFunc(arg, func(r rune) bool { return r == '"' || r == '\'' })
+		if i := strings.IndexAny(name, "=<>!~["); i >= 0 {
+			name = name[:i]
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // checkJobsCanRunTheirGroups is the per-job half: every job that invokes a group provides every tool
 // that group's preflights demand.
 //
@@ -607,12 +611,28 @@ func commandOfModule(path string) string {
 // wrong tool in the wrong job and come back for a second round.
 func checkJobsCanRunTheirGroups(graph *makefileGraph, groups []string, jobs []workflowJob) (int, error) {
 	required := map[string][]string{}
+	var undeclared []string
 	for _, group := range groups {
 		tools, err := graph.toolsRequiredBy(group)
 		if err != nil {
 			return 0, err
 		}
+		if len(tools) == 0 {
+			undeclared = append(undeclared, group)
+		}
 		required[group] = tools
+	}
+	if len(undeclared) > 0 {
+		reach := "reaches"
+		if len(undeclared) > 1 {
+			reach = "reach"
+		}
+		return 0, fmt.Errorf("%s %s no preflight at all, so this check has nothing to compare for"+
+			" them and cannot tell a job that can run them from one that cannot. Every group declares"+
+			" the tool it uses (task EVERY-GROUP-DECLARES-THE-TOOL-IT-USES): a group that declares none"+
+			" means a preflight was removed, which is why this is a refusal and no longer a note on a"+
+			" green line -- a note on a green line is how the arrangement of ca9701c survived a month",
+			strings.Join(undeclared, ", "), reach)
 	}
 	pairs := 0
 	var violations []string
@@ -624,7 +644,7 @@ func checkJobsCanRunTheirGroups(graph *makefileGraph, groups []string, jobs []wo
 			}
 			pairs++
 			for _, tool := range required[group] {
-				if provided[tool] {
+				if tool == exemptTool || provided[tool] {
 					continue
 				}
 				violations = append(violations, fmt.Sprintf("job %q in %s runs `make %s`, which needs"+
@@ -637,9 +657,9 @@ func checkJobsCanRunTheirGroups(graph *makefileGraph, groups []string, jobs []wo
 		return 0, fmt.Errorf("%d job/tool pair(s) where the job cannot run the group it invokes:\n  %s"+
 			"\nThe group refuses in its own preflight, so that job fails on the missing tool instead of"+
 			" on the thing it was asked to check, and every push stays red for a reason no local run"+
-			" reproduces. A job provides a tool through actions/setup-go, actions/setup-python or"+
-			" `go install <module>@<version>`. Either the job installs it, or the group does not belong"+
-			" in that job", len(violations), strings.Join(violations, "\n  "))
+			" reproduces. A job provides a tool through actions/setup-go, actions/setup-python,"+
+			" `go install <module>@<version>` or `pip install <distribution>`. Either the job installs"+
+			" it, or the group does not belong in that job", len(violations), strings.Join(violations, "\n  "))
 	}
 	return pairs, nil
 }

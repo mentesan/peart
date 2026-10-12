@@ -34,6 +34,14 @@ ferramenta do alvo está ausente -- em vez de o gate simplesmente não rodar, ou
 errado, em silêncio. Numa máquina de desenvolvimento as duas estão instaladas, e aí
 `make toolchain-check` roda os dois preflights de uma vez: é o que vale rodar antes de começar.
 
+O portão pede outras duas ferramentas, que não têm a ver com o pin e por isso não entram naquele
+preflight: `gitleaks` (`go install github.com/zricethezav/gitleaks/v8@latest`), que o alvo `secrets`
+usa dentro do `check-go`, e `openapi-spec-validator` (`pip install openapi-spec-validator`), que o
+alvo `spec` usa dentro do `check-spec`. Cada um tem o seu preflight, `secrets-tool-check` e
+`spec-tool-check`, que recusa dizendo o comando de instalação. Nenhum dos dois depende do
+`toolchain-pin-check`: o `gitleaks` lê arquivos e o validador é Python, e nenhum dos dois analisa um
+GOROOT, que é a única razão pela qual o pin existe.
+
 Os testes do sidecar de renderização rodam com `make check-render`, que cria `.venv-render` a partir
 de `render/requirements-test.txt` na primeira vez e depois só roda o `pytest`. Python 3 com `venv`
 basta: o WeasyPrint de propósito não entra nesse venv, porque `render/app.py` só o toca dentro de

@@ -364,10 +364,11 @@ continua extraível mecanicamente de qualquer forma.
   ferramenta do outro. O que um grupo exige sai do `Makefile`, dos `command -v` nos preflights
   alcançáveis pela cadeia de dependências, nunca de lista escrita em Go; o que um job provê sai do
   bloco do próprio job (`actions/setup-go`, `actions/setup-python`, `go install <módulo>@<versão>`).
-  Uma só ferramenta é dispensada, o `go`, com a razão escrita no código. Verde aqui não prevê CI
-  verde: ele compara o que o job provê com o que os preflights do grupo pedem, e não roda nada da CI.
-  Ferramenta que um alvo usa sem preflight segue invisível, e a resposta certa para isso é dar
-  preflight ao alvo, não ensinar o guarda a adivinhar nome de ferramenta em receita.
+  Uma só ferramenta é dispensada, o `go`, com a razão escrita no código. Todo grupo declara a
+  ferramenta que usa, e grupo que não declara nenhuma reprova: era nota em linha verde até
+  EVERY-GROUP-DECLARES-THE-TOOL-IT-USES dar preflight ao `spec` e ao `secrets`, e nota em linha verde
+  é a forma pela qual o defeito de `ca9701c` sobreviveu um mês. Verde aqui não prevê CI verde: ele
+  compara o que o job provê com o que os preflights do grupo pedem, e não roda nada da CI.
 - `guard-list-guard`: toda guarda que o `check-go` executa está nomeada nesta seção, e todo nome
   citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`: `fmt-check`,
   `vet`, `lint`, `secrets` e `i18n-check` são ferramenta ou checagem de outra natureza e não entram.

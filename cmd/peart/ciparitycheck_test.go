@@ -33,7 +33,13 @@ func parityFixture(t *testing.T, makefile string, workflows map[string]string) (
 
 // gateWithGroups is the shape the real Makefile now has: the gate is the concatenation of groups plus
 // the suite, and the suite is deliberately not a group.
-const gateWithGroups = "check: check-go check-vuln check-spec test ## Everything CI runs\n"
+// Every group reaches a preflight, because a group that reaches none is its own refusal now (task
+// EVERY-GROUP-DECLARES-THE-TOOL-IT-USES). The probe is for the Go binary on purpose: it is the one
+// exempt tool, so these fixtures say nothing about what a job installs and stay about the half they
+// were written for.
+const gateWithGroups = "check: check-go check-vuln check-spec test ## Everything CI runs\n" +
+	"check-go: pin\ncheck-vuln: pin\ncheck-spec: pin\n" +
+	"GO ?= go\npin:\n\t@command -v $(GO) >/dev/null 2>&1 || exit 1\n"
 
 // TestCIParityCheck covers a group that is invoked, a group that is not, and the four ways the check
 // could end up with nothing to compare -- each of which has to read as red, because the whole point is
@@ -300,6 +306,48 @@ func TestCIParityCheckMeasuresWhatAJobCanRun(t *testing.T) {
 			},
 		},
 		{
+			// The form the spec job uses: a distribution installed with pip, whose name is the command
+			// name here. The guard reads it, so declaring the preflight and teaching the form are one
+			// change and not two.
+			name: "a preflight probing a pip-installed tool is satisfied by pip install",
+			makefile: "check: check-spec test ## Everything CI runs\n" +
+				"check-spec: spec ## Spec side\n" +
+				"spec-tool-check:\n\t@command -v openapi-spec-validator >/dev/null 2>&1 || exit 1\n" +
+				"spec: spec-tool-check\n\topenapi-spec-validator api/openapi.yaml\n",
+			workflows: map[string]string{
+				"ci.yml": "jobs:\n  spec:\n    steps:\n      - uses: actions/setup-python@v5\n" +
+					"      - run: pip install openapi-spec-validator\n      - run: make check-spec\n",
+			},
+		},
+		{
+			// A pinned distribution installs the same command, so the version constraint must not be
+			// read as part of the name.
+			name: "the pip install carries a version constraint",
+			makefile: "check: check-spec test ## Everything CI runs\n" +
+				"check-spec: spec ## Spec side\n" +
+				"spec-tool-check:\n\t@command -v openapi-spec-validator >/dev/null 2>&1 || exit 1\n" +
+				"spec: spec-tool-check\n\topenapi-spec-validator api/openapi.yaml\n",
+			workflows: map[string]string{
+				"ci.yml": "jobs:\n  spec:\n    steps:\n" +
+					"      - run: pip install --quiet openapi-spec-validator==0.7.1\n" +
+					"      - run: make check-spec\n",
+			},
+		},
+		{
+			// And the job that does not install it is refused by name, which is the mutation of this
+			// task's own criterion 4 in fixture form.
+			name: "the pip install step is gone from the job that needs it",
+			makefile: "check: check-spec test ## Everything CI runs\n" +
+				"check-spec: spec ## Spec side\n" +
+				"spec-tool-check:\n\t@command -v openapi-spec-validator >/dev/null 2>&1 || exit 1\n" +
+				"spec: spec-tool-check\n\topenapi-spec-validator api/openapi.yaml\n",
+			workflows: map[string]string{
+				"ci.yml": "jobs:\n  spec:\n    steps:\n      - uses: actions/setup-python@v5\n" +
+					"      - run: make check-spec\n",
+			},
+			wantNamed: []string{`"spec"`, "check-spec", "openapi-spec-validator", "ci.yml"},
+		},
+		{
 			// go is the one exemption, and it is what lets a job with no setup step at all run a group
 			// whose only probe is for the Go binary.
 			name: "the go exemption holds",
@@ -415,5 +463,38 @@ func TestCIParityCheckResolvesAProbedVariable(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "LINTER") {
 		t.Errorf("the failure does not name the variable it could not resolve:\n%v", err)
+	}
+}
+
+// TestCIParityCheckRefusesAGroupThatDeclaresNoTool is contract 4 of task
+// EVERY-GROUP-DECLARES-THE-TOOL-IT-USES. Until it, a group whose chain reached no preflight produced a
+// note on a green line, which is the same shape of silence that let ca9701c survive a month. Now that
+// every group in this repository declares its tool, reaching none means one was removed.
+func TestCIParityCheckRefusesAGroupThatDeclaresNoTool(t *testing.T) {
+	// check-spec reaches a preflight, check-go does not: the refusal has to name the second and not
+	// the first, or it says nothing about where to look.
+	makefile := "check: check-go check-spec test ## Everything CI runs\n" +
+		"check-go: vet ## Go side\n" +
+		"check-spec: spec ## Spec side\n" +
+		"spec-tool-check:\n\t@command -v openapi-spec-validator >/dev/null 2>&1 || exit 1\n" +
+		"spec: spec-tool-check\n\topenapi-spec-validator api/openapi.yaml\n" +
+		"vet:\n\tgo vet ./...\n"
+	mk, dir := parityFixture(t, makefile, map[string]string{
+		"ci.yml": "jobs:\n  go:\n    steps:\n      - run: make check-go\n" +
+			"  spec:\n    steps:\n      - run: pip install openapi-spec-validator\n" +
+			"      - run: make check-spec\n",
+	})
+
+	err := runCIParityCheck(mk, dir, io.Discard)
+	if err == nil {
+		t.Fatal("a group that reaches no preflight and the check passed, which is the note on a green" +
+			" line this refusal replaced")
+	}
+	if !strings.Contains(err.Error(), "check-go") {
+		t.Errorf("the refusal does not name the group that declares nothing:\n%v", err)
+	}
+	if strings.Contains(err.Error(), "check-spec") {
+		t.Errorf("the refusal names check-spec, which does declare a tool, so it does not say where to"+
+			" look:\n%v", err)
 	}
 }
