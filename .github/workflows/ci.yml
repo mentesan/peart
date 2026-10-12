@@ -226,7 +226,7 @@ jobs:
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: Gate checks that need govulncheck
         # `make check-vuln`: the group, which runs the Makefile's own vuln target under the pinned
-        # toolchain its toolchain-check preflight resolves. The bare `govulncheck ./...` that stood here
+        # toolchain its vuln-tool-check preflight resolves. The bare `govulncheck ./...` that stood here
         # ran under whatever Go the runner had, which is not the same check.
         run: make check-vuln
 

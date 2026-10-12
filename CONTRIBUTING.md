@@ -26,10 +26,13 @@ Por isso `lint` e `vuln` forçam `GOTOOLCHAIN` para o valor exato da linha `tool
 exatamente a versão fixada em `.golangci-lint-version` (hoje 2.12.2), o arquivo que o `Makefile` e o
 job `go` da CI leem os dois, em vez de um deles extrair o valor do outro: uma
 versão diferente pode ativar ou desativar linters inteiros que o CI não roda, ou vice-versa, e um
-`make lint` local verde nada dizer sobre concordar com o CI. Um `make toolchain-check` isolado
-(dependência de `lint` e `vuln`) falha alto, com instrução do que fazer, se o toolchain pinado não
-resolve, se `golangci-lint` está na versão errada, ou se uma das ferramentas está ausente -- em vez
-de o gate simplesmente não rodar, ou rodar contra o alvo errado, em silêncio.
+`make lint` local verde nada dizer sobre concordar com o CI. Cada um desses alvos pede só a
+ferramenta que usa: `lint` depende de `lint-tool-check`, `vuln` depende de `vuln-tool-check`, e os
+dois dependem de `toolchain-pin-check`, que é a metade comum. Eles falham alto, com instrução do
+que fazer, se o toolchain pinado não resolve, se `golangci-lint` está na versão errada, ou se a
+ferramenta do alvo está ausente -- em vez de o gate simplesmente não rodar, ou rodar contra o alvo
+errado, em silêncio. Numa máquina de desenvolvimento as duas estão instaladas, e aí
+`make toolchain-check` roda os dois preflights de uma vez: é o que vale rodar antes de começar.
 
 Os testes do sidecar de renderização rodam com `make check-render`, que cria `.venv-render` a partir
 de `render/requirements-test.txt` na primeira vez e depois só roda o `pytest`. Python 3 com `venv`
