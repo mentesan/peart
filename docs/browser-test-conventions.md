@@ -37,8 +37,21 @@ disciplina de integridade de gate deste repositório existe para eliminar (`CLAU
 Isolar primeiro, sempre — nunca julgar pela suíte inteira rodando junto:
 
 ```
-pkill -f -i chrome; go test -race -run '^TestX$' -count=20 ./pacote/...
+pkill -f peart-browser-profile-; go test -race -run '^TestX$' -count=20 ./pacote/...
 ```
+
+O padrão é o diretório de perfil que esta suíte cria (`internal/browserprofile`, um `MkdirTemp` com
+prefixo `peart-browser-profile-`), e não `-i chrome`, que era o que esta linha dizia. `-i chrome` casa
+com qualquer Chromium da máquina: numa triagem de 2026-10-14 ele casava 42 a 46 processos enquanto a
+suíte tinha 4 a 9, e 36 dos demais eram o browser embutido do Burp Suite, de pé havia 22 horas durante
+um pentest. Seguir a receita ao pé da letra teria matado a sessão do operador no meio do trabalho, para
+limpar processos que não eram da suíte. Numa máquina de pentest, o browser que não é seu quase nunca é
+descartável.
+
+Uma ressalva do marcador, para não confiar nele além do que ele vale: `browserprofile.New` devolve `""`
+se não conseguir criar o diretório, e aí o chromedp usa o padrão dele (`chromedp-runner`), que este
+`pkill` não alcança. É o caso raro, e a resposta certa é acrescentar o segundo padrão quando ele
+aparecer, nunca alargar para `chrome`.
 
 1. **Falha determinística em isolamento** (falha todas as N vezes, sempre pelo mesmo motivo) —
    não é flake, é teste quebrado. Geralmente uma asserção que não acompanhou uma mudança real de
