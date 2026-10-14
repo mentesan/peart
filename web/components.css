@@ -728,6 +728,14 @@
   cursor: pointer;
 }
 
+/* The refusal <peart-admin-gate> shows on an administrative page to somebody who does not
+   administer the installation. Narrow and centred because it is the whole content of the page for
+   that visitor: there is nothing beside it to align with. */
+.peart-admin-refusal {
+  margin: var(--space-6) auto;
+  max-width: 46rem;
+}
+
 /* Fase 18's own fix for "um pouco estranho a listagem direta sem separação": Clients and Users
    each show a creation form immediately above their own table, with nothing marking where one ends
    and the other begins -- a border-and-padding shape separating two stacked sections, on the

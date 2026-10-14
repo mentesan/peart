@@ -1,5 +1,6 @@
 // @ts-check
 // SPDX-License-Identifier: AGPL-3.0-only
+import { t } from "./i18n.js";
 
 /**
  * PEART internal API client (api/openapi.yaml). Every page under web/ that needs server data goes
@@ -94,10 +95,40 @@ export function apiErrorMessage(err, fallback) {
     if (err.errors.length > 0 && err.errors[0].message) {
       return err.errors[0].message;
     }
+    const key = PROBLEM_TYPE_KEYS[err.type];
+    const translated = key ? t(key) : "";
+    if (translated) {
+      return translated;
+    }
     return err.detail || err.title || fallback;
   }
   return fallback;
 }
+
+/**
+ * PROBLEM_TYPE_KEYS translates a refusal the interface meets into the interface's own language,
+ * chosen by the Problem's stable type rather than by matching its English prose (task
+ * THE-ADMIN-PAGE-REFUSES-BEFORE-IT-OFFERS).
+ *
+ * The server keeps answering in English, deliberately: the API is a contract, read by clients this
+ * product does not write, and a localised `detail` would make one refusal arrive differently
+ * depending on who asked. `type` is the identifier that does not move, so it is what this reads.
+ * Before it, a pentester who reached an administrator-only action read "this role cannot access
+ * this route" in the middle of a Portuguese screen.
+ *
+ * Mapping a new type costs one entry here and one line in each catalogue, which i18n-check keeps in
+ * step between en and pt-BR. A type absent from this map, or present with a key no catalogue
+ * defines (t returns "" and logs it), falls through to the server's own detail: the English
+ * sentence is a worse message than a translated one and a much better one than none.
+ *
+ * Field errors still win over all of this, above: a message naming which field to fix says more
+ * than any sentence about the class of refusal.
+ *
+ * @type {Record<string, string>}
+ */
+const PROBLEM_TYPE_KEYS = {
+  "urn:peart:problem:forbidden": "problem.forbidden",
+};
 
 /**
  * buildApiError is the one place a failed response becomes an ApiError, called from fetchRaw alone.

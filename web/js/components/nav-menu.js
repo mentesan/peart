@@ -6,6 +6,7 @@ import * as api from "../api.js";
 import {
   COLLAPSED_CLASS, OPEN_CLASS, navCollapsed, setNavCollapsed, lastEngagementId, rememberEngagementFromURL,
 } from "../nav-state.js";
+import { ADMIN_PAGES } from "../admin-pages.js";
 
 /**
  * PeartNav is the product's navigation: a sidebar down the left of every authenticated page
@@ -165,11 +166,16 @@ export class PeartNav extends BaseElement {
       { href: "/methodologies.html", label: this.t("nav.methodologies"), icon: ICONS.methodologies },
       { href: "/library.html", label: this.t("nav.library"), icon: ICONS.library },
     ];
+    // From web/js/admin-pages.js, the one declaration of which pages are administrative, shared
+    // with <peart-admin-gate> (task THE-ADMIN-PAGE-REFUSES-BEFORE-IT-OFFERS). A page declared there
+    // and missing here would be a page the gate refuses and the menu never offers, which is the
+    // second list this import exists to not have.
     const adminItems = this._isAdmin
-      ? [
-          { href: "/users.html", label: this.t("nav.users"), icon: ICONS.users },
-          { href: "/settings.html", label: this.t("nav.settings"), icon: ICONS.settings },
-        ]
+      ? ADMIN_PAGES.map((page) => ({
+          href: page.href,
+          label: this.t(page.labelKey),
+          icon: ICONS[page.icon],
+        }))
       : [];
     return html`
       <div class="app-sidebar-brand">
