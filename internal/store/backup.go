@@ -514,13 +514,13 @@ func openArtifactAfterManifest(artifactPath string, master *crypto.MasterIdentit
 // derived from anything inside the artifact. See invariant 19 -- task RESTORE-TAR-TRAVERSAL closed
 // the gap task SECURITY-MAKE-CHECK's own gosec triage had flagged and deliberately left open here.
 func extractVerified(r io.Reader, destPath string, expected BackupFileEntry) (err error) {
-	if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(destPath), privateDirMode); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)
 	}
 	// G304 false positive: destPath is contained within its restore root by containedPath (or is
 	// RestoreDatabase's own CLI-driven, operator-invoked path) before this is ever called -- see
 	// this function's own doc comment above.
-	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec
+	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, privateFileMode) //nolint:gosec
 	if err != nil {
 		return fmt.Errorf("create %s: %w", destPath, err)
 	}

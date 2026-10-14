@@ -58,7 +58,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1012,6 +1012,10 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 .PHONY: ci-parity-guard
 ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow under .github/workflows
 	@$(GO) run ./cmd/peart ci-parity-check
+
+.PHONY: store-mode-guard
+store-mode-guard: ## Every file write in internal/store names its mode instead of an octal literal
+	@$(GO) run ./cmd/peart store-mode-check
 
 .PHONY: deployment-isolation-guard
 deployment-isolation-guard: ## compose.yaml for the portal, and compose.yaml plus the render unit for the job directory

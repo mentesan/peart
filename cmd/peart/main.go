@@ -101,6 +101,10 @@ var commands = []command{
 		kindChecking, cmdCIParityCheck,
 	},
 	{
+		"store-mode-check", "Check every file write in internal/store names its mode",
+		kindChecking, cmdStoreModeCheck,
+	},
+	{
 		"handbook-modes-check", "Check handbook mode commands against what the install creates",
 		kindChecking, cmdHandbookModesCheck,
 	},

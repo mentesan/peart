@@ -138,10 +138,10 @@ func (s *Store) SetCoverImage(ctx context.Context, ingested *evidence.Result, ro
 
 	id := s.ids.NewULID(time.Now().UTC())
 	fullPath := installationImageFilePath(root, id)
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	if err := os.MkdirAll(root, privateDirMode); err != nil {
 		return InstallationSettings{}, fmt.Errorf("store: set cover image: create image directory: %w", err)
 	}
-	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, ingested.Data, privateFileMode); err != nil {
 		return InstallationSettings{}, fmt.Errorf("store: set cover image: write image file: %w", err)
 	}
 
@@ -217,10 +217,10 @@ func (s *Store) SetHeaderImage(ctx context.Context, ingested *evidence.Result, r
 
 	id := s.ids.NewULID(time.Now().UTC())
 	fullPath := installationImageFilePath(root, id)
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	if err := os.MkdirAll(root, privateDirMode); err != nil {
 		return InstallationSettings{}, fmt.Errorf("store: set header image: create image directory: %w", err)
 	}
-	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, ingested.Data, privateFileMode); err != nil {
 		return InstallationSettings{}, fmt.Errorf("store: set header image: write image file: %w", err)
 	}
 

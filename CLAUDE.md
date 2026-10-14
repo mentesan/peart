@@ -379,6 +379,15 @@ continua extraível mecanicamente de qualquer forma.
   `web/vendor` e `web/portal/vendor` ficam fora, porque não são autorados aqui.
 - `catalogue-licence-guard`: cada arquivo de catálogo carrega o identificador CC do seu diretório,
   `CC-BY-4.0` em `catalogs/crosswalks/` e `CC-BY-SA-4.0` no resto.
+- `store-mode-guard`: todo `os.MkdirAll`, `os.WriteFile` e `os.OpenFile` de `internal/store` passa o
+  modo por constante nomeada, nunca por literal octal. São quatro nomes, dois em `servedmode.go` para
+  o que o portal serve e dois em `privatemode.go` para o que ele nunca deve alcançar, e cada par diz
+  no próprio comentário o que faz um arquivo ser de um tipo ou do outro. Nasceu de
+  THE-SIGNED-ARTEFACT-IS-BORN-READABLE-TOO: o artefato assinado nasceu `0600` ao lado de um relatório
+  que nascia `0640`, os dois literais digitados à mão, e número nenhum carrega intenção que uma
+  checagem possa conferir. Write que precise de um quinto modo ganha uma quinta constante com a razão
+  escrita, nunca exceção na guarda. Teste fica de fora: lá o modo é cenário, não decisão sobre o que
+  a instalação guarda.
 - `binary-guard`: nenhum arquivo versionado é executável compilado, ELF, Mach-O ou PE, qualquer que
   seja o tamanho ou o nome.
 

@@ -328,10 +328,10 @@ func (s *Store) SetClientLogo(ctx context.Context, clientID string, ingested *ev
 
 	id := s.ids.NewULID(time.Now().UTC())
 	fullPath := clientLogoFilePath(root, id)
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	if err := os.MkdirAll(root, privateDirMode); err != nil {
 		return Client{}, fmt.Errorf("store: set logo of client %s: create logo directory: %w", clientID, err)
 	}
-	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, ingested.Data, privateFileMode); err != nil {
 		return Client{}, fmt.Errorf("store: set logo of client %s: write logo file: %w", clientID, err)
 	}
 
@@ -1699,10 +1699,10 @@ func (s *Store) SetEngagementCoverImage(ctx context.Context, engagementID string
 
 	id := s.ids.NewULID(time.Now().UTC())
 	fullPath := engagementImageFilePath(root, id)
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	if err := os.MkdirAll(root, privateDirMode); err != nil {
 		return Engagement{}, fmt.Errorf("store: set cover image of engagement %s: create image directory: %w", engagementID, err)
 	}
-	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, ingested.Data, privateFileMode); err != nil {
 		return Engagement{}, fmt.Errorf("store: set cover image of engagement %s: write image file: %w", engagementID, err)
 	}
 
@@ -1780,10 +1780,10 @@ func (s *Store) SetEngagementHeaderImage(ctx context.Context, engagementID strin
 
 	id := s.ids.NewULID(time.Now().UTC())
 	fullPath := engagementImageFilePath(root, id)
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	if err := os.MkdirAll(root, privateDirMode); err != nil {
 		return Engagement{}, fmt.Errorf("store: set header image of engagement %s: create image directory: %w", engagementID, err)
 	}
-	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, ingested.Data, privateFileMode); err != nil {
 		return Engagement{}, fmt.Errorf("store: set header image of engagement %s: write image file: %w", engagementID, err)
 	}
 

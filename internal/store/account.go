@@ -596,10 +596,10 @@ func (s *Store) SetAccountAvatar(ctx context.Context, userID string, ingested *e
 
 	id := s.ids.NewULID(time.Now().UTC())
 	fullPath := accountAvatarFilePath(root, id)
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	if err := os.MkdirAll(root, privateDirMode); err != nil {
 		return auth.Account{}, fmt.Errorf("store: set avatar of account %s: create avatar directory: %w", userID, err)
 	}
-	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+	if err := os.WriteFile(fullPath, ingested.Data, privateFileMode); err != nil {
 		return auth.Account{}, fmt.Errorf("store: set avatar of account %s: write avatar file: %w", userID, err)
 	}
 

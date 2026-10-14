@@ -25,7 +25,7 @@ import (
 // how the application uses transactions, not of how many physical connections exist. SQLite's own
 // write lock plus busy_timeout serialise the writes regardless of pool size.
 //
-// filepath.Dir(path) is created first if missing, the same os.MkdirAll(..., 0o700) every other
+// filepath.Dir(path) is created first if missing, the same os.MkdirAll(..., privateDirMode) every other
 // on-disk writer in this codebase (evidence, rendition, generated report) already does before its
 // own first write. config.example.yaml's db_path nests one level below the volume root a fresh
 // install mounts (/var/lib/peart/db/peart.db under /var/lib/peart), and SQLite creates a missing
@@ -33,7 +33,7 @@ import (
 // either "peart serve" or "peart migrate", both real deployment paths, not just Docker -- fails
 // before it ever gets the chance to write anything.
 func Open(path string) (*sql.DB, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), privateDirMode); err != nil {
 		return nil, fmt.Errorf("store: create directory for %s: %w", path, err)
 	}
 	return open(path, false)
