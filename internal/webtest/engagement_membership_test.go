@@ -184,6 +184,15 @@ func TestAdminAssignsMembersAndLeadInOneRequest(t *testing.T) {
 		ClickWhenStill(checkbox),
 		ClickWhenStill(leadRadio),
 		ClickWhenStill(`dialog[data-section="members"][open] button[data-action="save-members"]`),
+		// The toast first, and before the drawer closes: it is the only thing that tells the person
+		// the save happened, since the table comes back showing exactly what they ticked. Through
+		// WaitFor rather than WaitVisible so a red names the missing toast and hands back what was
+		// on screen instead of spending the whole test budget on a bare deadline.
+		WaitFor("the saved toast to appear", `(() => {
+			const toasts = [...document.querySelectorAll(".peart-toast")]
+				.map((el) => ({cls: el.className, text: el.textContent.trim()}));
+			return {done: toasts.some((t) => t.cls.includes("peart-toast--success")), seen: {toasts}};
+		})()`),
 		ClickWhenStill(`dialog[data-section="members"][open] .peart-drawer-close`),
 		WaitFor("the team card to show the newly assigned member",
 			`(() => {

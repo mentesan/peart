@@ -576,7 +576,14 @@ export class PeartEngagementDetail extends BaseElement {
       // the server stored.
       this._engagement = await api.getEngagement(this._engagementId);
       this._membersStatus = "ready";
+      // The toast is the only sign a save happened: the table comes back with exactly the boxes the
+      // person ticked, so nothing on screen changes, and the button's own disabled state blinks past
+      // too fast to read. Every other write in this element says so the same way.
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
+      // The error stays inline, in _membersError with role="alert", rather than becoming a toast:
+      // the refusal a person meets here names which box to fix, and it has to still be on screen
+      // while they fix it.
       this._membersError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._membersSaving = false;
