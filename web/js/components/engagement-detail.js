@@ -1453,7 +1453,7 @@ export class PeartEngagementDetail extends BaseElement {
         </div>
         <div class="peart-field peart-field--compact">
           <label>${this.t("field.timezone")}</label>
-          <input name="timezone" type="text" .value=${e.timezone}>
+          ${this._renderTimezoneField(e.timezone)}
         </div>
         <div class="peart-field peart-field--narrow">
           <label>${this.t("field.reportLocale")}</label>
@@ -1602,6 +1602,33 @@ export class PeartEngagementDetail extends BaseElement {
   /** @param {string} value @param {string} label @param {string} selectedValue */
   _renderEnumOption(value, label, selectedValue) {
     return html`<option value=${value} ?selected=${value === selectedValue}>${label}</option>`;
+  }
+
+  /**
+   * The engagement's timezone, chosen rather than typed (task THE-WINDOW-SAYS-WHICH-CLOCK-IT-MEANS).
+   *
+   * The list comes from the browser's own Intl.supportedValuesOf("timeZone"), never from a list
+   * maintained here: a hand-kept copy of the IANA database goes stale the first time a country
+   * changes its rules, and the server validates against the real database anyway, so a select built
+   * from a stale list would offer values the server refuses.
+   *
+   * Falls back to the text input this replaced where that function does not exist, which keeps the
+   * field usable on a browser without it; the server's own validation is what makes either shape
+   * safe. The stored value is always offered as an option even when the browser does not list it,
+   * so editing an engagement whose zone the browser does not know never silently changes it to
+   * whatever happened to be first.
+   */
+  _renderTimezoneField(current) {
+    const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : null;
+    if (!zones) {
+      return html`<input name="timezone" type="text" .value=${current}>`;
+    }
+    const options = zones.includes(current) || !current ? zones : [current, ...zones];
+    return html`
+      <select name="timezone">
+        ${options.map((zone) => html`<option value=${zone} ?selected=${zone === current}>${zone}</option>`)}
+      </select>
+    `;
   }
 
   _renderCreateAssetForm() {

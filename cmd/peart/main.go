@@ -8,6 +8,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	// The IANA timezone database, carried in the binary. The production image is
+	// gcr.io/distroless/static-debian12 (Dockerfile), which ships no zoneinfo at all, so without
+	// this every time.LoadLocation fails there and the engagement's own timezone -- validated on
+	// write and printed beside the test window in the report the client receives -- could neither
+	// be checked nor resolved (task THE-WINDOW-SAYS-WHICH-CLOCK-IT-MEANS). Blank import because
+	// nothing calls it: it registers itself as the fallback time uses when the system has no
+	// database, which on a developer machine is never and in production is always. A few hundred
+	// kilobytes of binary, paid once.
+	_ "time/tzdata"
 )
 
 // version identifies the build. It is overwritten at build time via -ldflags; see the Makefile.

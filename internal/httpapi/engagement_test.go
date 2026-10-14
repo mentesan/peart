@@ -1256,3 +1256,99 @@ func TestReplaceEngagementMembersRefusesAPentesterWhoIsAMember(t *testing.T) {
 		t.Errorf("members = %+v, want the refused call to have written nothing", got)
 	}
 }
+
+// TestEngagementTimezoneMustBeAnIANAZone is criteria 1 and 2 of task
+// THE-WINDOW-SAYS-WHICH-CLOCK-IT-MEANS. The field was free text with no check anywhere, and it is
+// the label printed beside the test window in the document the client receives: nothing compared it
+// against a real zone, so it could say one thing while the hours meant another.
+func TestEngagementTimezoneMustBeAnIANAZone(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	client := mustCreateTestClient(t, st)
+
+	refused := []struct{ name, timezone string }{
+		{"a label nobody's database knows", "Horário de Brasília"},
+		{"an abbreviation, which is not an identifier", "BRT"},
+		{"an offset, which names no zone and so no rules", "-03:00"},
+	}
+	for _, tc := range refused {
+		t.Run("create refuses "+tc.name, func(t *testing.T) {
+			rec := doRequest(t, mux, http.MethodPost, "/engagements", &admin, map[string]any{
+				"client_id": client.ID, "title": "Com fuso inválido", "timezone": tc.timezone,
+			})
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+			}
+			message, ok := fieldErrorsOf(t, rec)["timezone"]
+			if !ok {
+				t.Fatalf("the refusal names no timezone error: %s", rec.Body.String())
+			}
+			// The message has to show the shape it wants, not only say no: "invalid" leaves whoever
+			// typed a perfectly sensible label with no idea what the field is actually for.
+			if !strings.Contains(message, "IANA") || !strings.Contains(message, "America/Sao_Paulo") {
+				t.Errorf("the message does not show the accepted form: %q", message)
+			}
+		})
+	}
+
+	// Chatham, deliberately: a 45-minute offset nobody's machine is set to, so a check that
+	// accidentally accepted only the local zone would fail here.
+	const chatham = "Pacific/Chatham"
+	rec := doRequest(t, mux, http.MethodPost, "/engagements", &admin, map[string]any{
+		"client_id": client.ID, "title": "Com fuso válido", "timezone": chatham,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("creating with %s = %d, want 201, body = %s", chatham, rec.Code, rec.Body.String())
+	}
+	created := decodeBody[engagementResponse](t, rec)
+	if created.Timezone != chatham {
+		t.Errorf("Timezone = %q, want %q", created.Timezone, chatham)
+	}
+	// Read back rather than trusting the create response: persisting is the half that matters.
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+created.ID, &admin, nil)
+	if got := decodeBody[engagementResponse](t, rec); got.Timezone != chatham {
+		t.Errorf("Timezone after reload = %q, want %q", got.Timezone, chatham)
+	}
+
+	t.Run("patch refuses an invalid zone", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPatch, "/engagements/"+created.ID, &admin, map[string]any{
+			"timezone": "Horário de Brasília",
+		})
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+		}
+		if _, ok := fieldErrorsOf(t, rec)["timezone"]; !ok {
+			t.Errorf("the refusal names no timezone error: %s", rec.Body.String())
+		}
+		rec = doRequest(t, mux, http.MethodGet, "/engagements/"+created.ID, &admin, nil)
+		if got := decodeBody[engagementResponse](t, rec); got.Timezone != chatham {
+			t.Errorf("Timezone = %q after a refused patch, want it unchanged at %q", got.Timezone, chatham)
+		}
+	})
+
+	t.Run("patch of another field leaves a stored zone alone", func(t *testing.T) {
+		// An engagement stored before this check may hold anything, and editing its title must not
+		// start failing over a value the request never touched. Planted through the store, which
+		// does not validate, because no route writes an invalid zone any more.
+		stored, err := st.GetEngagement(t.Context(), created.ID)
+		if err != nil {
+			t.Fatalf("GetEngagement: %v", err)
+		}
+		if _, err := st.UpdateEngagement(t.Context(), created.ID, store.EngagementInput{
+			ClientID: stored.ClientID, Title: stored.Title, Status: stored.Status,
+			Timezone: "Horário de Brasília", ReportLocale: stored.ReportLocale,
+		}); err != nil {
+			t.Fatalf("plant the legacy value: %v", err)
+		}
+		rec := doRequest(t, mux, http.MethodPatch, "/engagements/"+created.ID, &admin, map[string]any{
+			"title": "Retitulado sem tocar no fuso",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+		}
+		if got := decodeBody[engagementResponse](t, rec); got.Timezone != "Horário de Brasília" {
+			t.Errorf("Timezone = %q, want the stored value untouched", got.Timezone)
+		}
+	})
+}

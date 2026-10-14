@@ -4004,7 +4004,18 @@ components:
         source_ips:
           type: array
           items: { type: string }
-        timezone: { type: string }
+        timezone:
+          type: string
+          description: >
+            The engagement's own timezone, as an IANA zone identifier (America/Sao_Paulo, UTC).
+            Validated against the IANA database on write, on create and on patch, and refused with
+            a field error naming timezone when the database does not know it: this label is printed
+            beside the test window in the document the client receives, so a value that names no
+            real zone can say one thing while the hours mean another. An abbreviation (BRT) or an
+            offset (-03:00) is not an identifier and is refused. Engagements stored before this was
+            checked may still hold anything, and a patch that does not carry the field leaves it
+            alone.
+          examples: ["America/Sao_Paulo", "UTC"]
         report_locale: { type: string }
         portal_profile_id:
           type: [string, "null"]
@@ -4222,7 +4233,18 @@ components:
         source_ips:
           type: array
           items: { type: string }
-        timezone: { type: string }
+        timezone:
+          type: string
+          description: >
+            The engagement's own timezone, as an IANA zone identifier (America/Sao_Paulo, UTC).
+            Validated against the IANA database on write, on create and on patch, and refused with
+            a field error naming timezone when the database does not know it: this label is printed
+            beside the test window in the document the client receives, so a value that names no
+            real zone can say one thing while the hours mean another. An abbreviation (BRT) or an
+            offset (-03:00) is not an identifier and is refused. Engagements stored before this was
+            checked may still hold anything, and a patch that does not carry the field leaves it
+            alone.
+          examples: ["America/Sao_Paulo", "UTC"]
         report_locale:
           type: string
           description: >

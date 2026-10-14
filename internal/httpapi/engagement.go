@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -690,7 +691,34 @@ func (b engagementBody) validate() []FieldError {
 			})
 		}
 	}
+	if err := validateTimezone(b.Timezone); err != nil {
+		errs = append(errs, *err)
+	}
 	return errs
+}
+
+// validateTimezone refuses a timezone the IANA database does not know (task
+// THE-WINDOW-SAYS-WHICH-CLOCK-IT-MEANS). The field was free text with no check anywhere, and it is
+// the label printed beside the test window in the report the client receives: a label nothing ever
+// compared against a real zone can say one thing while the hours mean another.
+//
+// Asked of the database rather than of a list in this file, so the set of accepted values is
+// whatever the Go runtime can actually load -- and the binary carries that database itself, because
+// the production image has no zoneinfo (see the time/tzdata import in cmd/peart).
+//
+// Empty is accepted and is not a zone: CreateEngagement fills it with UTC, and a PATCH that does not
+// carry the field never reaches here at all.
+func validateTimezone(name string) *FieldError {
+	if name == "" {
+		return nil
+	}
+	if _, err := time.LoadLocation(name); err != nil {
+		return &FieldError{
+			Field: "timezone", Code: "invalid",
+			Message: "timezone must be an IANA zone identifier, for example America/Sao_Paulo or UTC",
+		}
+	}
+	return nil
 }
 
 // engagementPatch is EngagementInput decoded with every field optional, for PATCH: see clientPatch.
@@ -990,6 +1018,12 @@ func updateEngagementHandler(st *store.Store) http.HandlerFunc {
 		toValidate := engagementBody{ClientID: in.ClientID, Title: in.Title, Status: string(in.Status)}
 		if patch.ReportLocale != nil {
 			toValidate.ReportLocale = *patch.ReportLocale
+		}
+		// Same reasoning as report_locale directly above, and it matters more here: an engagement
+		// stored before timezone was checked may hold anything, and a PATCH of some other field must
+		// not start failing over a value it never touched. Setting it is what has to be a real zone.
+		if patch.Timezone != nil {
+			toValidate.Timezone = *patch.Timezone
 		}
 		if errs := toValidate.validate(); len(errs) > 0 {
 			WriteProblem(w, ValidationFailed("validation failed", errs))
