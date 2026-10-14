@@ -1086,7 +1086,7 @@ func replaceEngagementMembersHandler(st *store.Store) http.HandlerFunc {
 			switch {
 			case errors.Is(err, store.ErrUnknownMember):
 				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
-					{Field: "user_ids", Code: "invalid", Message: "one or more user_ids do not name an active internal account"},
+					{Field: "user_ids", Code: "invalid", Message: "one or more user_ids do not name an internal account"},
 				}))
 			case errors.Is(err, store.ErrLeadNotMember):
 				WriteProblem(w, ValidationFailed("validation failed", []FieldError{

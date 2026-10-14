@@ -1242,10 +1242,14 @@ type EngagementMember struct {
 }
 
 // ErrUnknownMember means SetEngagementMembers was asked to assign a userID that does not name an
-// active internal account: either the id does not exist at all, or it names a portal (client)
-// account. Only internal accounts can hold an internal-surface session in the first place, so a
-// portal account "assigned" to an engagement could never do anything with that assignment except
-// sit in the table as a confusing, meaningless row.
+// internal account: either the id does not exist at all, or it names a portal (client) account.
+// Only internal accounts can hold an internal-surface session in the first place, so a portal
+// account "assigned" to an engagement could never do anything with that assignment except sit
+// in the table as a confusing, meaningless row.
+//
+// Whether the account is active is deliberately not part of this, and requireInternalMember's
+// own comment has the reason: an invited account is inactive until its owner enrolls, and an
+// admin has to be able to put that person on an engagement before then.
 var ErrUnknownMember = errors.New("store: not an internal account")
 
 // ErrLeadNotMember means a write was asked to leave an engagement with a lead who is not one of its
@@ -1347,7 +1351,7 @@ func (s *Store) ListEngagementMembers(ctx context.Context, engagementID string) 
 // allowed: it is the one gesture that means "this engagement has no lead".
 //
 // It returns ErrNotFound if engagementID does not name an existing Engagement, or ErrUnknownMember
-// naming the first offending id if any entry in userIDs is not an active internal account.
+// naming the first offending id if any entry in userIDs is not an internal account.
 func (s *Store) SetEngagementMembers(
 	ctx context.Context, engagementID string, userIDs []string, leadUserID *string,
 ) ([]EngagementMember, error) {
