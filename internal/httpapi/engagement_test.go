@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -1080,5 +1081,178 @@ func TestCreateAssetRequiresKindOtherWhenKindIsOther(t *testing.T) {
 	})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// fieldErrorsOf pulls the field errors out of a 422 so the assertions below can name the field the
+// caller has to fix, which is the whole value of answering with one instead of a bare status.
+func fieldErrorsOf(t *testing.T, rec *httptest.ResponseRecorder) map[string]string {
+	t.Helper()
+	var problem struct {
+		Errors []FieldError `json:"errors"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatalf("decode problem: %v (body %s)", err, rec.Body.String())
+	}
+	byField := map[string]string{}
+	for _, e := range problem.Errors {
+		byField[e.Field] = e.Message
+	}
+	return byField
+}
+
+// TestReplaceEngagementMembersRefusesALeadOutsideTheList is criterion 2 of task
+// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT, at the surface: the field error names lead_user_id, and the
+// membership read back afterwards is the one from before the call.
+func TestReplaceEngagementMembersRefusesALeadOutsideTheList(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+	alice := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+	bob := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{alice.UserID}, "lead_user_id": alice.UserID,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("seed PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{alice.UserID}, "lead_user_id": bob.UserID,
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := fieldErrorsOf(t, rec)["lead_user_id"]; !ok {
+		t.Errorf("the refusal names no lead_user_id error: %s", rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/members", &admin, nil)
+	got := decodeBody[[]engagementMemberResponse](t, rec)
+	if len(got) != 1 || got[0].UserID != alice.UserID {
+		t.Errorf("members after the refusal = %+v, want the list from before it", got)
+	}
+}
+
+// TestReplaceEngagementMembersRefusesDroppingTheLead is criterion 5 at the surface.
+func TestReplaceEngagementMembersRefusesDroppingTheLead(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+	alice := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+	bob := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{alice.UserID, bob.UserID}, "lead_user_id": alice.UserID,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("seed PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{bob.UserID}, "lead_user_id": nil,
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	message, ok := fieldErrorsOf(t, rec)["lead_user_id"]
+	if !ok {
+		t.Fatalf("the refusal names no lead_user_id error: %s", rec.Body.String())
+	}
+	// The message has to ask for the replacement, not only say no: this is the one refusal a person
+	// meets by unchecking a box, and "invalid" would leave them guessing which box.
+	if !strings.Contains(message, "lead_user_id") || !strings.Contains(message, "user_ids") {
+		t.Errorf("the message does not say what to send instead: %q", message)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID, &admin, nil)
+	kept := decodeBody[engagementResponse](t, rec)
+	if kept.LeadUserID == nil || *kept.LeadUserID != alice.UserID {
+		t.Errorf("lead_user_id = %v, want it unchanged at %s", kept.LeadUserID, alice.UserID)
+	}
+}
+
+// TestUpdateEngagementRefusesTheLeadField is criterion 3. Silence was the alternative, and it is the
+// worse one: decodeJSON ignores unknown fields, so a client that kept sending lead_user_id would
+// watch it do nothing.
+func TestUpdateEngagementRefusesTheLeadField(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+	alice := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{alice.UserID}, "lead_user_id": alice.UserID,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("seed PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	cases := []struct {
+		name string
+		body map[string]any
+	}{
+		{"naming someone", map[string]any{"lead_user_id": alice.UserID}},
+		{"clearing it", map[string]any{"lead_user_id": nil}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := doRequest(t, mux, http.MethodPatch, "/engagements/"+e.ID, &admin, tc.body)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+			}
+			message, ok := fieldErrorsOf(t, rec)["lead_user_id"]
+			if !ok {
+				t.Fatalf("the refusal names no lead_user_id error: %s", rec.Body.String())
+			}
+			if !strings.Contains(message, "/members") {
+				t.Errorf("the message does not name the route that sets the lead: %q", message)
+			}
+		})
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID, &admin, nil)
+	if kept := decodeBody[engagementResponse](t, rec); kept.LeadUserID == nil || *kept.LeadUserID != alice.UserID {
+		t.Errorf("lead_user_id = %v, want it unchanged at %s", kept.LeadUserID, alice.UserID)
+	}
+}
+
+// A pentester decides nothing about who else is on their own engagement, membership included. The
+// route is AdminOnly(), and this is the test that says so from the outside: the actor here is a
+// real member, so the refusal is about the role and not about visibility.
+func TestReplaceEngagementMembersRefusesAPentesterWhoIsAMember(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+	pentester := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+	pentester.IsEngagementMember = func(ctx context.Context, engagementID string) (bool, error) {
+		return st.IsEngagementMember(ctx, engagementID, pentester.UserID)
+	}
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{pentester.UserID},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("seed PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/members", &pentester, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET members as a member = %d, want 200: reading the list is authenticated", rec.Code)
+	}
+
+	rec = doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &pentester, map[string]any{
+		"user_ids": []string{}, "lead_user_id": nil,
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("PUT members as a pentester = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/members", &admin, nil)
+	if got := decodeBody[[]engagementMemberResponse](t, rec); len(got) != 1 {
+		t.Errorf("members = %+v, want the refused call to have written nothing", got)
 	}
 }

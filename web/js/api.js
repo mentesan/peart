@@ -1808,10 +1808,17 @@ export function listEngagementMembers(engagementId) {
 /**
  * Assignment scopes visibility: a pentester who is not a member does not see the engagement, and
  * reaching it directly by id returns not found (docs/security.md section 3.4).
- * @param {string} engagementId @param {string[]} userIds @returns {Promise<EngagementMember[]>}
+ *
+ * leadUserId travels with the list because this is the only route that writes it (task
+ * THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT): the lead has to be one of userIds, and the server refuses a
+ * pairing that would leave an engagement led by someone who cannot see it. null means no lead.
+ * @param {string} engagementId @param {string[]} userIds @param {string | null} [leadUserId]
+ * @returns {Promise<EngagementMember[]>}
  */
-export function replaceEngagementMembers(engagementId, userIds) {
-  return request("PUT", `/engagements/${seg(engagementId)}/members`, { body: { user_ids: userIds } });
+export function replaceEngagementMembers(engagementId, userIds, leadUserId = null) {
+  return request("PUT", `/engagements/${seg(engagementId)}/members`, {
+    body: { user_ids: userIds, lead_user_id: leadUserId },
+  });
 }
 
 // ---------------------------------------------------------------------------------------------

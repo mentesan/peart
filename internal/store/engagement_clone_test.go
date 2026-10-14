@@ -99,7 +99,10 @@ func TestCloneEngagementCopiesShellAndResetsState(t *testing.T) {
 		t.Fatalf("SetCoverage (not_applicable): %v", err)
 	}
 
-	if _, err := s.SetEngagementMembers(ctx, source.ID, []string{memberUserID}); err != nil {
+	// The lead travels in the list, because the lead is a member (task
+	// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT): dropping them here without naming another is refused now,
+	// and this fixture wants the source engagement in the state the product actually writes.
+	if _, err := s.SetEngagementMembers(ctx, source.ID, []string{memberUserID, leadUserID}, &leadUserID); err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
 
@@ -255,8 +258,12 @@ func TestCloneEngagementCopiesShellAndResetsState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListEngagementMembers: %v", err)
 	}
-	if len(cloneMembers) != 1 || cloneMembers[0].UserID != memberUserID {
-		t.Fatalf("cloned members = %+v, want [%s]", cloneMembers, memberUserID)
+	cloned := map[string]bool{}
+	for _, m := range cloneMembers {
+		cloned[m.UserID] = true
+	}
+	if len(cloneMembers) != 2 || !cloned[memberUserID] || !cloned[leadUserID] {
+		t.Fatalf("cloned members = %+v, want both %s and the lead %s", cloneMembers, memberUserID, leadUserID)
 	}
 
 	// --- the data key is never copied ---

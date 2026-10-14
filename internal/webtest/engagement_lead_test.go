@@ -19,11 +19,19 @@ import (
 // the lead picker something real to choose between -- newLoginTestServer's own seeded admin is the
 // only account otherwise.
 //
-// Task PAINEL moves lead assignment from PeartEngagementPanel's own per-row inline <select> (that
-// element is retired, no longer mounted anywhere) to engagement.html's own main edit form
-// (PeartEngagementDetail, section "edit"): a new engagement is created from the Painel with no lead
-// yet (the create dialog only ever asks for client and title), landing straight on its own detail
-// page, where the lead field now lives beside title, status and the rest.
+// Task PAINEL moved lead assignment from PeartEngagementPanel's own per-row inline <select> (that
+// element is retired) to engagement.html's own main edit form, and task
+// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT moved it once more, to the members section, where the lead is
+// chosen among the people who are on the engagement. The gesture this test drove -- picking a lead
+// from every internal account, in the edit form -- is the one that produced engagements whose own
+// lead was not a member and therefore could not see them, so it is gone and this follows it rather
+// than being retired: assigning, reassigning and persistence across a reload are properties of the
+// product, not of the form that happened to carry them.
+//
+// It stays distinct from TestAdminAssignsMembersAndLeadInOneRequest, which drives the same screen
+// on the seeded demo installation: this one invites a second person through the real users.html
+// flow, creates the engagement from the portfolio, and reassigns, so what it covers is the whole
+// path a person walks the first time, not the one form.
 func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
@@ -87,79 +95,88 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		t.Fatalf("location after create = %q, want the new engagement's own detail page", urlAfterCreate)
 	}
 
-	// leadSummaryShows builds a poll predicate for the SUMMARY view specifically, not merely for name
-	// appearing anywhere under peart-engagement-detail: the edit form's own <select> renders every
-	// candidate's name as an <option> label regardless of which one is actually selected, so a plain
-	// textContent.includes(name) is satisfied by the form being open at all, whether or not the save
-	// went through. Requiring the select to be gone is what proves _submitEdit actually closed the
-	// form (its own success path sets _editing = false) with that name now in the rendered summary.
-	leadSummaryShows := func(name string) string {
-		return fmt.Sprintf(`({
-			done: !document.querySelector('peart-engagement-detail select[name="lead_user_id"]')
-				&& document.querySelector("peart-engagement-detail")?.textContent.includes(%q),
-			seen: {
-				stillOnTheForm: !!document.querySelector('peart-engagement-detail select[name="lead_user_id"]'),
-				summary: document.querySelector("peart-engagement-detail")?.textContent?.trim()?.slice(0, 160)
-					?? null,
-			},
-		})`, name)
+	// Who the radio names, read from the members drawer: the one place the lead is chosen now. The
+	// checkbox has to be ticked first, and the radio of an unchecked person is disabled, which is
+	// the form refusing to offer the pairing the server refuses.
+	leadRadioChecked := `(document.querySelector('dialog[data-section="members"][open]` +
+		` input[type="radio"]:checked')?.closest("tr")?.querySelector("td:nth-child(2)")` +
+		`?.textContent.trim() ?? "")`
+	assignLead := func(name string) chromedp.Tasks {
+		return chromedp.Tasks{
+			OpenEngagementMembers(),
+			chromedp.WaitVisible(`dialog[data-section="members"][open] .peart-member-table`, chromedp.ByQuery),
+			checkMemberRow(name),
+			chooseLeadRow(name),
+			ClickWhenStill(`dialog[data-section="members"][open] button[data-action="save-members"]`),
+			ClickWhenStill(`dialog[data-section="members"][open] .peart-drawer-close`),
+			WaitFor("the team card to name "+name, fmt.Sprintf(`(() => {
+				const rows = [...document.querySelectorAll(".peart-card-row-title")].map((r) => r.textContent.trim());
+				return {done: rows.includes(%q), seen: {rows}};
+			})()`, name)),
+		}
 	}
-	// The edit drawer opens straight into the form now (task ENGAGEMENT-EDIT-DRAWER-RESET), so there
-	// is no summary "Edit" button to click through first -- the select is already on screen.
-	if err := chromedp.Run(ctx,
-		OpenEngagementEdit(),
-		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
-		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, secondPersonName),
-		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
-		WaitFor("the summary to name "+secondPersonName+" as lead", leadSummaryShows(secondPersonName)),
-	); err != nil {
+
+	if err := chromedp.Run(ctx, assignLead(secondPersonName)); err != nil {
 		t.Fatalf("chromedp.Run (assign lead): %v", err)
 	}
 
-	// Reassign back to the administrator -- proving the "change it afterwards" half of the
-	// acceptance criterion, not only assignment at creation time. A successful submit above set
-	// _editing = false (summary), so this reaches the form through the summary's own "Edit" button,
-	// same as it always did within one continuous open session -- only a fresh open of the drawer
-	// itself skips the summary now, not a save-then-edit-again inside the same one.
-	if err := chromedp.Run(ctx,
-		ClickWhenStill(`peart-engagement-detail button.peart-button--primary`),
-		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
-		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, "Administradora"),
-		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
-		WaitFor("the summary to name Administradora as lead", leadSummaryShows("Administradora")),
-	); err != nil {
+	// Reassigning is the "change it afterwards" half of the acceptance criterion, and through this
+	// screen it is also the gesture the invariant is about: the administrator becomes a member in
+	// the same request that makes them the lead.
+	if err := chromedp.Run(ctx, assignLead("Administradora")); err != nil {
 		t.Fatalf("chromedp.Run (reassign lead): %v", err)
 	}
 
-	// Reload from scratch: proves the reassignment actually persisted server-side, not only in the
-	// page's own in-memory state. A fresh navigation's own first drawer open lands on the form
-	// directly (task ENGAGEMENT-EDIT-DRAWER-RESET), not the summary leadSummaryShows above checks,
-	// so this reads the select's own selected option instead -- the more precise check anyway, since
-	// (as the comment on leadSummaryShows above already notes) the select's own <option> labels list
-	// every candidate regardless of which one is actually selected.
-	leadSelectSelectedExpr := `(document.querySelector(` +
-		`'peart-engagement-detail select[name="lead_user_id"] option:checked')?.textContent.trim() ?? "")`
+	// Reload from scratch: proves the reassignment persisted server-side and not only in the page's
+	// own memory.
+	var leadAfterReload string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(urlAfterCreate),
-		OpenEngagementEdit(),
-		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
-		WaitFor("the reloaded form to have Administradora selected", `({
-			done: `+leadSelectSelectedExpr+` === "Administradora",
-			seen: `+leadSelectSelectedExpr+`,
+		OpenEngagementMembers(),
+		chromedp.WaitVisible(`dialog[data-section="members"][open] .peart-member-table`, chromedp.ByQuery),
+		WaitFor("the reloaded members drawer to name Administradora as lead", `({
+			done: `+leadRadioChecked+`.includes("Administradora"),
+			seen: `+leadRadioChecked+`,
 		})`),
+		chromedp.Evaluate(leadRadioChecked, &leadAfterReload),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload): %v", err)
 	}
-	var selectedLeadAfterReload string
-	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(leadSelectSelectedExpr, &selectedLeadAfterReload),
-	); err != nil {
-		t.Fatalf("chromedp.Run (read selected lead after reload): %v", err)
-	}
-	if selectedLeadAfterReload != "Administradora" {
-		t.Errorf("selected lead after reload = %q, want %q (must not still be %q)",
-			selectedLeadAfterReload, "Administradora", secondPersonName)
+	if !strings.Contains(leadAfterReload, "Administradora") {
+		t.Errorf("lead after reload = %q, want Administradora (must not still be %q)",
+			leadAfterReload, secondPersonName)
 	}
 
 	watcher.Assert(t)
+}
+
+// checkMemberRow ticks the membership checkbox of the row whose name cell reads name, and waits
+// until that box reports itself checked. By name because that is what this test knows: it invited
+// the person through users.html and never saw an id. Verified rather than fired and forgotten,
+// because the table re-renders on every selection change and a click that landed on a row the next
+// render replaced would be silently lost -- which is how this showed up once, as a save that wrote
+// an empty list.
+func checkMemberRow(name string) chromedp.Action {
+	return memberRowAction("check "+name+" as a member", name, "checkbox")
+}
+
+// chooseLeadRow selects the lead radio of the row whose name cell reads name, after its checkbox is
+// ticked: an unchecked row's radio is disabled and clicking it does nothing at all.
+func chooseLeadRow(name string) chromedp.Action {
+	return memberRowAction("name "+name+" as the lead", name, "radio")
+}
+
+// memberRowAction clicks one input of one row and waits for it to report checked, asking again
+// while it does not: one expression, so the click and the confirmation always read the same row.
+func memberRowAction(what, name, kind string) chromedp.Action {
+	return WaitFor(what, fmt.Sprintf(`(() => {
+		const row = [...document.querySelectorAll('dialog[data-section="members"][open] tbody tr')]
+			.find((tr) => tr.children[1]?.textContent.trim() === %q);
+		const input = row?.querySelector('input[type=%q]');
+		if (!input || input.disabled) {
+			return {done: false, seen: {found: !!row, disabled: input?.disabled ?? null}};
+		}
+		if (!input.checked) { input.click(); }
+		return {done: input.checked, seen: {checked: input.checked}};
+	})()`, name, kind))
 }

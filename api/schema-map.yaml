@@ -60,7 +60,9 @@ mappings:
   - { schema: Engagement, field: retention_owner, table: engagement, column: retention_owner }
   - { schema: EngagementInput, field: client_id, table: engagement, column: client_id }
   - { schema: EngagementInput, field: title, table: engagement, column: title }
-  - { schema: EngagementInput, field: lead_user_id, table: engagement, column: lead_user_id }
+  # lead_user_id moved to EngagementCreateInput, which is the only input schema that still carries
+  # it: PATCH refuses the field and PUT .../members owns it (task THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT).
+  - { schema: EngagementCreateInput, field: lead_user_id, table: engagement, column: lead_user_id }
   - { schema: EngagementInput, field: starts_on, table: engagement, column: starts_on }
   - { schema: EngagementInput, field: ends_on, table: engagement, column: ends_on }
   - { schema: EngagementInput, field: test_window_start, table: engagement, column: test_window_start }

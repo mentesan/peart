@@ -281,7 +281,7 @@ func TestPortfolioDashboardAuthorizationScoping(t *testing.T) {
 	member := mustCreateTestUser(t, s, "member@example.com")
 
 	mine := mustCreateEngagementWithStatus(t, s, client.ID, "Mine", domain.EngagementInProgress)
-	if _, err := s.SetEngagementMembers(ctx, mine.ID, []string{member}); err != nil {
+	if _, err := s.SetEngagementMembers(ctx, mine.ID, []string{member}, nil); err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
 	other := mustCreateEngagementWithStatus(t, s, client.ID, "Not mine", domain.EngagementInProgress)

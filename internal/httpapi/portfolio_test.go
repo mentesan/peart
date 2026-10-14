@@ -54,7 +54,7 @@ func TestPortfolioDashboardHandlerAuthorizationScoping(t *testing.T) {
 	other := mustCreateTestEngagementForClient(t, st, client.ID, "Not mine")
 
 	pentester := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
-	if _, err := st.SetEngagementMembers(t.Context(), mine.ID, []string{pentester.UserID}); err != nil {
+	if _, err := st.SetEngagementMembers(t.Context(), mine.ID, []string{pentester.UserID}, nil); err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)

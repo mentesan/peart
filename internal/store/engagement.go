@@ -678,6 +678,17 @@ func (s *Store) CreateEngagement(ctx context.Context, in EngagementInput) (Engag
 			UpdatedAt: formatTime(now),
 		}
 
+		// A lead is a member, from the first write (task THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT). Before
+		// this, creation wrote lead_user_id with nothing but a foreign key behind it, so a brand new
+		// engagement could already be in the state that task exists to close: a lead who cannot see
+		// it. Checked before the insert, not after, so an id that names nothing comes back as
+		// ErrUnknownMember naming the field rather than as a raw foreign key violation.
+		if e.LeadUserID != nil {
+			if err := requireInternalMember(ctx, tx, *e.LeadUserID); err != nil {
+				return err
+			}
+		}
+
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO engagement (
 				id, client_id, code, title, status, lead_user_id, starts_on, ends_on,
@@ -696,6 +707,12 @@ func (s *Store) CreateEngagement(ctx context.Context, in EngagementInput) (Engag
 		)
 		if err != nil {
 			return fmt.Errorf("insert engagement: %w", err)
+		}
+
+		if e.LeadUserID != nil {
+			if err := insertEngagementMember(ctx, tx, e.ID, *e.LeadUserID, e.CreatedAt); err != nil {
+				return err
+			}
 		}
 
 		return replaceEngagementSourceIPs(ctx, tx, s, e.ID, e.SourceIPs)
@@ -816,6 +833,16 @@ func (s *Store) CloneEngagement(
 		}
 		if err := cloneEngagementMembers(ctx, tx, sourceID, clone.ID, now); err != nil {
 			return err
+		}
+		// The clone is not born in a state the gate would refuse to write. A source engagement from
+		// before THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT can hold a lead who is not one of its members, and
+		// copying both columns verbatim would carry that breach into a row created today. The lead
+		// comes along with a membership row instead, which repairs the invariant in the clone without
+		// touching the source and without dropping the label somebody chose.
+		if clone.LeadUserID != nil {
+			if err := insertEngagementMember(ctx, tx, clone.ID, *clone.LeadUserID, formatTime(now)); err != nil {
+				return err
+			}
 		}
 
 		clone.SourceIPs, err = listEngagementSourceIPs(ctx, tx, clone.ID)
@@ -1221,6 +1248,57 @@ type EngagementMember struct {
 // sit in the table as a confusing, meaningless row.
 var ErrUnknownMember = errors.New("store: not an internal account")
 
+// ErrLeadNotMember means a write was asked to leave an engagement with a lead who is not one of its
+// members (task THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT). lead_user_id is a label and engagement_member is
+// what grants visibility, so the two disagreeing produced the state that started that task: an
+// engagement whose own lead could not see it.
+var ErrLeadNotMember = errors.New("store: the lead is not one of the members")
+
+// ErrLeadRemoved means a membership write would drop the current lead from the engagement without
+// naming another. Distinct from ErrLeadNotMember because the repair is different: that one is a bad
+// pairing in one request, this one is losing a lead by removing a person, and the caller is asked
+// for the new lead rather than told the old pairing is wrong.
+var ErrLeadRemoved = errors.New("store: removing the lead without naming another")
+
+// requireInternalMember is the one definition of who may hold a membership row, shared by every path
+// that writes one: ErrUnknownMember for an id that is not an internal account. Only internal
+// accounts hold an internal-surface session, so a portal account "assigned" to an engagement could
+// never do anything with the assignment except sit in the table.
+//
+// is_active is deliberately not part of it, though ErrUnknownMember's own comment and the API's
+// refusal message both say "active" (task THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT measured the difference
+// and left the rule alone). CreateInternalAccount writes is_active = 0 on purpose -- an invited
+// account activates at CompleteEnrollment, when its owner sets a password and TOTP -- so requiring
+// active here would mean an admin cannot put a newly invited pentester on an engagement until that
+// person has enrolled. Assigning ahead of enrollment is the ordinary way a team is set up, and the
+// row grants nothing until the account can sign in anyway.
+func requireInternalMember(ctx context.Context, tx *sql.Tx, userID string) error {
+	var kind string
+	err := tx.QueryRowContext(ctx, `SELECT kind FROM user_account WHERE id = ?`, userID).Scan(&kind)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: %s", ErrUnknownMember, userID)
+		}
+		return fmt.Errorf("check member %s: %w", userID, err)
+	}
+	if kind != "internal" {
+		return fmt.Errorf("%w: %s", ErrUnknownMember, userID)
+	}
+	return nil
+}
+
+// insertEngagementMember adds one membership row, ignoring a row that is already there: the callers
+// that use it are adding the lead beside a list that may already name them.
+func insertEngagementMember(ctx context.Context, tx *sql.Tx, engagementID, userID, now string) error {
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO engagement_member (engagement_id, user_id, added_at) VALUES (?, ?, ?)`,
+		engagementID, userID, now,
+	); err != nil {
+		return fmt.Errorf("insert member %s of engagement %s: %w", userID, engagementID, err)
+	}
+	return nil
+}
+
 // ListEngagementMembers returns every pentester assigned to engagementID, oldest assignment first.
 func (s *Store) ListEngagementMembers(ctx context.Context, engagementID string) (members []EngagementMember, err error) {
 	rows, err := s.db.QueryContext(ctx, `
@@ -1255,16 +1333,33 @@ func (s *Store) ListEngagementMembers(ctx context.Context, engagementID string) 
 // caller's intent ("these people should be members") is unambiguous either way, and there is no
 // meaningful difference between naming someone once and naming them twice.
 //
+// It also writes lead_user_id, in the same transaction, and that is the point rather than a
+// convenience (task THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT): the invariant "a lead is always a member" is
+// held by there being one writer of both columns. Creation is the only other path that writes the
+// lead, and it writes the membership row with it.
+//
+// leadUserID is the whole lead, not a patch: nil leaves the engagement with none, the same
+// replace-everything semantics userIDs already has. Two refusals guard it. A lead who is not in
+// userIDs is ErrLeadNotMember, the pairing this task exists to make impossible. Dropping the
+// engagement's current lead out of userIDs while naming no replacement is ErrLeadRemoved, which is
+// not the same mistake: the caller is losing a lead by unchecking a person, and what they need is to
+// be asked who the new one is. Clearing the lead of someone who stays a member is neither, and is
+// allowed: it is the one gesture that means "this engagement has no lead".
+//
 // It returns ErrNotFound if engagementID does not name an existing Engagement, or ErrUnknownMember
 // naming the first offending id if any entry in userIDs is not an active internal account.
-func (s *Store) SetEngagementMembers(ctx context.Context, engagementID string, userIDs []string) ([]EngagementMember, error) {
+func (s *Store) SetEngagementMembers(
+	ctx context.Context, engagementID string, userIDs []string, leadUserID *string,
+) ([]EngagementMember, error) {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		var exists int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM engagement WHERE id = ?`, engagementID).Scan(&exists); err != nil {
-			return fmt.Errorf("check engagement %s exists: %w", engagementID, err)
-		}
-		if exists == 0 {
-			return ErrNotFound
+		var currentLead *string
+		err := tx.QueryRowContext(ctx, `SELECT lead_user_id FROM engagement WHERE id = ?`, engagementID).
+			Scan(&currentLead)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("read engagement %s: %w", engagementID, err)
 		}
 
 		deduped := make([]string, 0, len(userIDs))
@@ -1277,17 +1372,15 @@ func (s *Store) SetEngagementMembers(ctx context.Context, engagementID string, u
 		}
 
 		for _, userID := range deduped {
-			var kind string
-			err := tx.QueryRowContext(ctx, `SELECT kind FROM user_account WHERE id = ?`, userID).Scan(&kind)
-			if err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return fmt.Errorf("%w: %s", ErrUnknownMember, userID)
-				}
-				return fmt.Errorf("check member %s: %w", userID, err)
+			if err := requireInternalMember(ctx, tx, userID); err != nil {
+				return err
 			}
-			if kind != "internal" {
-				return fmt.Errorf("%w: %s", ErrUnknownMember, userID)
-			}
+		}
+		if leadUserID != nil && !seen[*leadUserID] {
+			return fmt.Errorf("%w: %s", ErrLeadNotMember, *leadUserID)
+		}
+		if leadUserID == nil && currentLead != nil && !seen[*currentLead] {
+			return fmt.Errorf("%w: %s", ErrLeadRemoved, *currentLead)
 		}
 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM engagement_member WHERE engagement_id = ?`, engagementID); err != nil {
@@ -1296,12 +1389,16 @@ func (s *Store) SetEngagementMembers(ctx context.Context, engagementID string, u
 
 		now := formatTime(time.Now().UTC())
 		for _, userID := range deduped {
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO engagement_member (engagement_id, user_id, added_at) VALUES (?, ?, ?)`,
-				engagementID, userID, now,
-			); err != nil {
-				return fmt.Errorf("insert member %s of engagement %s: %w", userID, engagementID, err)
+			if err := insertEngagementMember(ctx, tx, engagementID, userID, now); err != nil {
+				return err
 			}
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE engagement SET lead_user_id = ?, updated_at = ? WHERE id = ?`,
+			leadUserID, now, engagementID,
+		); err != nil {
+			return fmt.Errorf("set lead of engagement %s: %w", engagementID, err)
 		}
 		return nil
 	})
@@ -1529,12 +1626,19 @@ func listEngagementIDs(ctx context.Context, q querier, filter EngagementFilter, 
 // UpdateEngagement overwrites the editable fields of the Engagement identified by id. code is not
 // among them: EngagementInput has no Code field, so there is no value this function could put in
 // the SET clause even if it wanted to.
+//
+// lead_user_id is not among them either, and that is the whole mechanism of
+// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT rather than an omission. The invariant "a lead is always a
+// member" is held by one writer owning both columns, and that writer is SetEngagementMembers;
+// creation is the only other path, and it writes the membership row with the lead. EngagementInput
+// still carries LeadUserID because creation reads it, and this function ignores it on purpose: a
+// second writer is how an invariant dies.
 func (s *Store) UpdateEngagement(ctx context.Context, id string, in EngagementInput) (Engagement, error) {
 	var e Engagement
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `
 			UPDATE engagement SET
-				client_id = ?, title = ?, status = ?, lead_user_id = ?, starts_on = ?, ends_on = ?,
+				client_id = ?, title = ?, status = ?, starts_on = ?, ends_on = ?,
 				test_window_start = ?, test_window_end = ?, timezone = ?, report_locale = ?,
 				portal_profile_id = ?, scope_text = ?, methodology_text = ?, retention_until = ?,
 				retention_owner = ?,
@@ -1543,7 +1647,7 @@ func (s *Store) UpdateEngagement(ctx context.Context, id string, in EngagementIn
 				legal_notes_text = ?, contact_info_text = ?, conclusion_text = ?,
 				updated_at = ?
 			WHERE id = ?`,
-			in.ClientID, in.Title, string(in.Status), in.LeadUserID, in.StartsOn, in.EndsOn,
+			in.ClientID, in.Title, string(in.Status), in.StartsOn, in.EndsOn,
 			in.TestWindowStart, in.TestWindowEnd, in.Timezone, in.ReportLocale, in.PortalProfileID,
 			in.ScopeText, in.MethodologyText, in.RetentionUntil, in.RetentionOwner,
 			in.ReportOpeningTitle, in.ReportOpeningText, in.ConfidentialityText, in.ScopeLimitationsText,

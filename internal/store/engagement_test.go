@@ -1082,7 +1082,7 @@ func TestSetEngagementMembersReplacesWholeList(t *testing.T) {
 	alice := mustCreateInternalUser(t, s, "alice@example.com")
 	bob := mustCreateInternalUser(t, s, "bob@example.com")
 
-	members, err := s.SetEngagementMembers(ctx, e.ID, []string{alice})
+	members, err := s.SetEngagementMembers(ctx, e.ID, []string{alice}, nil)
 	if err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
@@ -1093,7 +1093,7 @@ func TestSetEngagementMembersReplacesWholeList(t *testing.T) {
 		t.Errorf("DisplayName = %q, want it joined from user_account", members[0].DisplayName)
 	}
 
-	members, err = s.SetEngagementMembers(ctx, e.ID, []string{bob})
+	members, err = s.SetEngagementMembers(ctx, e.ID, []string{bob}, nil)
 	if err != nil {
 		t.Fatalf("SetEngagementMembers (replace): %v", err)
 	}
@@ -1109,7 +1109,7 @@ func TestSetEngagementMembersDedupesInput(t *testing.T) {
 	e := mustCreateEngagement(t, s, c.ID)
 	alice := mustCreateInternalUser(t, s, "alice@example.com")
 
-	members, err := s.SetEngagementMembers(ctx, e.ID, []string{alice, alice, alice})
+	members, err := s.SetEngagementMembers(ctx, e.ID, []string{alice, alice, alice}, nil)
 	if err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
@@ -1124,7 +1124,7 @@ func TestSetEngagementMembersRejectsUnknownUser(t *testing.T) {
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
 
-	_, err := s.SetEngagementMembers(ctx, e.ID, []string{"does-not-exist"})
+	_, err := s.SetEngagementMembers(ctx, e.ID, []string{"does-not-exist"}, nil)
 	if !errors.Is(err, ErrUnknownMember) {
 		t.Errorf("SetEngagementMembers(unknown user) = %v, want ErrUnknownMember", err)
 	}
@@ -1140,7 +1140,7 @@ func TestSetEngagementMembersRejectsPortalAccount(t *testing.T) {
 	e := mustCreateEngagement(t, s, c.ID)
 	insertRawPortalAccount(t, s, "portal-user-1", c.ID)
 
-	_, err := s.SetEngagementMembers(ctx, e.ID, []string{"portal-user-1"})
+	_, err := s.SetEngagementMembers(ctx, e.ID, []string{"portal-user-1"}, nil)
 	if !errors.Is(err, ErrUnknownMember) {
 		t.Errorf("SetEngagementMembers(portal account) = %v, want ErrUnknownMember", err)
 	}
@@ -1151,7 +1151,7 @@ func TestSetEngagementMembersEngagementNotFound(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	alice := mustCreateInternalUser(t, s, "alice@example.com")
 
-	_, err := s.SetEngagementMembers(ctx, "does-not-exist", []string{alice})
+	_, err := s.SetEngagementMembers(ctx, "does-not-exist", []string{alice}, nil)
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("SetEngagementMembers(unknown engagement) = %v, want ErrNotFound", err)
 	}
@@ -1225,4 +1225,262 @@ func assertRetention(t *testing.T, where string, e Engagement, wantUntil, wantOw
 		t.Errorf("%s: RetentionOwner = %q, want %q. The deadline and the person answerable for it are"+
 			" two fields and either can be lost on its own", where, e.RetentionOwner, wantOwner)
 	}
+}
+
+// memberIDsFromTable reads engagement_member directly, because every assertion below is about what
+// is in that table and not about what a function returned about it: the defect this group of tests
+// guards came from the lead living in one column while visibility came from another, so a test that
+// believed the return value could have passed throughout.
+func memberIDsFromTable(t *testing.T, s *Store, engagementID string) []string {
+	t.Helper()
+	rows, err := s.db.QueryContext(context.Background(),
+		`SELECT user_id FROM engagement_member WHERE engagement_id = ? ORDER BY user_id`, engagementID)
+	if err != nil {
+		t.Fatalf("query engagement_member: %v", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("scan engagement_member: %v", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read engagement_member: %v", err)
+	}
+	return ids
+}
+
+func leadFromTable(t *testing.T, s *Store, engagementID string) *string {
+	t.Helper()
+	var lead *string
+	if err := s.db.QueryRowContext(context.Background(),
+		`SELECT lead_user_id FROM engagement WHERE id = ?`, engagementID).Scan(&lead); err != nil {
+		t.Fatalf("query lead_user_id: %v", err)
+	}
+	return lead
+}
+
+// TestCreateEngagementMakesTheLeadAMember is criterion 1 of task THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT.
+// Creation used to write lead_user_id with nothing but a foreign key behind it, so an engagement
+// could be born already in the state the whole task exists to close: a lead who cannot see it.
+func TestCreateEngagementMakesTheLeadAMember(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	lead := mustCreateInternalUser(t, s, "lead@example.com")
+
+	e, err := s.CreateEngagement(ctx, EngagementInput{ClientID: c.ID, Title: "With a lead", LeadUserID: &lead})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+
+	got := memberIDsFromTable(t, s, e.ID)
+	if len(got) != 1 || got[0] != lead {
+		t.Errorf("engagement_member = %v, want just the lead %s. A lead who is not a member cannot"+
+			" see the engagement they lead, which is the defect this writes against", got, lead)
+	}
+}
+
+func TestCreateEngagementRefusesALeadThatIsNotAnInternalAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccount(t, s, "portal-lead-1", c.ID)
+
+	cases := []struct{ name, id string }{
+		{"a portal account", "portal-lead-1"},
+		{"an id that names nothing", "does-not-exist"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			id := tc.id
+			_, err := s.CreateEngagement(ctx, EngagementInput{ClientID: c.ID, Title: "x", LeadUserID: &id})
+			if !errors.Is(err, ErrUnknownMember) {
+				t.Errorf("CreateEngagement = %v, want ErrUnknownMember", err)
+			}
+		})
+	}
+}
+
+// TestSetEngagementMembersRefusesALeadOutsideTheList is criterion 2's store half: the refusal, and
+// that nothing was written. The second assertion is the one that matters -- a refusal that had
+// already replaced the list would leave the engagement in a state nobody asked for.
+func TestSetEngagementMembersRefusesALeadOutsideTheList(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	alice := mustCreateInternalUser(t, s, "alice-lead@example.com")
+	bob := mustCreateInternalUser(t, s, "bob-lead@example.com")
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{alice}, &alice); err != nil {
+		t.Fatalf("seed members: %v", err)
+	}
+
+	_, err := s.SetEngagementMembers(ctx, e.ID, []string{alice}, &bob)
+	if !errors.Is(err, ErrLeadNotMember) {
+		t.Fatalf("SetEngagementMembers(lead outside the list) = %v, want ErrLeadNotMember", err)
+	}
+	if got := memberIDsFromTable(t, s, e.ID); len(got) != 1 || got[0] != alice {
+		t.Errorf("engagement_member = %v, want the membership from before the refused call (%s)", got, alice)
+	}
+	if lead := leadFromTable(t, s, e.ID); lead == nil || *lead != alice {
+		t.Errorf("lead_user_id = %v, want it unchanged at %s", lead, alice)
+	}
+}
+
+// TestSetEngagementMembersRefusesDroppingTheLead is criterion 5. Unchecking the lead and saving is
+// an easy gesture, and the engagement losing its lead as a side effect of it is not what anybody
+// meant; the refusal asks for the new one.
+func TestSetEngagementMembersRefusesDroppingTheLead(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	alice := mustCreateInternalUser(t, s, "alice-drop@example.com")
+	bob := mustCreateInternalUser(t, s, "bob-drop@example.com")
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{alice, bob}, &alice); err != nil {
+		t.Fatalf("seed members: %v", err)
+	}
+
+	_, err := s.SetEngagementMembers(ctx, e.ID, []string{bob}, nil)
+	if !errors.Is(err, ErrLeadRemoved) {
+		t.Fatalf("SetEngagementMembers(dropping the lead) = %v, want ErrLeadRemoved", err)
+	}
+	if got := memberIDsFromTable(t, s, e.ID); len(got) != 2 {
+		t.Errorf("engagement_member = %v, want both members still there", got)
+	}
+	if lead := leadFromTable(t, s, e.ID); lead == nil || *lead != alice {
+		t.Errorf("lead_user_id = %v, want it unchanged at %s", lead, alice)
+	}
+
+	// Naming the replacement in the same request is what the refusal asks for, and it works.
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{bob}, &bob); err != nil {
+		t.Fatalf("SetEngagementMembers(naming the new lead) = %v, want it accepted", err)
+	}
+	if lead := leadFromTable(t, s, e.ID); lead == nil || *lead != bob {
+		t.Errorf("lead_user_id = %v, want %s", lead, bob)
+	}
+}
+
+// Clearing the lead of someone who stays a member is the one way to say "this engagement has no
+// lead", and it is not the same gesture as dropping them: nobody loses visibility by it.
+func TestSetEngagementMembersClearsTheLeadOfSomeoneWhoStays(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	alice := mustCreateInternalUser(t, s, "alice-clear@example.com")
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{alice}, &alice); err != nil {
+		t.Fatalf("seed members: %v", err)
+	}
+
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{alice}, nil); err != nil {
+		t.Fatalf("SetEngagementMembers(clearing the lead) = %v, want it accepted", err)
+	}
+	if lead := leadFromTable(t, s, e.ID); lead != nil {
+		t.Errorf("lead_user_id = %v, want nil", *lead)
+	}
+	if got := memberIDsFromTable(t, s, e.ID); len(got) != 1 || got[0] != alice {
+		t.Errorf("engagement_member = %v, want %s still a member", got, alice)
+	}
+}
+
+// UpdateEngagement is not a writer of the lead any more, and this is the assertion that keeps it
+// that way: EngagementInput still carries the field, so nothing but a test stops a future edit from
+// putting the column back in the SET clause and giving the invariant a second writer.
+func TestUpdateEngagementDoesNotWriteTheLead(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	alice := mustCreateInternalUser(t, s, "alice-update@example.com")
+	bob := mustCreateInternalUser(t, s, "bob-update@example.com")
+	e, err := s.CreateEngagement(ctx, EngagementInput{ClientID: c.ID, Title: "Led", LeadUserID: &alice})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+
+	if _, err := s.UpdateEngagement(ctx, e.ID, EngagementInput{
+		ClientID: c.ID, Title: "Retitled", Status: domain.EngagementPlanning, LeadUserID: &bob,
+	}); err != nil {
+		t.Fatalf("UpdateEngagement: %v", err)
+	}
+
+	if lead := leadFromTable(t, s, e.ID); lead == nil || *lead != alice {
+		t.Errorf("lead_user_id = %v, want it still %s: UpdateEngagement must not write the lead", lead, alice)
+	}
+	if got := memberIDsFromTable(t, s, e.ID); len(got) != 1 || got[0] != alice {
+		t.Errorf("engagement_member = %v, want the lead's own row untouched", got)
+	}
+}
+
+// TestCloneEngagementKeepsTheLeadAMember is criterion 6, asserted against engagement_member in the
+// clone rather than against the clone function having been written correctly.
+//
+// The second case is the one worth having. An installation from before task
+// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT can hold an engagement whose lead is not a member -- this task
+// migrates no data, so that state survives -- and copying both columns verbatim would mint a brand
+// new row in it today. The clone brings the lead along with a membership row instead.
+func TestCloneEngagementKeepsTheLeadAMember(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a source written by this product", func(t *testing.T) {
+		s := newTestStoreWithSchema(t)
+		c := mustCreateClient(t, s)
+		lead := mustCreateInternalUser(t, s, "lead-clone@example.com")
+		source, err := s.CreateEngagement(ctx, EngagementInput{ClientID: c.ID, Title: "Led", LeadUserID: &lead})
+		if err != nil {
+			t.Fatalf("CreateEngagement: %v", err)
+		}
+
+		clone, err := s.CloneEngagement(ctx, source.ID, nil, nil)
+		if err != nil {
+			t.Fatalf("CloneEngagement: %v", err)
+		}
+		assertLeadIsMember(t, s, clone.ID)
+	})
+
+	t.Run("a source left broken by an older version", func(t *testing.T) {
+		s := newTestStoreWithSchema(t)
+		c := mustCreateClient(t, s)
+		lead := mustCreateInternalUser(t, s, "lead-legacy@example.com")
+		source := mustCreateEngagement(t, s, c.ID)
+		// Straight to the column, which is the only way to reach this state now: no function writes
+		// the lead without the membership row any more, and that is the point of the task.
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE engagement SET lead_user_id = ? WHERE id = ?`, lead, source.ID); err != nil {
+			t.Fatalf("plant the legacy state: %v", err)
+		}
+		if got := memberIDsFromTable(t, s, source.ID); len(got) != 0 {
+			t.Fatalf("the source is not in the broken state this case is about: members = %v", got)
+		}
+
+		clone, err := s.CloneEngagement(ctx, source.ID, nil, nil)
+		if err != nil {
+			t.Fatalf("CloneEngagement: %v", err)
+		}
+		assertLeadIsMember(t, s, clone.ID)
+		if got := memberIDsFromTable(t, s, source.ID); len(got) != 0 {
+			t.Errorf("the source gained members = %v: cloning repairs the clone, never the source", got)
+		}
+	})
+}
+
+// assertLeadIsMember is the invariant itself, read from the two tables that have to agree.
+func assertLeadIsMember(t *testing.T, s *Store, engagementID string) {
+	t.Helper()
+	lead := leadFromTable(t, s, engagementID)
+	if lead == nil {
+		t.Fatalf("engagement %s has no lead, so this assertion would pass for the wrong reason", engagementID)
+	}
+	want := *lead
+	for _, id := range memberIDsFromTable(t, s, engagementID) {
+		if id == want {
+			return
+		}
+	}
+	t.Errorf("engagement %s has lead %s and no membership row for them: the lead cannot see the"+
+		" engagement they lead", engagementID, want)
 }

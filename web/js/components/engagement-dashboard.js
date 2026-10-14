@@ -739,11 +739,15 @@ export class PeartEngagementDashboard extends BaseElement {
     return this._card(this.t("common.reports"), action, body);
   }
 
+  // The card's own action opens the members drawer, not Settings. Until task
+  // THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT there was nowhere for it to go: no screen wrote
+  // engagement_member at all, so "manage" led to the drawer that came closest and did not manage
+  // this. Now it opens the one form that does.
   _renderTeamCard() {
     const action = html`
       <button
-        class="peart-button--link" type="button" data-drawer="settings"
-        @click=${() => this._openDrawer("settings")}
+        class="peart-button--link" type="button" data-drawer="members"
+        @click=${() => this._openDrawer("members")}
       >
         ${this.t("dashboard.manage")}
       </button>
@@ -769,6 +773,7 @@ export class PeartEngagementDashboard extends BaseElement {
     return html`
       ${this._renderDrawer("edit", this.t("dashboard.editDrawerTitle"), true)}
       ${this._renderDrawer("assets", this.t("dashboard.assetsDrawerTitle"), true)}
+      ${this._renderDrawer("members", this.t("members.heading"), true)}
       ${this._renderDrawer("settings", this.t("dashboard.settingsButton"), true)}
     `;
   }

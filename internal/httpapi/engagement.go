@@ -695,10 +695,16 @@ func (b engagementBody) validate() []FieldError {
 
 // engagementPatch is EngagementInput decoded with every field optional, for PATCH: see clientPatch.
 type engagementPatch struct {
-	ClientID        *string  `json:"client_id"`
-	Title           *string  `json:"title"`
-	Status          *string  `json:"status"`
+	ClientID *string `json:"client_id"`
+	Title    *string `json:"title"`
+	Status   *string `json:"status"`
+	// LeadUserID is decoded only to be refused. The field moved to PUT .../members (task
+	// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT), and decodeJSON does not reject unknown fields, so dropping
+	// it from this struct would make a client that still sends one watch it vanish in silence --
+	// exactly the failure the move exists to end. LeadUserIDSet distinguishes a body that carried
+	// the field, null included, from one that did not.
 	LeadUserID      *string  `json:"lead_user_id"`
+	LeadUserIDSet   bool     `json:"-"`
 	StartsOn        *string  `json:"starts_on"`
 	EndsOn          *string  `json:"ends_on"`
 	TestWindowStart *string  `json:"test_window_start"`
@@ -739,6 +745,7 @@ func (p *engagementPatch) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	_, p.SourceIPsSet = raw["source_ips"]
+	_, p.LeadUserIDSet = raw["lead_user_id"]
 	return nil
 }
 
@@ -768,9 +775,6 @@ func (p engagementPatch) applyTo(e store.Engagement) store.EngagementInput {
 	}
 	if p.Status != nil {
 		in.Status = domain.EngagementStatus(*p.Status)
-	}
-	if p.LeadUserID != nil {
-		in.LeadUserID = p.LeadUserID
 	}
 	if p.StartsOn != nil {
 		in.StartsOn = p.StartsOn
@@ -907,6 +911,16 @@ func createEngagementHandler(st *store.Store) http.HandlerFunc {
 
 		e, err := st.CreateEngagement(r.Context(), body.toInput())
 		if err != nil {
+			// Creation writes the lead's membership row with the lead (task
+			// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT), so it now refuses an account that cannot hold one.
+			// Named on lead_user_id because that is the only field of this body that can carry a
+			// user id: the caller is told which value to fix, not that something was wrong.
+			if errors.Is(err, store.ErrUnknownMember) {
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "lead_user_id", Code: "invalid", Message: "lead_user_id does not name an internal account"},
+				}))
+				return
+			}
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}
@@ -958,6 +972,14 @@ func updateEngagementHandler(st *store.Store) http.HandlerFunc {
 		var patch engagementPatch
 		if err := decodeJSON(r, &patch); err != nil {
 			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if patch.LeadUserIDSet {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "lead_user_id", Code: "moved", Message: "the lead is set by PUT /engagements/{engagementId}" +
+					"/members, together with the member list: the lead has to be one of the members, and one" +
+					" request writing both is what keeps that true"},
+			}))
 			return
 		}
 		in := patch.applyTo(current)
@@ -1051,22 +1073,35 @@ func replaceEngagementMembersHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		var body struct {
-			UserIDs []string `json:"user_ids"`
+			UserIDs    []string `json:"user_ids"`
+			LeadUserID *string  `json:"lead_user_id"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			WriteProblem(w, ValidationFailed("invalid request body", nil))
 			return
 		}
 
-		members, err := st.SetEngagementMembers(r.Context(), engagementID, body.UserIDs)
+		members, err := st.SetEngagementMembers(r.Context(), engagementID, body.UserIDs, body.LeadUserID)
 		if err != nil {
-			if errors.Is(err, store.ErrUnknownMember) {
+			switch {
+			case errors.Is(err, store.ErrUnknownMember):
 				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
 					{Field: "user_ids", Code: "invalid", Message: "one or more user_ids do not name an active internal account"},
 				}))
-				return
+			case errors.Is(err, store.ErrLeadNotMember):
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "lead_user_id", Code: "not_a_member", Message: "the lead must be one of the user_ids" +
+						" sent with it: a lead who is not a member cannot see the engagement they lead"},
+				}))
+			case errors.Is(err, store.ErrLeadRemoved):
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "lead_user_id", Code: "lead_removed", Message: "this would remove the current lead from" +
+						" the engagement without naming another: send lead_user_id naming one of the user_ids," +
+						" or keep the current lead among them"},
+				}))
+			default:
+				WriteProblem(w, storeErrorProblem(r.Context(), err))
 			}
-			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
 		writeJSON(w, http.StatusOK, newEngagementMemberResponses(members))

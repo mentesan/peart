@@ -155,6 +155,12 @@ export class PeartEngagementDetail extends BaseElement {
     // where they were the only UI either capability had. _users mirrors that element's own
     // admin-only load; the framework fields mirror its own toggle-checklist-save shape exactly.
     _users: { state: true },
+    _members: { state: true },
+    _membersStatus: { state: true },
+    _memberIds: { state: true },
+    _leadId: { state: true },
+    _membersSaving: { state: true },
+    _membersError: { state: true },
     _allFrameworks: { state: true },
     _frameworksExpanded: { state: true },
     _expandedFrameworkIds: { state: true },
@@ -216,6 +222,15 @@ export class PeartEngagementDetail extends BaseElement {
     this._discarding = false;
     /** @type {import("../api.js").User[]} */
     this._users = [];
+    /** @type {import("../api.js").EngagementMember[]} */
+    this._members = [];
+    this._membersStatus = "loading";
+    /** Checked boxes, as a Set so the radio can ask about one id without scanning a list. */
+    this._memberIds = new Set();
+    /** @type {string | null} */
+    this._leadId = null;
+    this._membersSaving = false;
+    this._membersError = "";
     /** @type {import("../api.js").Framework[]} */
     this._allFrameworks = [];
     this._frameworksExpanded = false;
@@ -262,6 +277,7 @@ export class PeartEngagementDetail extends BaseElement {
       this._startEditing();
     }
     this._loadAssets();
+    this._loadMembers();
     this._loadInstallationDefaults();
     this._loadSession();
     this._loadEngagementFrameworks();
@@ -508,6 +524,159 @@ export class PeartEngagementDetail extends BaseElement {
     }
   }
 
+  /**
+   * The membership the engagement has now, and the selection the form starts from.
+   *
+   * The two are separate on purpose: _members is what the server last said, used to show who is on
+   * the engagement to anyone who may look, and _memberIds/_leadId are what the admin is editing.
+   * Reloading replaces both, so a failed save leaves the boxes as the person left them and a
+   * successful one re-seeds them from what was actually written.
+   */
+  async _loadMembers() {
+    this._membersStatus = "loading";
+    try {
+      this._members = await api.listEngagementMembers(this._engagementId);
+      this._memberIds = new Set(this._members.map((m) => m.user_id));
+      this._leadId = /** @type {import("../api.js").Engagement | null} */ (this._engagement)?.lead_user_id ?? null;
+      this._membersStatus = "ready";
+    } catch {
+      this._membersStatus = "error";
+    }
+  }
+
+  /** Internal accounts only: a portal account cannot hold an internal session, so it cannot be a
+   * member, and the server refuses one with a field error rather than silently dropping it. */
+  _assignableUsers() {
+    return this._users.filter((u) => u.kind === "internal");
+  }
+
+  /** @param {string} userId @param {boolean} checked */
+  _toggleMember(userId, checked) {
+    const next = new Set(this._memberIds);
+    if (checked) {
+      next.add(userId);
+    } else {
+      next.delete(userId);
+    }
+    this._memberIds = next;
+    // Unchecking the lead does not silently clear the label: the radio simply has no selection, and
+    // the server refuses the save asking for the new lead. Clearing is the explicit "no lead" radio.
+    this.requestUpdate();
+  }
+
+  async _saveMembers() {
+    this._membersError = "";
+    this._membersSaving = true;
+    try {
+      const userIds = [...this._memberIds];
+      this._members = await api.replaceEngagementMembers(this._engagementId, userIds, this._leadId);
+      this._memberIds = new Set(this._members.map((m) => m.user_id));
+      // The engagement in hand still carries the lead it had before this write, and the summary
+      // above reads it: refetch rather than patch the field by hand, so what is on screen is what
+      // the server stored.
+      this._engagement = await api.getEngagement(this._engagementId);
+      this._membersStatus = "ready";
+    } catch (err) {
+      this._membersError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._membersSaving = false;
+    }
+  }
+
+  /**
+   * Who is on the engagement, and who leads it, in one form and one request.
+   *
+   * One request because the two cannot be written apart: the lead has to be a member, and two
+   * requests would make a moment where the engagement is in the state this screen exists to end
+   * (task THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT). A checkbox grants visibility; the radio beside it
+   * names the lead among the people checked, which is why the radio for an unchecked person is
+   * disabled rather than hidden -- hiding it would make the row jump as boxes are ticked.
+   */
+  _renderMembersSection() {
+    return html`
+      <h3>${this.t("members.heading")}</h3>
+      ${this._membersStatus === "loading"
+        ? html`<peart-list-state state="loading" message=${this.t("members.loading")}></peart-list-state>`
+        : ""}
+      ${this._membersStatus === "error"
+        ? html`<peart-list-state
+            state="error" message=${this.t("members.loadError")} @peart-retry=${this._loadMembers}
+          ></peart-list-state>`
+        : ""}
+      ${this._membersStatus === "ready" ? this._renderMembersBody() : ""}
+    `;
+  }
+
+  _renderMembersBody() {
+    if (!this._isAdmin) {
+      return this._members.length === 0
+        ? html`<peart-list-state state="empty" message=${this.t("members.empty")}></peart-list-state>`
+        : html`<ul class="peart-member-list">
+            ${this._members.map((m) => html`<li>${m.display_name}</li>`)}
+          </ul>`;
+    }
+    const users = this._assignableUsers();
+    return html`
+      <p class="peart-form-hint">${this.t("members.hint")}</p>
+      ${this._membersError ? html`<p class="peart-form-error" role="alert">${this._membersError}</p>` : ""}
+      <table class="peart-table peart-member-table">
+        <thead>
+          <tr>
+            <th scope="col">${this.t("members.columnMember")}</th>
+            <th scope="col">${this.t("members.columnName")}</th>
+            <th scope="col">${this.t("panel.leadLabel")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td></td>
+            <td>${this.t("panel.leadUnassigned")}</td>
+            <td>
+              <input
+                type="radio" name="lead" value="" .checked=${this._leadId === null}
+                aria-label=${this.t("panel.leadUnassigned")}
+                @change=${() => {
+                  this._leadId = null;
+                }}
+              />
+            </td>
+          </tr>
+          ${users.map(
+            (u) => html`
+              <tr data-user-id=${u.id}>
+                <td>
+                  <input
+                    type="checkbox" name="member" value=${u.id} .checked=${this._memberIds.has(u.id)}
+                    aria-label=${u.display_name}
+                    @change=${(/** @type {Event} */ ev) =>
+                      this._toggleMember(u.id, /** @type {HTMLInputElement} */ (ev.target).checked)}
+                  />
+                </td>
+                <td>${u.display_name}</td>
+                <td>
+                  <input
+                    type="radio" name="lead" value=${u.id} .checked=${this._leadId === u.id}
+                    ?disabled=${!this._memberIds.has(u.id)} aria-label=${u.display_name}
+                    @change=${() => {
+                      this._leadId = u.id;
+                    }}
+                  />
+                </td>
+              </tr>
+            `,
+          )}
+        </tbody>
+      </table>
+      <button
+        class="peart-button peart-button--primary" type="button" data-action="save-members"
+        ?disabled=${this._membersSaving}
+        @click=${this._saveMembers}
+      >
+        ${this.t("common.save")}
+      </button>
+    `;
+  }
+
   /** @param {SubmitEvent} event */
   async _submitEdit(event) {
     event.preventDefault();
@@ -516,17 +685,19 @@ export class PeartEngagementDetail extends BaseElement {
     this._saveError = "";
     this._saving = true;
     try {
-      // Date/datetime fields, and lead_user_id, left empty are omitted, not sent as an empty
-      // string: EngagementInput's own PATCH semantics treat an absent field as "leave unchanged" --
-      // there is no way to clear one of these back to unset from this form yet (lead_user_id
-      // carried the identical limitation when engagement-panel.js's own _changeLead was its only
-      // editor, task PAINEL).
+      // Date/datetime fields left empty are omitted, not sent as an empty string: EngagementInput's
+      // own PATCH semantics treat an absent field as "leave unchanged", and there is no way to clear
+      // one of these back to unset from this form yet.
+      //
+      // lead_user_id is not sent at all, and the route would refuse it if it were (task
+      // THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT). It moved to the members section, because choosing a lead
+      // from every internal account -- which this form did -- is what produced engagements whose own
+      // lead was not a member and therefore could not see them.
       const optional = (/** @type {string} */ name) => /** @type {string} */ (data.get(name)) || undefined;
       this._engagement = await api.updateEngagement(this._engagementId, {
         client_id: this._engagement?.client_id ?? "",
         title: /** @type {string} */ (data.get("title")),
         status: /** @type {import("../api.js").EngagementStatus} */ (data.get("status")),
-        lead_user_id: optional("lead_user_id"),
         starts_on: optional("starts_on"),
         ends_on: optional("ends_on"),
         test_window_start: optional("test_window_start"),
@@ -693,12 +864,15 @@ export class PeartEngagementDetail extends BaseElement {
         return this._renderEditSection();
       case "assets":
         return this._renderAssetsSection();
+      case "members":
+        return this._renderMembersSection();
       case "settings":
         return this._renderSettingsSection();
       default:
         return html`
           ${this._renderEditSection()}
           ${this._renderAssetsSection()}
+          ${this._renderMembersSection()}
           ${this._renderSettingsSection()}
         `;
     }
@@ -1116,7 +1290,6 @@ export class PeartEngagementDetail extends BaseElement {
     };
     setField("title", e.title);
     setField("status", e.status);
-    setField("lead_user_id", e.lead_user_id);
     setField("starts_on", e.starts_on);
     setField("ends_on", e.ends_on);
     setField("test_window_start", e.test_window_start);
@@ -1282,15 +1455,6 @@ export class PeartEngagementDetail extends BaseElement {
               ([value, label]) => html`
                 <option value=${value} ?selected=${value === e.report_locale}>${label}</option>
               `,
-            )}
-          </select>
-        </div>
-        <div class="peart-field">
-          <label>${this.t("panel.leadLabel")}</label>
-          <select name="lead_user_id">
-            <option value="" ?selected=${!e.lead_user_id}>${this.t("panel.leadUnassigned")}</option>
-            ${this._users.map(
-              (u) => html`<option value=${u.id} ?selected=${u.id === e.lead_user_id}>${u.display_name}</option>`,
             )}
           </select>
         </div>

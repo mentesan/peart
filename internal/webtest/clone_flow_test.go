@@ -221,7 +221,8 @@ func TestEngagementDashboardAutoOpensEditDrawerFromURLOverBrowser(t *testing.T) 
 	// indistinguishably from a nonexistent id otherwise -- correct, negation-by-default behavior a
 	// fresh CreateEngagement never grants on its own, and exactly what a first attempt at this test
 	// hit before this line existed.
-	if _, err := app.Store.SetEngagementMembers(ctx0, engagement.ID, []string{app.Demo.Pentester.UserID}); err != nil {
+	members := []string{app.Demo.Pentester.UserID}
+	if _, err := app.Store.SetEngagementMembers(ctx0, engagement.ID, members, nil); err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
 

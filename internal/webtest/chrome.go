@@ -284,6 +284,9 @@ func OpenEngagementAssets() chromedp.Action { return OpenEngagementDrawer("asset
 // OpenEngagementSettings opens the drawer holding report images, finding import and the danger zone.
 func OpenEngagementSettings() chromedp.Action { return OpenEngagementDrawer("settings") }
 
+// OpenEngagementMembers opens the drawer holding who is on the engagement and who leads it.
+func OpenEngagementMembers() chromedp.Action { return OpenEngagementDrawer("members") }
+
 // documentLangPollInterval is how often WaitForDocumentLang asks again. It is the gap between two
 // questions, never a stand-in for one: the wait ends when the answer changes, or on the enclosing
 // deadline, and never after a fixed delay.

@@ -32,7 +32,8 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	// A member, not just any pentester: docs/security.md section 3.4's own "quem não é membro não vê
 	// o engajamento" would otherwise make this prove membership gating, not the admin-only purge
 	// button's own gating, which is what this test is actually about.
-	if _, err := app.Store.SetEngagementMembers(context.Background(), target.ID, []string{app.Demo.Pentester.UserID}); err != nil {
+	members := []string{app.Demo.Pentester.UserID}
+	if _, err := app.Store.SetEngagementMembers(context.Background(), target.ID, members, nil); err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
 

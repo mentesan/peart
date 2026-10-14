@@ -63,7 +63,7 @@ func seedDemo(ctx context.Context, st *store.Store) (DemoData, error) {
 
 	// Membership is what scopes a pentester's visibility (docs/security.md section 3.4): without
 	// this, the demo pentester login could see nothing this seed just created.
-	if _, err := st.SetEngagementMembers(ctx, engagement.ID, []string{pentester.UserID}); err != nil {
+	if _, err := st.SetEngagementMembers(ctx, engagement.ID, []string{pentester.UserID}, nil); err != nil {
 		return DemoData{}, fmt.Errorf("webtest: assign demo engagement member: %w", err)
 	}
 

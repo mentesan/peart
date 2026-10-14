@@ -1168,7 +1168,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/EngagementInput" }
+            schema: { $ref: "#/components/schemas/EngagementCreateInput" }
       responses:
         "201":
           description: Created
@@ -1556,6 +1556,10 @@ paths:
         Assignment is not cosmetic. It is what scopes visibility inside the internal surface, per
         docs/security.md section 3.4: a pentester who is not a member does not see the engagement,
         and reaching it directly by identifier returns not found.
+
+        This is also the only route that sets lead_user_id. PATCH /engagements/{engagementId}
+        refuses the field: the lead has to be one of the members, and an invariant with two writers
+        is one nothing holds.
       requestBody:
         required: true
         content:
@@ -1567,6 +1571,15 @@ paths:
                 user_ids:
                   type: array
                   items: { type: string }
+                lead_user_id:
+                  type: [string, "null"]
+                  description: |
+                    The engagement's lead, written in the same transaction as the member list and
+                    only here: a lead is always one of the members, and one request writing both is
+                    what keeps that true. Must name one of the user_ids sent with it. Null leaves
+                    the engagement with no lead, which is refused when it would also drop the
+                    current lead out of user_ids, because that loses a lead by unchecking a person
+                    rather than by deciding the engagement has none.
       responses:
         "200":
           description: Updated
@@ -4027,6 +4040,17 @@ components:
           description: Null means this engagement inherits the installation's own side.
         created_at: { type: string, format: date-time }
 
+    # Creation, and only creation, also takes the lead. CreateEngagement writes the lead's own
+    # engagement_member row in the same transaction, so an engagement never exists in the state this
+    # pairing exists to prevent: a lead who cannot see the engagement they lead. An id that does not
+    # name an internal account is refused with a field error on lead_user_id.
+    EngagementCreateInput:
+      allOf:
+        - $ref: "#/components/schemas/EngagementInput"
+        - type: object
+          properties:
+            lead_user_id: { type: string }
+
     EngagementListItem:
       description: |
         Shape returned by GET /engagements: an Engagement plus finding counters computed for the
@@ -4179,6 +4203,11 @@ components:
           type: array
           items: { $ref: "#/components/schemas/PortfolioActivityItem" }
 
+    # Everything about an engagement that PATCH accepts. lead_user_id is deliberately not here: it
+    # is written only by PUT /engagements/{engagementId}/members, alongside the member list, and a
+    # PATCH body that carries it is refused with a field error naming that route rather than being
+    # ignored. EngagementCreateInput below adds it back for creation, which writes the lead's own
+    # membership row in the same transaction.
     EngagementInput:
       type: object
       required: [client_id, title]
@@ -4186,7 +4215,6 @@ components:
         client_id: { type: string }
         title: { type: string }
         status: { $ref: "#/components/schemas/EngagementStatus" }
-        lead_user_id: { type: string }
         starts_on: { type: string, format: date }
         ends_on: { type: string, format: date }
         test_window_start: { type: string, format: date-time }
