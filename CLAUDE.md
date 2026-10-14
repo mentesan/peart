@@ -460,10 +460,12 @@ O loop rápido local é `make test-short` (só unidade e integração, `-short -
 acima. O job `browser` do `ci.yml` (isolado, com retry, num runner dedicado) continua no repositório
 e volta a valer quando a CI voltar, mas hoje não roda. Localmente, testes de browser (chromedp)
 deixam processos Chrome órfãos em sessões longas ou sob contenção, o que aparece como timeout falso;
-antes de suspeitar do código, `pkill -f -i chrome` e re-rode. Um vermelho de browser que sobrevive
-mais de uma sessão exige triagem, não convivência: isole, repita, categorize (flake real por
-contenção, ou teste quebrado que só parece flake) antes de aceitar como conhecido — a árvore de
-decisão e os desfechos já registrados estão em `docs/browser-test-conventions.md`.
+antes de suspeitar do código, `pkill -f peart-browser-profile-` e re-rode. O padrão é estreito de
+propósito, e por que ele não pode ser `-i chrome` está no documento adiante, que é a fonte da
+receita. Um vermelho de browser que sobrevive mais de uma sessão exige triagem, não convivência:
+isole, repita, categorize (flake real por contenção, ou teste quebrado que só parece flake) antes
+de aceitar como conhecido — a árvore de decisão e os desfechos já registrados estão em
+`docs/browser-test-conventions.md`.
 
 Não fabrique número de medição. Se um benchmark não medir limpo (carga de máquina, processo morto por
 pressão externa), diga isso com clareza e cite o que já é conhecido; nunca invente um valor plausível.
