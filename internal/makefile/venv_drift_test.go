@@ -72,11 +72,7 @@ func askVenvDrift(t *testing.T, dir string, extra ...string) string {
 	args := append([]string{"--no-print-directory", "-f", wrapper, "drift-say", "RENDER_VENV=" + dir}, extra...)
 	cmd := exec.Command("make", args...) //nolint:gosec // G204: every argument is this file's own.
 	cmd.Dir = root
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = makeEnv(venvDriftEnv...)
 	out, err := cmd.Output()
 	var exitErr *exec.ExitError
 	if err != nil && !errors.As(err, &exitErr) {

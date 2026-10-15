@@ -17,8 +17,9 @@ import (
 // runCheckLog runs `make check-log` from the repository root with the command and log directory it
 // is given, and returns the verdict line, the exit code, and everything make printed.
 //
-// MAKEFLAGS and MAKELEVEL are dropped from the environment: when this test itself runs under
-// `make check` or `make check-log`, the outer make's variables would otherwise reach the inner one.
+// The environment comes from makeEnv, which keeps out the outer make's own variables and everything
+// in check-log's namespace, so what this target sees is what the arguments below say and nothing the
+// shell running the test happens to export.
 func runCheckLog(t *testing.T, command, logDir string, extra ...string) (verdict string, code int, output string) {
 	t.Helper()
 	if _, err := exec.LookPath("make"); err != nil {
@@ -39,11 +40,7 @@ func runCheckLog(t *testing.T, command, logDir string, extra ...string) (verdict
 	// fail-loud path by making the recipe's own count come back zero.
 	cmd := exec.Command("make", args...) //nolint:gosec // G204, see above
 	cmd.Dir = root
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = makeEnv(checkLogEnv...)
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	switch {
@@ -264,11 +261,7 @@ func runCheckLogInScratch(t *testing.T, repo string, vars ...string) (verdict st
 	args := append([]string{"--no-print-directory", "-f", makefile, "check-log"}, vars...)
 	cmd := exec.Command("make", args...) //nolint:gosec // G204: args are literals and temp paths.
 	cmd.Dir = repo
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = makeEnv(checkLogEnv...)
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	switch {
@@ -520,11 +513,7 @@ func recipeGoTestRuns(t *testing.T) int {
 	}
 	cmd := exec.Command("make", "--no-print-directory", "-n", "test")
 	cmd.Dir = root
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = makeEnv(checkLogEnv...)
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("make -n test: %v", err)
