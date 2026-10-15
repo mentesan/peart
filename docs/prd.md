@@ -698,7 +698,10 @@ conclui em menos de 60 segundos. Metas são critério de regressão, não promes
 
 **Auditoria.** Trilha apenas de inserção, registrando identificadores e nunca valores de conteúdo.
 
-**Fuso horário.** Armazenamento em UTC, exibição e renderização no fuso do Engajamento.
+**Fuso horário.** Instante registrado pela máquina é armazenado em UTC, com exibição e renderização
+no fuso do Engajamento. A janela de teste não é instante: é hora de parede declarada por uma pessoa,
+armazenada como foi declarada, com o fuso do Engajamento ao lado dando o sentido, e nunca convertida.
+O fuso é o campo que se corrige, e corrigi-lo tem de re-rotular as horas em vez de movê-las.
 
 **Instalação.** Sem credencial padrão, com criação obrigatória de administrador no primeiro acesso.
 Um comando popula um engajamento fictício completo para avaliação, captura de tela e reprodução de

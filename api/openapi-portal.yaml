@@ -600,8 +600,20 @@ components:
         title: { type: string }
         starts_on: { type: [string, "null"], format: date }
         ends_on: { type: [string, "null"], format: date }
-        test_window_start: { type: [string, "null"], format: date-time }
-        test_window_end: { type: [string, "null"], format: date-time }
+        test_window_start:
+          type: [string, "null"]
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, with the engagement's own timezone
+            giving it meaning. Not an instant and never converted: the internal surface writes it as
+            declared and this surface serves the same characters.
+          examples: ["2026-07-31T09:00"]
+        test_window_end:
+          type: [string, "null"]
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, with the engagement's own timezone
+            giving it meaning. Not an instant and never converted: the internal surface writes it as
+            declared and this surface serves the same characters.
+          examples: ["2026-07-31T18:00"]
         timezone: { type: string }
         scope_text: { type: string }
         methodology_text: { type: string }

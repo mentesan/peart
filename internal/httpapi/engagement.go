@@ -694,6 +694,46 @@ func (b engagementBody) validate() []FieldError {
 	if err := validateTimezone(b.Timezone); err != nil {
 		errs = append(errs, *err)
 	}
+	errs = append(errs, validateTestWindow(b.TestWindowStart, b.TestWindowEnd)...)
+	return errs
+}
+
+// testWindowLayout is the shape a declared test window has: wall time, no zone, exactly what a
+// datetime-local produces and what the column holds (task THE-WINDOW-IS-NOT-A-TIMESTAMP).
+const testWindowLayout = "2006-01-02T15:04"
+
+// validateTestWindow refuses a test window that is not wall time in that shape, naming whichever
+// end failed.
+//
+// Nothing validated these before, so the API accepted "banana" in both and printed it in the
+// document the client receives. Parsed rather than pattern-matched, so a shape that looks right and
+// names no real moment -- 2026-02-31T09:00 -- is refused too.
+//
+// Write only, deliberately. An installation holds windows written when nothing checked, and
+// validating on read would break screens that work today: criterion 3 of that task is a test that
+// such a row stays readable, listable and renderable. A value already stored is never rewritten by
+// this.
+//
+// Seconds are not accepted and that is not an oversight: a datetime-local does not produce them,
+// and accepting a second shape would mean two spellings of the same declaration in one column.
+func validateTestWindow(start, end *string) []FieldError {
+	var errs []FieldError
+	for _, side := range []struct {
+		field string
+		value *string
+	}{{"test_window_start", start}, {"test_window_end", end}} {
+		if side.value == nil || *side.value == "" {
+			continue
+		}
+		if _, err := time.Parse(testWindowLayout, *side.value); err != nil {
+			errs = append(errs, FieldError{
+				Field: side.field, Code: "invalid",
+				Message: side.field + " must be wall time in the engagement's own timezone," +
+					" as YYYY-MM-DDTHH:MM, for example 2026-07-31T09:00. It is not an instant and" +
+					" carries no offset: the engagement's timezone is what gives it meaning",
+			})
+		}
+	}
 	return errs
 }
 
@@ -1025,6 +1065,11 @@ func updateEngagementHandler(st *store.Store) http.HandlerFunc {
 		if patch.Timezone != nil {
 			toValidate.Timezone = *patch.Timezone
 		}
+		// Same reasoning once more, and the same shape: a window stored before this was checked must
+		// not make a patch of some other field start failing. Setting one is what has to be wall
+		// time.
+		toValidate.TestWindowStart = patch.TestWindowStart
+		toValidate.TestWindowEnd = patch.TestWindowEnd
 		if errs := toValidate.validate(); len(errs) > 0 {
 			WriteProblem(w, ValidationFailed("validation failed", errs))
 			return

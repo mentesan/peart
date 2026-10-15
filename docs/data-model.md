@@ -17,9 +17,17 @@ Leia junto com `docs/security.md`, que é normativo, e com a PRD, que explica o 
 Identificadores são ULID em `TEXT`. A ordenação lexicográfica do ULID é temporal, o que dá
 paginação estável por chave sem coluna extra.
 
-Timestamps são `TEXT` em RFC 3339 UTC (`2026-07-31T14:05:00Z`); datas sem hora são `TEXT` em
-`YYYY-MM-DD`. Nada é armazenado em fuso local. A conversão para o fuso do Engajamento acontece na
-apresentação e na renderização do relatório.
+Instante registrado pela máquina é `TEXT` em RFC 3339 UTC (`2026-07-31T14:05:00Z`): `created_at`,
+`updated_at`, `published_at`, `declared_at`, `imported_at` e os demais carimbos que o sistema põe.
+Nenhum deles é armazenado em fuso local, e a conversão para o fuso do Engajamento acontece na
+apresentação e na renderização do relatório. Datas sem hora são `TEXT` em `YYYY-MM-DD`.
+
+Janela declarada por uma pessoa é outra coisa, e `test_window_start` e `test_window_end` são o caso:
+hora de parede, `TEXT` em `YYYY-MM-DDTHH:MM`, que é o que um `datetime-local` produz, com o fuso do
+Engajamento ao lado dando o sentido. Não é instante e não é convertida em lugar nenhum. A razão de
+não ser: o fuso é justamente o campo que se corrige, e com instante gravado corrigi-lo moveria as
+horas impressas, enquanto com hora de parede ele apenas re-rotula as mesmas horas, que é o que o
+operador quer dizer quando diz que o teste rodou das 9 às 18 e o rótulo estava errado.
 
 Todas as tabelas são `STRICT`. Booleanos são `INTEGER` restrito a 0 ou 1. Enumerações são impostas
 por `CHECK`, e não por convenção de aplicação, de modo que nenhum cliente da base, incluindo um

@@ -526,14 +526,28 @@ func (s *Store) ReplaceClientContacts(ctx context.Context, clientID string, in [
 // CreateEngagement, and is never part of EngagementInput: there is consequently no code path
 // through this package's exported surface that could write a new value into it after creation.
 type Engagement struct {
-	ID              string
-	ClientID        string
-	Code            string
-	Title           string
-	Status          domain.EngagementStatus
-	LeadUserID      *string
-	StartsOn        *string
-	EndsOn          *string
+	ID         string
+	ClientID   string
+	Code       string
+	Title      string
+	Status     domain.EngagementStatus
+	LeadUserID *string
+	StartsOn   *string
+	EndsOn     *string
+	// TestWindowStart and TestWindowEnd are wall time as a person declared it, "YYYY-MM-DDTHH:MM",
+	// which is what a datetime-local produces, with the engagement's own Timezone beside them giving
+	// the meaning. They are not instants and nothing here converts them: they are written, loaded
+	// and printed (task THE-WINDOW-IS-NOT-A-TIMESTAMP).
+	//
+	// Storing an instant instead would be worse, and the reason is worth having here rather than
+	// only in docs/data-model.md, because this is where somebody would "fix" it: the timezone is
+	// precisely the field that gets corrected, since it was free text until
+	// THE-WINDOW-SAYS-WHICH-CLOCK-IT-MEANS. With an instant stored, correcting the timezone would
+	// move the printed hours; with wall time stored, it re-labels the same hours, which is what the
+	// operator means by "the test ran from 9 to 18 and the label was wrong".
+	//
+	// CreatedAt and UpdatedAt below are the other kind, and the contrast is the point: those are
+	// instants the machine recorded, RFC 3339 UTC.
 	TestWindowStart *string
 	TestWindowEnd   *string
 	SourceIPs       []string
@@ -587,12 +601,13 @@ type Engagement struct {
 // must load the current Engagement and fill in every field it is not actually changing before
 // calling UpdateEngagement, the same way it already has to for Client and Asset.
 type EngagementInput struct {
-	ClientID        string
-	Title           string
-	Status          domain.EngagementStatus
-	LeadUserID      *string
-	StartsOn        *string
-	EndsOn          *string
+	ClientID   string
+	Title      string
+	Status     domain.EngagementStatus
+	LeadUserID *string
+	StartsOn   *string
+	EndsOn     *string
+	// Wall time, not an instant: see the same two fields on Engagement above for why.
 	TestWindowStart *string
 	TestWindowEnd   *string
 	SourceIPs       []string

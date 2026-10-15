@@ -1352,3 +1352,156 @@ func TestEngagementTimezoneMustBeAnIANAZone(t *testing.T) {
 		}
 	})
 }
+
+// TestTestWindowMustBeWallTime is criteria 1 and 2 of task THE-WINDOW-IS-NOT-A-TIMESTAMP. Nothing
+// validated these two fields, so the API accepted "banana" in both and the report printed it to the
+// client.
+func TestTestWindowMustBeWallTime(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	client := mustCreateTestClient(t, st)
+
+	refused := []struct {
+		name, field, value string
+	}{
+		{"prose in the start", "test_window_start", "banana"},
+		{"prose in the end", "test_window_end", "ontem à tarde"},
+		{"an instant, which carries an offset this field must not", "test_window_start", "2026-07-31T09:00:00Z"},
+		{"a date with no hour", "test_window_end", "2026-07-31"},
+		{"a day that does not exist, which a pattern would have let through", "test_window_start", "2026-02-31T09:00"},
+	}
+	for _, tc := range refused {
+		t.Run("create refuses "+tc.name, func(t *testing.T) {
+			rec := doRequest(t, mux, http.MethodPost, "/engagements", &admin, map[string]any{
+				"client_id": client.ID, "title": "Com janela inválida", tc.field: tc.value,
+			})
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+			}
+			message, ok := fieldErrorsOf(t, rec)[tc.field]
+			if !ok {
+				t.Fatalf("the refusal does not name %s: %s", tc.field, rec.Body.String())
+			}
+			if !strings.Contains(message, "YYYY-MM-DDTHH:MM") {
+				t.Errorf("the message does not show the accepted shape: %q", message)
+			}
+		})
+	}
+
+	const start, end = "2026-07-31T09:00", "2026-07-31T18:00"
+	rec := doRequest(t, mux, http.MethodPost, "/engagements", &admin, map[string]any{
+		"client_id": client.ID, "title": "Com janela válida",
+		"test_window_start": start, "test_window_end": end,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[engagementResponse](t, rec)
+	// Unchanged, character for character: this is wall time somebody declared, and anything that
+	// normalised or converted it would be the defect this whole task refuses.
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+created.ID, &admin, nil)
+	got := decodeBody[engagementResponse](t, rec)
+	if got.TestWindowStart == nil || *got.TestWindowStart != start {
+		t.Errorf("test_window_start = %v, want %q stored verbatim", got.TestWindowStart, start)
+	}
+	if got.TestWindowEnd == nil || *got.TestWindowEnd != end {
+		t.Errorf("test_window_end = %v, want %q stored verbatim", got.TestWindowEnd, end)
+	}
+
+	t.Run("one end alone is a valid state", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPost, "/engagements", &admin, map[string]any{
+			"client_id": client.ID, "title": "Só o começo", "test_window_start": start,
+		})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+		}
+		half := decodeBody[engagementResponse](t, rec)
+		if half.TestWindowStart == nil || *half.TestWindowStart != start || half.TestWindowEnd != nil {
+			t.Errorf("window = %v – %v, want only the start set", half.TestWindowStart, half.TestWindowEnd)
+		}
+	})
+
+	t.Run("patch refuses a malformed window", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPatch, "/engagements/"+created.ID, &admin, map[string]any{
+			"test_window_end": "banana",
+		})
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+		}
+		if _, ok := fieldErrorsOf(t, rec)["test_window_end"]; !ok {
+			t.Errorf("the refusal does not name test_window_end: %s", rec.Body.String())
+		}
+		rec = doRequest(t, mux, http.MethodGet, "/engagements/"+created.ID, &admin, nil)
+		if kept := decodeBody[engagementResponse](t, rec); kept.TestWindowEnd == nil || *kept.TestWindowEnd != end {
+			t.Errorf("test_window_end = %v after a refused patch, want it unchanged", kept.TestWindowEnd)
+		}
+	})
+}
+
+// TestAStoredWindowOutsideTheShapeStaysReadable is criterion 3, and it is the one that protects a
+// live installation: windows were written when nothing checked, and a validation on read -- however
+// well meant -- would break screens that work today. The validation is on write only.
+func TestAStoredWindowOutsideTheShapeStaysReadable(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	client := mustCreateTestClient(t, st)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements", &admin, map[string]any{
+		"client_id": client.ID, "title": "Janela herdada",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("seed status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[engagementResponse](t, rec)
+
+	// Through the store, which does not validate, because the route now refuses exactly the shape
+	// this test needs to plant.
+	legacy := "ontem, lá pelas 9"
+	stored, err := st.GetEngagement(t.Context(), created.ID)
+	if err != nil {
+		t.Fatalf("GetEngagement: %v", err)
+	}
+	if _, err := st.UpdateEngagement(t.Context(), created.ID, store.EngagementInput{
+		ClientID: stored.ClientID, Title: stored.Title, Status: stored.Status,
+		Timezone: stored.Timezone, ReportLocale: stored.ReportLocale,
+		TestWindowStart: &legacy,
+	}); err != nil {
+		t.Fatalf("plant the legacy window: %v", err)
+	}
+
+	t.Run("it is read back as it is", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodGet, "/engagements/"+created.ID, &admin, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+		}
+		got := decodeBody[engagementResponse](t, rec)
+		if got.TestWindowStart == nil || *got.TestWindowStart != legacy {
+			t.Errorf("test_window_start = %v, want %q returned untouched", got.TestWindowStart, legacy)
+		}
+	})
+
+	t.Run("it is still listed", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodGet, "/engagements", &admin, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), created.ID) {
+			t.Errorf("the engagement with the legacy window is missing from the list")
+		}
+	})
+
+	t.Run("patching another field does not fail over it", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPatch, "/engagements/"+created.ID, &admin, map[string]any{
+			"title": "Retitulado sem tocar na janela",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+		}
+		if got := decodeBody[engagementResponse](t, rec); got.TestWindowStart == nil ||
+			*got.TestWindowStart != legacy {
+			t.Errorf("test_window_start = %v, want the stored value untouched", got.TestWindowStart)
+		}
+	})
+}

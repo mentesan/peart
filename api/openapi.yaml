@@ -3999,8 +3999,23 @@ components:
         lead_user_id: { type: [string, "null"] }
         starts_on: { type: [string, "null"], format: date }
         ends_on: { type: [string, "null"], format: date }
-        test_window_start: { type: [string, "null"], format: date-time }
-        test_window_end: { type: [string, "null"], format: date-time }
+        test_window_start:
+          type: [string, "null"]
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, which is what a datetime-local
+            produces. Not an instant and carrying no offset: the engagement's own timezone is what
+            gives it meaning, and nothing converts it. Correcting the timezone re-labels these
+            hours rather than moving them, which is the whole reason this is not stored as an
+            instant. Validated on write; values stored before it was validated are still returned
+            as they are.
+          examples: ["2026-07-31T09:00"]
+        test_window_end:
+          type: [string, "null"]
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, with the engagement's own timezone
+            giving it meaning. Not an instant and never converted; see Engagement.test_window_start
+            for the whole reasoning.
+          examples: ["2026-07-31T18:00"]
         source_ips:
           type: array
           items: { type: string }
@@ -4150,8 +4165,20 @@ components:
         client_name: { type: string }
         status: { $ref: "#/components/schemas/EngagementStatus" }
         ready_to_release: { type: boolean }
-        test_window_start: { type: string, format: date-time, nullable: true }
-        test_window_end: { type: string, format: date-time, nullable: true }
+        test_window_start:
+          type: string
+          nullable: true
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, with the engagement's own timezone
+            giving it meaning. Not an instant and never converted; see Engagement.test_window_start
+            for the whole reasoning.
+        test_window_end:
+          type: string
+          nullable: true
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, with the engagement's own timezone
+            giving it meaning. Not an instant and never converted; see Engagement.test_window_start
+            for the whole reasoning.
         coverage_tested: { type: integer }
         coverage_total: { type: integer }
         findings_total: { type: integer }
@@ -4228,8 +4255,20 @@ components:
         status: { $ref: "#/components/schemas/EngagementStatus" }
         starts_on: { type: string, format: date }
         ends_on: { type: string, format: date }
-        test_window_start: { type: string, format: date-time }
-        test_window_end: { type: string, format: date-time }
+        test_window_start:
+          type: string
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, with the engagement's own timezone
+            giving it meaning. Not an instant and never converted; see Engagement.test_window_start
+            for the whole reasoning.
+          examples: ["2026-07-31T09:00"]
+        test_window_end:
+          type: string
+          description: >
+            Wall time as a person declared it, YYYY-MM-DDTHH:MM, with the engagement's own timezone
+            giving it meaning. Not an instant and never converted; see Engagement.test_window_start
+            for the whole reasoning.
+          examples: ["2026-07-31T18:00"]
         source_ips:
           type: array
           items: { type: string }
