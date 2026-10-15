@@ -8,7 +8,7 @@ import (
 
 	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/runtime"
-	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestTheCensusCountsALiveBrowser is the assertion the census never had, and the one that would have
@@ -31,7 +31,7 @@ func TestTheCensusCountsALiveBrowser(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx, log.Enable(), runtime.Enable()); err != nil {
+	if err := browserrun.Run(ctx, log.Enable(), runtime.Enable()); err != nil {
 		t.Fatalf("the browser did not answer, so nothing below would be measuring the census: %v", err)
 	}
 
