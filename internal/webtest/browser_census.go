@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mentesan/peart/internal/browserprofile"
 )
 
 // This file is task BROWSER-SUITE-HANGS-AT-THE-DEADLINE's own instrumentation. It measures, it does
@@ -23,10 +25,22 @@ import (
 // the chromedp profile directory on its command line, so a developer's own Chrome, open on the same
 // machine while the suite runs, is invisible here and stays that way.
 
-// chromedpProfilePrefix is what chromedp names the temporary profile directory it gives each browser
-// it launches, passed to that browser as --user-data-dir. It is both what makes a leftover directory
+// profilePrefix is what names the temporary profile directory this suite gives each browser it
+// launches, passed to that browser as --user-data-dir. It is both what makes a leftover directory
 // attributable and what makes a running process attributable.
-const chromedpProfilePrefix = "chromedp-runner"
+//
+// Read from browserprofile rather than written here, and that is the whole repair of task
+// THE-CENSUS-COUNTS-WHAT-THE-SUITE-ACTUALLY-LAUNCHES. This file used to carry the literal
+// "chromedp-runner", which was right when the census was written on 2026-09-18 and stopped being
+// right on 2026-09-30, when internal/browserprofile started creating the directory and handing it to
+// chromedp as UserDataDir: with UserDataDir given, chromedp creates nothing of its own, so no
+// process carries that string and no directory with it exists. Every sample since read
+// "browsers=0 processes=0 profile-dirs=0", by construction, while NewWatcher was round-tripping CDP
+// to a live browser in the same run -- a success that counted the wrong thing, which is precisely
+// the failure the -1 below exists to distinguish and could not catch.
+//
+// One definition, in the package that creates the directory. A second copy is what went stale.
+const profilePrefix = browserprofile.Prefix
 
 // browserCensus samples, at intervals through a run, how many browsers this suite has running and
 // how many profile directories it has left on disk.
@@ -68,7 +82,7 @@ func startBrowserCensus(out io.Writer, interval time.Duration) *browserCensus {
 	}
 	_, _ = fmt.Fprintf(out, "webtest-census: sampling every %s -- browsers and profile directories carrying %q, "+
 		"this suite's own, never the machine's other browsers (task BROWSER-SUITE-HANGS-AT-THE-DEADLINE)\n",
-		interval, chromedpProfilePrefix)
+		interval, profilePrefix)
 	c.sample("start")
 	go func() {
 		defer close(c.done)
@@ -142,7 +156,7 @@ func (c *browserCensus) say(format string, args ...any) {
 // process's own temporary directory. A directory outliving its browser is the cheapest visible trace
 // of a browser that was not cleaned up.
 func countChromedpProfiles() (int, error) {
-	matches, err := filepath.Glob(filepath.Join(os.TempDir(), chromedpProfilePrefix+"*"))
+	matches, err := filepath.Glob(filepath.Join(os.TempDir(), profilePrefix+"*"))
 	if err != nil {
 		return -1, fmt.Errorf("glob profile directories: %w", err)
 	}
@@ -164,7 +178,7 @@ func countChromedpBrowsers() (processes, browsers int, err error) {
 	}
 	profiles := map[string]bool{}
 	for _, line := range strings.Split(string(out), "\n") {
-		if !strings.Contains(line, chromedpProfilePrefix) {
+		if !strings.Contains(line, profilePrefix) {
 			continue
 		}
 		processes++

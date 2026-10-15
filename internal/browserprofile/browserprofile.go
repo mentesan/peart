@@ -16,6 +16,15 @@ import (
 	"time"
 )
 
+// Prefix is what every profile directory this package creates is named with, and the one definition
+// of it in the repository. Exported because identifying this suite's own browsers is done by it:
+// internal/webtest's census reads it from here rather than carrying a copy, after a copy that had
+// gone stale counted zero for six weeks (task THE-CENSUS-COUNTS-WHAT-THE-SUITE-ACTUALLY-LAUNCHES).
+//
+// A process is attributable because New's directory reaches the browser's command line as
+// --user-data-dir, and a leftover directory because it sits in os.TempDir with this on the front.
+const Prefix = "peart-browser-profile-"
+
 // removalBudget is how long New's own remove func keeps trying before it gives up, and it is
 // generous because it is only ever spent when the removal fails: a directory that comes away on the
 // first attempt costs nothing. Measured over a full pass of internal/portaltest, fifty-three of
@@ -49,7 +58,7 @@ const (
 // signals -- but the last files can land a moment after, which is the race chromedp papers over with
 // its 10 ms. Retrying says what is being waited for; a sleep would only say how long.
 func New() (dir string, remove func()) {
-	dir, err := os.MkdirTemp("", "peart-browser-profile-")
+	dir, err := os.MkdirTemp("", Prefix)
 	if err != nil {
 		// A machine that cannot make a temporary directory fails the first browser action anyway.
 		// Returning "" leaves chromedp to its own behaviour, which is the old leak and nothing worse.
