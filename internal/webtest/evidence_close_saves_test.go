@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // annotationWriteCounter counts the requests that persist an annotation, through CDP network events.
@@ -105,7 +106,7 @@ func TestClosingTheCanvasSavesTheDrawing(t *testing.T) {
 			watcher := NewWatcher(ctx, t)
 
 			var storedAfterClose, shapesOnReopen int
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				openAnnotateCanvasWith(app.BaseURL(), tc.finding, app.Demo.Admin, 300, 200),
 				chromedp.Evaluate(drawShapeExpr, nil),
 				chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -148,7 +149,7 @@ func TestClosingWithoutDrawingSendsNoRequest(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 	writes := watchAnnotationWrites(ctx)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), app.Demo.FindingID["info"], app.Demo.Admin, 300, 200),
 		// Closed and reopened three times, untouched each time.
 		ClickWhenStill(".peart-evidence-canvas-actions button.peart-button--secondary"),
@@ -188,7 +189,7 @@ func TestSwitchingPrintsSavesTheOneBeingLeft(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var storedOnFirst, shapesBackOnFirst int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// Two prints: the first is drawn on, then left for the second without saving by hand.
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 300, 200),
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
@@ -237,7 +238,7 @@ func TestPastingAPrintKeepsTheDrawingOnThePreviousOne(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var storedOnFirst, pickerCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), app.Demo.FindingID["high"], app.Demo.Admin, 300, 200),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -278,7 +279,7 @@ func TestClosingKeepsTheCanvasOpenWhenTheSaveFails(t *testing.T) {
 		Shapes     int    `json:"shapes"`
 		Error      string `json:"error"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 300, 200),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -341,7 +342,7 @@ func TestDeletingTheOpenPrintStillClosesTheCanvas(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var canvasGone bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), app.Demo.FindingID["low"], app.Demo.Admin, 300, 200),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),

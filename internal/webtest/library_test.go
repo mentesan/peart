@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -47,7 +48,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -63,7 +64,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 
 	const originalTitle = "Reflected XSS in search box"
 	var drawerOpenBeforeClick, drawerOpenAfterClick bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/library.html"]`),
 		chromedp.WaitVisible(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
@@ -93,7 +94,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	}
 
 	const editedTitle = "Stored XSS in profile bio"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// Exactly one row exists at this point (the item just created), so its own single "Edit"
 		// button is unambiguous by position.
 		ClickWhenStill(`peart-library-list tbody button`),
@@ -109,7 +110,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	}
 
 	var tableHTML string
-	if err := chromedp.Run(ctx, chromedp.OuterHTML("peart-library-list", &tableHTML, chromedp.ByQuery)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.OuterHTML("peart-library-list", &tableHTML, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (read library list): %v", err)
 	}
 	if strings.Contains(tableHTML, originalTitle) {
@@ -141,7 +142,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	// library picker inside it -- ever appears. Since task 13.3 removed the toggle that used to hide
 	// this form, it is already visible once the page loads, with no click needed to reveal it.
 	var findingCreateHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		ClickWhenStill(`a[href^="/engagement.html?id="]`),
@@ -197,7 +198,7 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -217,7 +218,7 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 	var isWide bool
 	var longFieldCount int
 	var titleWidth, executiveSummaryWidth float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
 		ClickWhenStill(`peart-library-list .peart-list-toolbar button`),
 		chromedp.WaitVisible(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
@@ -299,7 +300,7 @@ func TestDeleteLibraryItemOverBrowser(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var deleteButtonInCreateDrawer bool
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/library.html"),
@@ -322,7 +323,7 @@ func TestDeleteLibraryItemOverBrowser(t *testing.T) {
 		t.Error("the create drawer offers a Delete button; it should only ever appear in the edit drawer")
 	}
 
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		// Exactly one row exists, so its own single "Edit" button is unambiguous by position, the
 		// same reasoning TestCreateEditLibraryItemAndUseInFindingOverBrowser already uses.
 		ClickWhenStill(`peart-library-list tbody button`),

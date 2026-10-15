@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -90,7 +91,7 @@ func nextPaint() chromedp.Action {
 func lastFrames(ctx context.Context) string {
 	var raw string
 	// Best effort on a run that already failed; an unreadable page leaves the message without it.
-	_ = chromedp.Run(ctx, chromedp.Evaluate(`JSON.stringify((window.__peartFrames ?? []).slice(-8))`, &raw))
+	_ = browserrun.Run(ctx, chromedp.Evaluate(`JSON.stringify((window.__peartFrames ?? []).slice(-8))`, &raw))
 	return raw
 }
 
@@ -149,7 +150,7 @@ func TestFindingMappingsCardNeverShowsThePreviousFindingWhileTheNextLoads(t *tes
 
 	var before mappingFrame
 	var frames []mappingFrame
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -248,7 +249,7 @@ func TestFindingMappingsCardIgnoresAnAnswerForTheFindingAlreadyLeft(t *testing.T
 	hold := newRequestHold(bctx)
 
 	var frames []mappingFrame
-	if err := chromedp.Run(bctx,
+	if err := browserrun.Run(bctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -300,7 +301,7 @@ func TestFindingMappingsCardIgnoresAFailureForTheFindingAlreadyLeft(t *testing.T
 	hold := newRequestHold(ctx)
 
 	var frames []mappingFrame
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -358,7 +359,7 @@ func TestFindingMappingsCardReloadsWhenReturningBeforeTheNextFindingAnnounced(t 
 	hold := newRequestHold(ctx)
 
 	var first, returned []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -428,7 +429,7 @@ func TestFindingMappingsCardStaysFilledWhileALinkChangeLoads(t *testing.T) {
 
 	var before, after []string
 	var frames []mappingFrame
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -555,7 +556,7 @@ func TestExcludingAMappingUpdatesComplianceWithoutAReload(t *testing.T) {
 
 	var shownBefore, shownAfter []string
 	var samePage bool
-	if err := chromedp.Run(bctx,
+	if err := browserrun.Run(bctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),

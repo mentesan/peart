@@ -12,6 +12,7 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -160,7 +161,7 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var chips []mappingChip
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
 		chromedp.Evaluate(mappingChipsExpr, &chips),
 	); err != nil {
@@ -187,7 +188,7 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 	// and a condition put the wrong way round would hide it here too, which the curation below would
 	// otherwise report as a TypeError from this file's own JavaScript.
 	var formOnScreen bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`!!document.querySelector(".peart-finding-form .peart-finding-mapping-form")`,
 			&formOnScreen),
 	); err != nil {
@@ -199,7 +200,7 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 	}
 
 	var added string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(addMappingExpr("cwe", "CWE-20", "Improper Input Validation"), &added, awaitPromise),
 		chromedp.Evaluate(mappingChipsExpr, &chips),
 	); err != nil {
@@ -242,7 +243,7 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 	}
 
 	// A second one, then remove the first: removal must take away exactly what was named.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(addMappingExpr("cwe", "CWE-116", "Improper Encoding or Escaping of Output"), &added, awaitPromise),
 	); err != nil {
 		t.Fatalf("chromedp.Run (add CWE-116): %v", err)
@@ -252,7 +253,7 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 	}
 
 	var removed string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`(async () => {
 			const chip = Array.from(document.querySelectorAll(".peart-finding-mapping-chip"))
 				.find((c) => c.querySelector("b").textContent.trim() === "CWE-20");
@@ -309,7 +310,7 @@ func TestMappingCardRefusesAnEmptyCodeBeforeCalling(t *testing.T) {
 	var errorText string
 	var chipCount int
 	mappingRequests := countMappingRequests(ctx)
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
 		chromedp.Evaluate(`(async () => {
 			const form = document.querySelector(".peart-finding-mapping-form");
@@ -362,7 +363,7 @@ func TestMappingCardOffersOnlyTheFourAcceptedTaxonomies(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var values []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
 		chromedp.Evaluate(`Array.from(
 			document.querySelectorAll(".peart-finding-mapping-form select option")
@@ -439,7 +440,7 @@ func TestMappingCurationIsHiddenWhileCreating(t *testing.T) {
 	var controls int
 	var note string
 	var chips []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -513,7 +514,7 @@ func TestMappingCardShowsOneChipWhenCuratedMatchesInherited(t *testing.T) {
 	// CWE-79 is one of the fixture technique's own mappings, so this collides on purpose.
 	var added string
 	var chips []mappingChip
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
 		chromedp.Evaluate(addMappingExpr("cwe", "CWE-79", "XSS refletido no campo de busca"), &added, awaitPromise),
 		chromedp.Evaluate(mappingChipsExpr, &chips),

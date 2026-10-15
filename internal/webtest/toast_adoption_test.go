@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -64,7 +65,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 	// click into a summary "Edit" button is needed any more either -- the drawer opens straight into
 	// the form, so OpenEngagementEdit's own wait already means the title input is on screen.
 	var saveToastText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
@@ -99,7 +100,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 	// rather than navigating away, so the toast is actually observable -- a real representative of
 	// "form create," not a stand-in chosen just to make the test pass.
 	var createToastText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
 		ClickWhenStill(`peart-client-list .peart-list-toolbar button.peart-button--primary`),
@@ -118,7 +119,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 
 	// Phase 3: a delete with no <form> (client) raises a success toast.
 	var deleteToastText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// A fresh navigation, not just reusing the page phase 2 already has open: peart-toaster's own
 		// _toasts is an array (more than one can stack on screen at once, a success toast dismissing
 		// itself only after DISMISS_MS), so without this a stale, still-visible phase 2 "created" toast
@@ -141,7 +142,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 	// Phase 4: that same delete, against a client that still has an engagement, raises an error
 	// toast (store.ErrClientHasEngagements) -- the "sem formulário" failure path.
 	var errorToastText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickClientDeleteButton(demoClient.DisplayName),
 		chromedp.WaitVisible(".peart-toast--error", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--error .peart-toast-message", &errorToastText, chromedp.ByQuery),

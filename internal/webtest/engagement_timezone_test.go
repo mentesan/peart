@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestEngagementTimezoneIsChosenNotTyped is criterion 5 of task
@@ -31,7 +32,7 @@ func TestEngagementTimezoneIsChosenNotTyped(t *testing.T) {
 	const field = `peart-engagement-detail select[name="timezone"]`
 
 	var offered int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
@@ -47,7 +48,7 @@ func TestEngagementTimezoneIsChosenNotTyped(t *testing.T) {
 			" measuring a hand-kept copy of it", offered)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		selectOptionByText(field, zone),
 		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
 		WaitFor("the save to come back", `(() => {

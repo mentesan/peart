@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -39,7 +40,7 @@ func TestPortalFindingsListShowsEveryPage(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var rows int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("every published finding to be on the screen", fmt.Sprintf(`(() => {

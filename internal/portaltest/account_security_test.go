@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -80,7 +81,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 
 	// Steady state before activation: the disabled hint and an "activate" button, no "deactivate".
 	var disabledHintText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/account.html"),
 		chromedp.WaitVisible(`.peart-login-card`, chromedp.ByQuery),
@@ -94,7 +95,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 
 	// Begin activation: click, get a QR/provisioning URI, no write yet.
 	var provisioningURI string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(`.peart-login-card button.peart-button--primary`),
 		chromedp.WaitVisible(`#account-totp-code`, chromedp.ByQuery),
 		chromedp.Text(`.peart-setup-secret`, &provisioningURI, chromedp.ByQuery),
@@ -105,7 +106,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 
 	// Confirm with a real, freshly computed code: the account switches to enabled.
 	var enabledHintText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.SendKeys(`#account-totp-code`, auth.GenerateTOTP(secret, time.Now()), chromedp.ByQuery),
 		webtest.ClickWhenStill(`.peart-login-card button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-login-card button.peart-button--secondary`, chromedp.ByQuery),
@@ -119,13 +120,13 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 
 	// The login flow now requires the second step for this exact account -- proof this really
 	// persisted, not just an optimistic client-side flip of _totpEnabled.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/login.html"),
 	); err != nil {
 		t.Fatalf("chromedp.Run (navigate to login): %v", err)
 	}
 	var urlAfterFullLogin string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		CompleteTotpLoginViaUI(app.BaseURL(), email, password, secret),
 		chromedp.Location(&urlAfterFullLogin),
 	); err != nil {
@@ -138,7 +139,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 	// Deactivate: window.confirm is overridden to auto-accept, the same technique
 	// internal/webtest's own TestDeleteClientOverBrowser uses for a comparable confirm-gated action.
 	var disabledHintTextAgain string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/account.html"),
 		chromedp.WaitVisible(`.peart-login-card button.peart-button--secondary`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
@@ -155,7 +156,7 @@ func TestAccountSecurityActivateThenDeactivateTOTPOverBrowser(t *testing.T) {
 
 	// A fresh login is password-only again.
 	var urlAfterPasswordOnlyLogin string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), email, password),
 		chromedp.Location(&urlAfterPasswordOnlyLogin),
 	); err != nil {
@@ -179,7 +180,7 @@ func TestAccountSecurityActivationFailsWithWrongCode(t *testing.T) {
 	cookie := app.LoginCookie(t, email, password)
 
 	var errorText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/account.html"),
 		chromedp.WaitVisible(`.peart-login-card button.peart-button--primary`, chromedp.ByQuery),
@@ -197,7 +198,7 @@ func TestAccountSecurityActivationFailsWithWrongCode(t *testing.T) {
 	}
 
 	var urlAfterLogin string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), email, password),
 		chromedp.Location(&urlAfterLogin),
 	); err != nil {
@@ -223,7 +224,7 @@ func TestAccountSecurityActivateWithoutSessionFails(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var statusNoCSRF int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// /login.html, not "/", for the reason TestEvidenceRenditionRequiresSession's own comment
 		// gives at length: the root with no session redirects itself to the login page, and the
 		// evaluation below races that. This test wants a same-origin document with no session, and the
@@ -242,7 +243,7 @@ func TestAccountSecurityActivateWithoutSessionFails(t *testing.T) {
 	}
 
 	var statusWithCSRFNoSession int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(
 			`fetch("`+apiPrefix+`/healthz").then(() => {
 				const m = document.cookie.match(/peart_portal_csrf=([^;]+)/);

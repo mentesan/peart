@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // assertUploadTriggerIsFocusableButton is task A11Y-FILE-TRIGGERS's own shared proof, run against
@@ -20,7 +21,7 @@ import (
 func assertUploadTriggerIsFocusableButton(t *testing.T, ctx context.Context, sel, wantText string) {
 	t.Helper()
 	var tagName, text, focusedTagName string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).tagName`, sel), &tagName),
 		chromedp.Text(sel, &text, chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
@@ -56,7 +57,7 @@ func TestUploadTriggerButtonsAreFocusableNotLabelsOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/profile.html"),
 		chromedp.WaitVisible(`.profile-avatar`, chromedp.ByQuery),
@@ -65,7 +66,7 @@ func TestUploadTriggerButtonsAreFocusableNotLabelsOverBrowser(t *testing.T) {
 	}
 	assertUploadTriggerIsFocusableButton(t, ctx, ".profile-avatar button:first-of-type", "Upload avatar")
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementSettings(),
 		chromedp.WaitReady(`peart-engagement-detail #engagement-cover-image-upload`, chromedp.ByQuery),
@@ -75,7 +76,7 @@ func TestUploadTriggerButtonsAreFocusableNotLabelsOverBrowser(t *testing.T) {
 	assertUploadTriggerIsFocusableButton(t, ctx,
 		"peart-engagement-detail .installation-settings-image button:first-of-type", "Upload")
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/users.html"),
 		chromedp.WaitVisible(`peart-user-list table`, chromedp.ByQuery),
 		chromedp.WaitReady(`peart-user-list input[type="file"]`, chromedp.ByQuery),

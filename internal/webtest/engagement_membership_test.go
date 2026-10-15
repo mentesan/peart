@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -62,7 +63,7 @@ func TestMembersSeeTheEngagementAndANonMemberDoesNot(t *testing.T) {
 	} {
 		t.Run(member.name+" sees it", func(t *testing.T) {
 			var links int
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), member.user),
 				chromedp.Navigate(app.BaseURL()+"/"),
 				WaitFor("the engagement to be listed for a member",
@@ -76,7 +77,7 @@ func TestMembersSeeTheEngagementAndANonMemberDoesNot(t *testing.T) {
 					links)
 			}
 
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 				WaitFor("the engagement dashboard to load for a member",
 					`(() => {
@@ -93,7 +94,7 @@ func TestMembersSeeTheEngagementAndANonMemberDoesNot(t *testing.T) {
 
 	t.Run("the non-member does not", func(t *testing.T) {
 		var links int
-		if err := chromedp.Run(ctx,
+		if err := browserrun.Run(ctx,
 			LoginAs(app.BaseURL(), outsider),
 			chromedp.Navigate(app.BaseURL()+"/"),
 			// Waiting for the portfolio to finish rather than for an absence: a count read before
@@ -115,7 +116,7 @@ func TestMembersSeeTheEngagementAndANonMemberDoesNot(t *testing.T) {
 				" membership is what scopes visibility", links)
 		}
 
-		if err := chromedp.Run(ctx,
+		if err := browserrun.Run(ctx,
 			chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 			WaitFor("the engagement dashboard to refuse the non-member",
 				`(() => {
@@ -161,7 +162,7 @@ func TestAdminAssignsMembersAndLeadInOneRequest(t *testing.T) {
 	leadRadio := row + ` input[type="radio"]`
 
 	var radioDisabledBeforeChecking bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementMembers(),
@@ -180,7 +181,7 @@ func TestAdminAssignsMembersAndLeadInOneRequest(t *testing.T) {
 	// that cannot pass early: the checkbox and the radio are already in their final state the
 	// instant they are clicked, so waiting on them would prove the clicks landed and nothing about
 	// the request. The team card behind the drawer is rendered from what the server returned.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(checkbox),
 		ClickWhenStill(leadRadio),
 		ClickWhenStill(`dialog[data-section="members"][open] button[data-action="save-members"]`),

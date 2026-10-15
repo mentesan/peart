@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -67,7 +68,7 @@ func TestPortfolioDashboardShowsAdoptedMethodologyOverBrowser(t *testing.T) {
 
 	var adoptedLabel, adoptedTitleAttr string
 	var unadoptedLabel any
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-engagements-card`, chromedp.ByQuery),
@@ -99,7 +100,7 @@ func TestPortfolioDashboardShowsAdoptedMethodologyOverBrowser(t *testing.T) {
 
 	// Sanity: the client name -- the label this one follows -- is still there too, unaffected.
 	var rowText string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		chromedp.Text(`.peart-portfolio-eng-client`, &rowText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read client): %v", err)

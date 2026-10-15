@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestEditClientOverBrowser is task 14.2's own required proof: PATCH /clients/{id} existed, tested,
@@ -37,7 +38,7 @@ func TestEditClientOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -53,7 +54,7 @@ func TestEditClientOverBrowser(t *testing.T) {
 
 	const newName = "Acme Consultoria Renomeada"
 	const newNotes = "Cliente reativado após revisão de contrato."
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/clients.html"]`),
 		// The row's own first button is "Editar" (client-list.js's own _renderRow order: Editar, Logo,
@@ -73,7 +74,7 @@ func TestEditClientOverBrowser(t *testing.T) {
 
 	// The edit row's own submit reloads the whole list (this._load()); polling its own text content
 	// waits for that round trip to finish, rather than assuming the click alone was enough.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Poll(`document.querySelector("peart-client-list")?.textContent.includes(`+
 			"`"+newName+"`"+`)`, nil),
 	); err != nil {
@@ -81,7 +82,7 @@ func TestEditClientOverBrowser(t *testing.T) {
 	}
 
 	var tableHTML string
-	if err := chromedp.Run(ctx, chromedp.OuterHTML("peart-client-list", &tableHTML, chromedp.ByQuery)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.OuterHTML("peart-client-list", &tableHTML, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (read table): %v", err)
 	}
 	if !strings.Contains(tableHTML, newName) {
@@ -92,7 +93,7 @@ func TestEditClientOverBrowser(t *testing.T) {
 	// PATCH /clients/{id} (not just display_name, which the table would show either way) is to read
 	// it back from the API directly.
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(
 			`fetch("/api/v1/clients", { credentials: "same-origin" }).then((r) => r.text())`,
 			&body,
@@ -123,7 +124,7 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -140,7 +141,7 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 	}
 
 	const disposableName = "Cliente Descartável"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
 		ClickWhenStill(`peart-client-list .peart-list-toolbar button.peart-button--primary`),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
@@ -157,7 +158,7 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 	// Matched by its own row's text, not a positional selector: newLoginTestServer already seeds
 	// one client ("Acme"), so a positional "first button" would be ambiguous the moment row order
 	// is not what the test expects.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		ClickRowButton("peart-client-list table tbody tr", disposableName, "Delete"),
 		chromedp.Poll(fmt.Sprintf(

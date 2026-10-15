@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // dashboardState is what one read of the rendered dashboard tells us, so a single evaluate answers
@@ -44,7 +45,7 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var state dashboardState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-kpis", chromedp.ByQuery),
@@ -127,7 +128,7 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 	// peart-engagement-detail's h2/h3 already means the title input is on screen too.
 	const newTitle = "Renomeado pelo drawer"
 	var headingAfterSave string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`.peart-drawer[open] input[name="title"]`, newTitle),
@@ -169,7 +170,7 @@ func TestEngagementDashboardHeroCompactedToOneMetaLine(t *testing.T) {
 	var subLineCount int
 	var chipsLineCount int
 	var chipsText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-hero-chips", chromedp.ByQuery),
@@ -220,7 +221,7 @@ func TestEngagementEditDrawerResetsOnReopenOverBrowser(t *testing.T) {
 	const untypedJunk = "Rascunho não salvo, nunca deveria sobreviver a um reopen"
 
 	var originalTitle string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		// First open already lands on the form (the admin default this same task establishes) --
@@ -240,7 +241,7 @@ func TestEngagementEditDrawerResetsOnReopenOverBrowser(t *testing.T) {
 	}
 
 	var titleAfterReopen string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(titleSel, chromedp.ByQuery),
 		chromedp.Value(titleSel, &titleAfterReopen, chromedp.ByQuery),
@@ -262,7 +263,7 @@ func TestEngagementEditDrawerResetsOnReopenOverBrowser(t *testing.T) {
 
 	// Do it again: the fix has to hold on the second reopen too, not just reset a one-shot flag the
 	// first reopen already consumed.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(titleSel, untypedJunk),
 		ClickWhenStill(`dialog[data-section="edit"] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
@@ -294,7 +295,7 @@ func TestEngagementDrawersAreFocusedAndFitTheirPanel(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-kpis", chromedp.ByQuery),
@@ -311,7 +312,7 @@ func TestEngagementDrawersAreFocusedAndFitTheirPanel(t *testing.T) {
 			Overflows   bool   `json:"overflows"`
 			OpenDrawers int    `json:"openDrawers"`
 		}
-		if err := chromedp.Run(ctx,
+		if err := browserrun.Run(ctx,
 			OpenEngagementDrawer(section),
 			chromedp.Evaluate(`(() => {
 				const drawer = document.querySelector("dialog.peart-drawer[open]");
@@ -345,7 +346,7 @@ func TestEngagementDrawersAreFocusedAndFitTheirPanel(t *testing.T) {
 
 	// Closing before the next one, since these are three dialogs over the same surface and only one
 	// is ever meant to be modal at a time.
-	if err := chromedp.Run(ctx, ClickWhenStill(`dialog.peart-drawer[open] .peart-drawer-close`),
+	if err := browserrun.Run(ctx, ClickWhenStill(`dialog.peart-drawer[open] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog.peart-drawer[open]`, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (close assets drawer): %v", err)
 	}
@@ -353,7 +354,7 @@ func TestEngagementDrawersAreFocusedAndFitTheirPanel(t *testing.T) {
 	// The danger zone appears only once _loadSession resolves and says administrator, which is
 	// fire-and-forget inside the editing surface -- so this waits for it rather than reading whatever
 	// the first paint after opening happened to hold.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementSettings(),
 		chromedp.Poll(`document.querySelector("dialog.peart-drawer[open] .peart-danger-zone") !== null`, nil),
 	); err != nil {

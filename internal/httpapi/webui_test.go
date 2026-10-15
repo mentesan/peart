@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 )
@@ -351,7 +352,7 @@ func TestWebUIShellHasNoCSPViolations(t *testing.T) {
 		}
 	})
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		log.Enable(),
 		chromedp.Navigate(srv.URL),
 		chromedp.WaitReady("body"),
@@ -445,7 +446,7 @@ func TestBaseElementRendersLightDOM(t *testing.T) {
 	})
 
 	var result fixtureProbeResult
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		log.Enable(),
 		chromedp.Navigate(srv.URL+"/fixture.html"),
 		chromedp.Evaluate(fixtureProbeExpr, &result, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {

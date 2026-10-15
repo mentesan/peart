@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -74,7 +75,7 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	// input[name="title"] is unique to that element's own edit section (_renderEditSection) -- the
 	// new-asset form elsewhere on the dashboard shares .peart-admin-create-form but uses name="name".
 	var editFormVisible, noticeVisible bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+source.ID),
 		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
@@ -96,7 +97,7 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	// dialog[data-section="settings"][open] is the drawer's own open state (a native <dialog>,
 	// showModal() reflects it); waiting on it before polling for Duplicate is what actually waits for
 	// peart-engagement-detail to have mounted, not merely for the click to have been dispatched.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`[data-drawer="settings"]`),
 		chromedp.WaitVisible(`dialog[data-section="settings"][open]`, chromedp.ByQuery),
 	); err != nil {
@@ -107,7 +108,7 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	// peart-engagement-detail's own _isAdmin gate (GET /auth/session) is what actually reveals the
 	// button, and that races the drawer's own open animation.
 	var urlAfterClone string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickFoundSeeing("the Duplicate button in the open drawer",
 			ButtonTextExpr(".peart-button--secondary", "Duplicate"),
 			RowTextsExpr(".peart-button--secondary")),
@@ -143,7 +144,7 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	// PeartEngagementDashboard#_openDrawerFromURL reads it and opens the "edit" drawer by itself. No
 	// click on [data-drawer="edit"] anywhere in this block -- that is exactly what changed.
 	var noticeText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`dialog[data-section="edit"][open] input[name="title"]`, chromedp.ByQuery),
 		chromedp.Text(`.peart-clone-notice`, &noticeText, chromedp.ByQuery),
@@ -166,7 +167,7 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	// first.
 	var preselected string
 	var findingListed bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`dialog[data-section="edit"][open] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
 		ClickWhenStill(`[data-drawer="settings"]`),
@@ -254,7 +255,7 @@ func TestEngagementDashboardAutoOpensEditDrawerFromURLOverBrowser(t *testing.T) 
 			watcher := NewWatcher(ctx, t)
 
 			var editOpen bool
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), tt.user),
 				chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagement.ID+tt.query),
 				chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),

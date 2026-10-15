@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/store"
@@ -136,7 +137,7 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var shapeListText, dirtyAfterSave string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -213,7 +214,7 @@ func TestEvidenceAnnotatorPasteFromHTMLClipboardUploads(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -253,7 +254,7 @@ func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -300,7 +301,7 @@ func TestEvidenceAnnotatorUndo(t *testing.T) {
 
 	var shapeCountAfterTwoShapes, shapeCountAfterOneUndo, shapeCountAfterTwoUndos int
 	var undoDisabledAfterExhausted bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -430,7 +431,7 @@ func TestEvidencePasteOpensCanvasDirectly(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -470,7 +471,7 @@ func TestEvidenceCollapsedByDefaultWithAlwaysAvailablePasteZone(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -519,7 +520,7 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var defaultClass, afterToggleClass string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -594,7 +595,7 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -651,7 +652,7 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -673,7 +674,7 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 
 	var pickerCount int
 	var selectedAfterB, aItemSelectedClass string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// Screenshot B: pasted while A is still selected. Auto-select must move to B.
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
@@ -699,7 +700,7 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 
 	// B has no shapes of its own yet, since it was pasted fresh: the canvas must show none.
 	var bShapeCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &bShapeCount),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read B's own shape list): %v", err)
@@ -711,7 +712,7 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 	// Switching back to A through the picker must load A's own saved shape, not B's empty one.
 	var aShapeCountAfterSwitch int
 	var bItemSelectedAfterSwitch string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item"),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &aShapeCountAfterSwitch),
@@ -747,7 +748,7 @@ func TestEvidenceAnnotationSplitComesBeforeTheFullerList(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var splitBeforeList bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -800,7 +801,7 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 		.filter(Boolean)`
 
 	var order []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -855,7 +856,7 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 
 	var annotatorInsideRecommendationColumn bool
 	var annotationFollowsActionsRow bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -919,7 +920,7 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var zoomLabel string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -955,7 +956,7 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 
 	var shapeCountBefore, shapeCountAfter int
 	var rect struct{ X, Y, W, H float64 }
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountBefore),
 		chromedp.Evaluate(`(() => {
 			const r = document.querySelector(".peart-evidence-canvas").getBoundingClientRect();
@@ -967,7 +968,7 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 
 	x1, y1 := rect.X+20, rect.Y+20
 	x2, y2 := rect.X+80, rect.Y+80
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.MouseEvent(input.MouseMoved, x1, y1),
 		chromedp.MouseEvent(input.MousePressed, x1, y1, chromedp.ButtonLeft),
 		chromedp.MouseEvent(input.MouseMoved, x2, y2),
@@ -1010,7 +1011,7 @@ func TestEvidenceAnnotatorDrawerToolbar(t *testing.T) {
 
 	var tools []string
 	var modalOpen bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -1065,7 +1066,7 @@ func TestEvidenceAnnotatorCaptionPersists(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	captionFieldSel := `dialog.peart-evidence-drawer[open] .peart-evidence-caption-field input`
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -1108,7 +1109,7 @@ func TestEvidenceAnnotatorCaptionPersists(t *testing.T) {
 	// caption GET /findings/{findingId}/evidence now returns, not anything cached client-side from
 	// the paste above.
 	var captionAfterReload string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
@@ -1149,7 +1150,7 @@ func TestEvidencePasteOpensAnnotatorDrawer(t *testing.T) {
 
 	var isDrawer, anchoredRight bool
 	var tools []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -1209,7 +1210,7 @@ func TestFindingEditorMainColumnContainsItsContent(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var overflowing []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 950),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),

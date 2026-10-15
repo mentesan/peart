@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestInvitePortalAccountFromTheClientScreenOverBrowser is the admin half of the portal invite,
@@ -35,7 +36,7 @@ func TestInvitePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -55,7 +56,7 @@ func TestInvitePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	const invitedEmail = "cliente-convidado@example.com"
 	const invitedName = "Contato do Cliente"
 	var pendingToken string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href="/clients.html"]`),
 		chromedp.WaitVisible(`peart-client-list table tbody tr`, chromedp.ByQuery),
 		// The seeded client's own edit button. The portal section is edit-only, the same gate the
@@ -94,7 +95,7 @@ func TestInvitePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	// The account it just created is listed under the same client, which is the whole point of the
 	// task: before it, the screen that created the account was the one screen unable to show it.
 	var rows string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.OuterHTML(".peart-drawer[open]", &rows, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read the drawer): %v", err)

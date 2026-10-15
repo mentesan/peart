@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -63,7 +64,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	const titleInputSel = `peart-engagement-detail input[name="title"]`
 
 	var hintAfterOpen string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
@@ -82,7 +83,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	}
 
 	var previewText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(hintSel+" summary"),
 		// No wait between the two, on purpose, and measured rather than assumed (task
 		// DRAFT-HELPER-NAMES-ITS-STEPS): opening a <details> is the element's own synchronous
@@ -100,7 +101,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	}
 
 	var hintAfterTyping string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(fieldSel, "Distribution restricted to the named recipients only."),
 		// Overriding variant's own marker: waits out the re-render the input triggers before reading.
 		chromedp.WaitReady(hintSel+` button.peart-narrative-revert`, chromedp.ByQuery),
@@ -113,7 +114,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	}
 
 	var fieldValueAfterRevert, hintAfterRevert string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(hintSel+" button.peart-narrative-revert"),
 		// _revertNarrativeField writes one reactive property, and that same property drives both the
 		// field's own value and which hint variant renders. So the inheriting variant's <details>
@@ -141,7 +142,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 
 	// Save with the field still empty (reverted): task 2a's own contract says this persists '',
 	// which means "inherit," never the installation default's own text baked in.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickClosestFormSubmit(fieldSel),
 		chromedp.WaitNotPresent(titleInputSel, chromedp.ByQuery),
 		chromedp.Reload(),
@@ -151,7 +152,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (save empty, reload, reopen): %v", err)
 	}
 	var fieldValueAfterEmptySave string
-	if err := chromedp.Run(ctx, chromedp.Value(fieldSel, &fieldValueAfterEmptySave, chromedp.ByQuery)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Value(fieldSel, &fieldValueAfterEmptySave, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (read field after empty save): %v", err)
 	}
 	if fieldValueAfterEmptySave != "" {
@@ -160,7 +161,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 
 	// Now save a real override and confirm it survives a reload too.
 	const overrideText = "Distribution restricted to the named recipients only."
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(fieldSel, overrideText),
 		clickClosestFormSubmit(fieldSel),
 		chromedp.WaitNotPresent(titleInputSel, chromedp.ByQuery),
@@ -171,7 +172,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (save override, reload, reopen): %v", err)
 	}
 	var fieldValueAfterOverrideSave string
-	if err := chromedp.Run(ctx, chromedp.Value(fieldSel, &fieldValueAfterOverrideSave, chromedp.ByQuery)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Value(fieldSel, &fieldValueAfterOverrideSave, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (read field after override save): %v", err)
 	}
 	if fieldValueAfterOverrideSave != overrideText {

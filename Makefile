@@ -58,7 +58,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -642,6 +642,33 @@ spec: spec-tool-check ## Validate the OpenAPI contracts, diff them against the r
 #
 # Only chromedp.Click: a click made with element.click() inside chromedp.Evaluate never goes through
 # coordinates, so it cannot lose the race this is about.
+.PHONY: browser-run-guard
+# Every chromedp.Run in a test file of the three browser suites goes through browserrun.Run, which
+# names the action that was in flight when a block fails (task
+# THE-ACTION-IN-FLIGHT-NAMES-ITSELF-AT-THE-DEADLINE). Without it a deadline failure arrives as one
+# line, `chromedp.Run: context deadline exceeded`, pointing at the t.Fatalf that covers five to
+# fifteen actions: twenty-two such failures across fifteen test names in thirteen of a hundred and
+# fifty gate logs, and three tasks that attacked the family by hypothesis because the datum that
+# separates them was never recorded.
+#
+# Test files only. The fourteen sites in chrome.go, steps.go and watch.go stay as they are: those are
+# helpers already running inside a context that carries the executor, several of them a chromedp.Run
+# nested inside an ActionFunc, and to this helper each of them is one action. The call inside
+# browserrun itself is the wrapper that supplies the executor and cannot be anything else.
+browser-run-guard: ## Fail on a bare chromedp.Run in a test file of the three browser suites
+	@hits=$$(grep -rn 'chromedp\.Run(' internal/webtest internal/portaltest internal/httpapi \
+		--include='*_test.go' || true); \
+	if [ -n "$$hits" ]; then \
+		echo "bare chromedp.Run in a browser-suite test (see the Makefile's 'browser-run-guard'):"; \
+		printf '%s\n' "$$hits" | sed 's/^/  /'; \
+		echo "use browserrun.Run(ctx, ...) instead, from internal/browserrun: same semantics, same"; \
+		echo "context, no new deadline, and when one action fails the error names which of them it"; \
+		echo "was, its Go type, how long it had been in flight, and what the ones before it cost."; \
+		echo "A bare chromedp.Run reports only that the block as a whole did not finish, which is"; \
+		echo "the report the ceiling family has been giving for twenty-two occurrences."; \
+		exit 1; \
+	fi
+
 .PHONY: click-guard
 click-guard: ## Fail on a bare chromedp.Click in any of the three browser suites; every click settles first
 	@hits=$$(grep -rn 'chromedp\.Click(' internal/webtest internal/portaltest internal/httpapi --include='*.go' \

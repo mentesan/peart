@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestImportBundledCatalogueOverBrowser is task 12.2's own end-to-end proof: catalogs/ ships several
@@ -30,7 +31,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -49,7 +50,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	// the bundled-catalogues-to-import section.
 	const bundledName = "PEART Web Baseline"
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/frameworks.html"]`),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
@@ -61,7 +62,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 		t.Fatalf("bundled catalogues section does not list %q:\n%s", bundledName, pageText)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickFound("bundledImportButtonExpr for "+bundledName, bundledImportButtonExpr(bundledName)),
 		// A second <table> appearing is the installation's own roster switching from the "empty"
 		// list-state to real rows -- proof the import actually landed, not only that the button was
@@ -72,7 +73,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	}
 
 	var rosterText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Text(`peart-framework-list`, &rosterText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read roster): %v", err)
@@ -102,7 +103,7 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	const bundledName = "PEART Web Baseline"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -122,7 +123,7 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 	}
 
 	const wantCode = "PWB-RECON-01"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickFound("frameworkExpandButtonExpr for "+bundledName, frameworkExpandButtonExpr(bundledName)),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, wantCode,
@@ -132,7 +133,7 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 	}
 
 	var pageText string
-	if err := chromedp.Run(ctx, chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (read page): %v", err)
 	}
 	if !strings.Contains(pageText, "Enumerate exposed hosts") {

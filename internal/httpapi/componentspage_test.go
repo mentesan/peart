@@ -9,6 +9,7 @@ import (
 	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/web"
 )
 
@@ -66,7 +67,7 @@ func TestComponentsPageHasNoCSPViolations(t *testing.T) {
 		}
 	})
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		log.Enable(),
 		chromedp.Navigate(srv.URL+"/components.html"),
 		chromedp.WaitReady("body"),
@@ -143,7 +144,7 @@ func TestComponentsPageSeverityAndListStates(t *testing.T) {
 	}
 	var got result
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(srv.URL+"/components.html"),
 		chromedp.Evaluate(componentsPageProbeExpr, &got, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)

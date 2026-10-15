@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -38,7 +39,7 @@ func TestKitViewShowsDraftAndPublishedFindingsWithEvidence(t *testing.T) {
 
 	var pageText string
 	var imgSrc string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		// Selecting the row is enough (task FINDINGS-REDESIGN): the detail pane mounts
@@ -107,7 +108,7 @@ func TestKitViewShowsDraftAndPublishedFindingsWithEvidence(t *testing.T) {
 	// (reports_test.go) is what already opens the identical drawer correctly, and is the sequence
 	// mirrored here.
 	var formatOptions string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-page-head .peart-button--primary", chromedp.ByQuery),
 		ClickWhenStill(".peart-page-head .peart-button--primary"),

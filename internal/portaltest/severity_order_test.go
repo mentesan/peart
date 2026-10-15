@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
@@ -50,7 +51,7 @@ func TestEngagementListSeverityPillsOrderedByRankOverBrowser(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var pillTexts []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-severity-badge--count`, chromedp.ByQuery),

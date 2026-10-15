@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestHTMLLangFollowsSessionLocaleNotTheStaticShell is task A11Y-LANG's own required proof:
@@ -34,7 +35,7 @@ func TestHTMLLangFollowsSessionLocaleNotTheStaticShell(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var htmlLang string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.app-header-identity`, chromedp.ByQuery),

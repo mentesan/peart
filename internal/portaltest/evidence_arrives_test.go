@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/webtest"
 )
 
@@ -55,7 +56,7 @@ func TestPortalEvidenceImageActuallyArrives(t *testing.T) {
 
 	var thumbWidth, lightboxWidth int
 	var renditionStatus int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		chromedp.WaitVisible(".peart-evidence-zoom-trigger img", chromedp.ByQuery),
@@ -85,7 +86,7 @@ func TestPortalEvidenceImageActuallyArrives(t *testing.T) {
 			" arriving, which is exactly what this screen's older test could not tell apart", thumbWidth)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(".peart-evidence-zoom-trigger"),
 		chromedp.WaitVisible(".peart-evidence-lightbox-image", chromedp.ByQuery),
 		imageArrivedExpr(".peart-evidence-lightbox-image", "the lightbox image"),

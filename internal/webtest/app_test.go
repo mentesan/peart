@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestAppSessionBridgeAuthenticatesAdminRequest proves the hard, non-browser half of App's wiring
@@ -80,7 +81,7 @@ func TestAppLoginAsAuthenticatesRealBrowserRequest(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/api/v1/engagements/"+app.Demo.EngagementID),
 		chromedp.Text("body", &body, chromedp.NodeVisible),
@@ -126,7 +127,7 @@ func TestAuthenticatedShellHasNoCSPViolations(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var at string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),

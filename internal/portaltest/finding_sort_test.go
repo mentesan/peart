@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
@@ -72,7 +73,7 @@ func TestPortalFindingsSortByClickAndReverse(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var defaultOrder, ascending, descending []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("the findings table with every seeded finding", `(() => {
@@ -143,7 +144,7 @@ func TestPortalFindingsSortSeverityIsMarkedBeforeAnyClick(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var headers []sortHeaderState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("the findings table with every seeded finding", `(() => {
@@ -199,7 +200,7 @@ func TestPortalFindingsSortSeverityClickInverts(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var before, after []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("the findings table with every seeded finding", `(() => {
@@ -253,7 +254,7 @@ func TestPortalFindingsSortSeverityReturnsToGravityFromAnotherColumn(t *testing.
 	ctx, watcher := newBrowserContext(t)
 
 	var afterTitle, afterSeverity []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("the findings table with every seeded finding", `(() => {
@@ -313,7 +314,7 @@ func TestPortalFindingsSortKeepsTheOrderAcrossAFilter(t *testing.T) {
 
 	var beforeFilter, afterFilter []string
 	var sortStillActive bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("the findings table", `(() => {
@@ -425,7 +426,7 @@ func TestPortalFindingsSortCoversEverythingTheApiReturned(t *testing.T) {
 	var rowsShown int
 	var severities []string
 	var afterSort int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("the findings table holding every published finding", fmt.Sprintf(`(() => {

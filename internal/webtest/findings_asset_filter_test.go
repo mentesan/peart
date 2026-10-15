@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -172,7 +173,7 @@ func TestFindingsListFiltersByAssetFromTheURL(t *testing.T) {
 	var rows []string
 	var chip *assetChip
 	var creating bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID+"&asset="+fx.assetID),
@@ -187,7 +188,7 @@ func TestFindingsListFiltersByAssetFromTheURL(t *testing.T) {
 		chromedp.Evaluate(`!!document.querySelector("peart-finding-create")`, &creating),
 	); err != nil {
 		var last []string
-		_ = chromedp.Run(ctx, chromedp.Evaluate(visibleDisplayIDsExpr, &last))
+		_ = browserrun.Run(ctx, chromedp.Evaluate(visibleDisplayIDsExpr, &last))
 		t.Fatalf("chromedp.Run: %v (rows on screen: %v)", err, last)
 	}
 	watcher.Assert(t)
@@ -227,7 +228,7 @@ func TestFindingsListOpensCreationAndFiltersWithBothParameters(t *testing.T) {
 
 	var creating bool
 	var rows []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID+
@@ -272,7 +273,7 @@ func TestFindingsListClearsTheAssetChipAndTheParameter(t *testing.T) {
 	var historyBefore, historyAfter int
 	var rows []string
 	var url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID+"&asset="+fx.assetID),
@@ -342,7 +343,7 @@ func TestFindingsListKeepsTheAssetFilterAcrossOtherFilters(t *testing.T) {
 
 	var afterOn, afterOff []string
 	var chipStillThere bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID+"&asset="+fx.assetID),
@@ -421,7 +422,7 @@ func TestFindingsHeaderRollupFollowsTheAssetAndNothingElse(t *testing.T) {
 		`#findings-header-filters button[aria-label$="Alta"]`
 
 	var wholeEngagement, scoped, afterSeverityOn, afterClear *headerRollupState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 
@@ -456,7 +457,7 @@ func TestFindingsHeaderRollupFollowsTheAssetAndNothingElse(t *testing.T) {
 		chromedp.Evaluate(headerRollupStateExpr, &afterClear),
 	); err != nil {
 		var last *headerRollupState
-		_ = chromedp.Run(ctx, chromedp.Evaluate(headerRollupStateExpr, &last))
+		_ = browserrun.Run(ctx, chromedp.Evaluate(headerRollupStateExpr, &last))
 		t.Fatalf("chromedp.Run: %v (header now: %+v)", err, last)
 	}
 	watcher.Assert(t)
@@ -518,7 +519,7 @@ func TestCockpitFindingsCounterLinksToTheSameNumber(t *testing.T) {
 
 	var href, cockpitCount, findingsCount string
 	var headerIsLink bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+fx.engagementID+"&asset="+fx.assetID),
@@ -592,7 +593,7 @@ func TestWaitForRowsGivesUpSayingWhatWasOnScreen(t *testing.T) {
 
 	var rows []string
 	began := time.Now()
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),

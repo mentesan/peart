@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -33,7 +34,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -53,7 +54,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 	}
 
 	var titleValue string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Value(`input[name="title"]`, &titleValue, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read title): %v", err)
@@ -64,7 +65,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 
 	const realTitle = "Reflected XSS in the search box"
 	var finalURL, titleAfterSubmit string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// The paste opened the markup drawer over the form (task EDITOR-ADJUST); finishing the finding
 		// means coming back out of it first, which is also what a person does.
 		CloseEvidenceDrawer(),
@@ -103,7 +104,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 
 	var headerText string
 	var evidenceItemCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-header", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-header", &headerText, chromedp.ByQuery),

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // mappingFormExpr reads the curation row's own suggestion wiring: whether the code input points at a
@@ -91,7 +92,7 @@ func TestCweSuggestionsAreOfferedUnderTheCweTaxonomy(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var underCwe, underOwasp, underCapec *mappingForm
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openMappingCuration(app.BaseURL(), app.Demo.FindingID["high"], app.Demo.Admin),
 		// cwe is the taxonomy the row opens on.
 		chromedp.Evaluate(mappingFormExpr, &underCwe),
@@ -169,7 +170,7 @@ func TestPickingACweSuggestionFillsTheTitleWithoutOverwriting(t *testing.T) {
 
 	const ownWording = "Validação de entrada ausente no parâmetro de busca"
 	var filled, kept, freeText, partial *mappingForm
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openMappingCuration(app.BaseURL(), app.Demo.FindingID["medium"], app.Demo.Admin),
 
 		// Empty label: picking a suggestion brings its title.
@@ -234,7 +235,7 @@ func TestCweSuggestionTitlesMatchTheShippedList(t *testing.T) {
 		Title string `json:"title"`
 	}
 	var rendered *mappingForm
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openMappingCuration(app.BaseURL(), app.Demo.FindingID["low"], app.Demo.Admin),
 		chromedp.Evaluate(`(async () => (await import("/js/cwe-suggestions.js")).CWE_SUGGESTIONS)()`,
 			&shipped, awaitPromise),

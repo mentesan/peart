@@ -15,6 +15,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // sampleAvatarPNGFile writes a small, real PNG to a file under t.TempDir() and returns its path --
@@ -56,7 +57,7 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -70,7 +71,7 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/users.html"]`),
 		chromedp.WaitVisible(`peart-user-list table`, chromedp.ByQuery),
@@ -87,7 +88,7 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 
 	// The upload trigger is a <button> too now, sharing the same tbody cell as the remove button --
 	// :last-of-type is what still picks remove specifically, the second of the two.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`peart-user-list tbody button:last-of-type`),
 		chromedp.WaitNotPresent(`peart-user-list img.peart-avatar-thumb`, chromedp.ByQuery),
 	); err != nil {

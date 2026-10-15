@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -171,7 +172,7 @@ func TestCreateEngagementWithFirstAssetAndMethodologyOverBrowser(t *testing.T) {
 
 	var landed string
 	var sawOutcome bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openCreateDialog(app),
 		setInputValue(`#portfolio-create-title`, "Engajamento com escopo"),
 		setInputValue(`#portfolio-create-asset-name`, "alvo-inicial.exemplo.test"),
@@ -230,7 +231,7 @@ func TestCreateEngagementWithNothingElseStillWorksOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openCreateDialog(app),
 		setInputValue(`#portfolio-create-title`, "Engajamento sem escopo ainda"),
 		submitCreateDialog(),
@@ -278,7 +279,7 @@ func TestCreateEngagementHalfAnAssetIsRefusedOverBrowser(t *testing.T) {
 
 	// Name with no kind.
 	var nameOnlyError string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openCreateDialog(app),
 		setInputValue(`#portfolio-create-title`, "Meio ativo, so o nome"),
 		setInputValue(`#portfolio-create-asset-name`, "alvo.exemplo.test"),
@@ -307,7 +308,7 @@ func TestCreateEngagementHalfAnAssetIsRefusedOverBrowser(t *testing.T) {
 
 	// Kind with no name, in the same dialog: clear the name and choose a kind.
 	var kindOnlyError string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`#portfolio-create-asset-name`, ""),
 		selectValue(`#portfolio-create-asset-kind`, "api"),
 		submitCreateDialog(),
@@ -357,7 +358,7 @@ func TestCreateEngagementPartialFailureStaysAndReportsOverBrowser(t *testing.T) 
 	watcher := NewWatcher(ctx, t)
 
 	var outcomeText, at string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openCreateDialog(app),
 		setInputValue(`#portfolio-create-title`, "Engajamento com ativo recusado"),
 		setInputValue(`#portfolio-create-asset-name`, "alvo.exemplo.test"),
@@ -397,7 +398,7 @@ func TestCreateEngagementPartialFailureStaysAndReportsOverBrowser(t *testing.T) 
 
 	// 4c: the dialog is a report now, and a second submit creates nothing.
 	afterFirst := countEngagements(t, app)
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`(() => {
 			const dlg = document.querySelector("dialog.peart-portfolio-create-dialog[open]");
 			const submit = dlg && dlg.querySelector('button[type="submit"]');
@@ -420,7 +421,7 @@ func TestCreateEngagementPartialFailureStaysAndReportsOverBrowser(t *testing.T) 
 
 	// 4d: the way out leads to the engagement that does exist.
 	var landed string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`.peart-portfolio-create-outcome-go`),
 		WaitFor("the created engagement's own dashboard", `(() => ({
 			done: window.location.pathname === "/engagement.html",
@@ -453,7 +454,7 @@ func TestCreateEngagementDismissedAfterPartialFailureShowsItOverBrowser(t *testi
 	watcher := NewWatcher(ctx, t)
 
 	const title = "Engajamento que some da lista"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openCreateDialog(app),
 		setInputValue(`#portfolio-create-title`, title),
 		setInputValue(`#portfolio-create-asset-name`, "alvo.exemplo.test"),

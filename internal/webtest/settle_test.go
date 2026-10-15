@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // installProbeControl puts a control of the test's own on the page, disabled, and enables it after a
@@ -72,7 +73,7 @@ func TestClickWhenStillWaitsForADisabledControlToEnable(t *testing.T) {
 			var installed bool
 			var clicks int
 			var stillDisabled bool
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 				chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -227,7 +228,7 @@ func TestClickWhenStillSaysWhatItSawWhenItGivesUp(t *testing.T) {
 			defer cancel()
 
 			var installed bool
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 				chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -240,7 +241,7 @@ func TestClickWhenStillSaysWhatItSawWhenItGivesUp(t *testing.T) {
 			}
 
 			began := time.Now()
-			err := chromedp.Run(ctx, ClickWhenStill(stuckProbeSel))
+			err := browserrun.Run(ctx, ClickWhenStill(stuckProbeSel))
 			took := time.Since(began)
 
 			if err == nil {
@@ -285,7 +286,7 @@ func TestWaitForDocumentLangSaysWhatItSawWhenItGivesUp(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -296,7 +297,7 @@ func TestWaitForDocumentLangSaysWhatItSawWhenItGivesUp(t *testing.T) {
 	began := time.Now()
 	// A locale this installation does not have, so the wait is one nothing can satisfy -- the state a
 	// reload that never lands leaves the page in.
-	err := chromedp.Run(ctx, WaitForDocumentLang("zz-ZZ"))
+	err := browserrun.Run(ctx, WaitForDocumentLang("zz-ZZ"))
 	took := time.Since(began)
 
 	if err == nil {
@@ -358,7 +359,7 @@ func TestClickWhenStillFailsWhenTheClickLandsOnSomethingElse(t *testing.T) {
 
 	var installed bool
 	var topAtCentre string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -377,10 +378,10 @@ func TestClickWhenStillFailsWhenTheClickLandsOnSomethingElse(t *testing.T) {
 			"reached the state it is about", topAtCentre)
 	}
 
-	err := chromedp.Run(ctx, ClickWhenStill(coveredProbeSel))
+	err := browserrun.Run(ctx, ClickWhenStill(coveredProbeSel))
 
 	var clicks int
-	if readErr := chromedp.Run(ctx, chromedp.Evaluate(`window.__peartCoveredClicks`, &clicks)); readErr != nil {
+	if readErr := browserrun.Run(ctx, chromedp.Evaluate(`window.__peartCoveredClicks`, &clicks)); readErr != nil {
 		t.Fatalf("reading the target's own click count: %v", readErr)
 	}
 	if clicks != 0 {
@@ -443,7 +444,7 @@ func TestClickWhenStillAcceptsAClickThatArrivesThroughItsLabel(t *testing.T) {
 
 	var installed, checkedBefore, checkedAfter bool
 	var topAtCentre string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),

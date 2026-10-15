@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -54,7 +55,7 @@ func TestCockpitTechniqueFindingsListScopedToTechnique(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var cardHTML string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
@@ -121,7 +122,7 @@ func TestCockpitTechniqueFindingsRowOpensEditDrawerAndReloadsOnClose(t *testing.
 	var editorFindingID string
 	var hasCreatePanel bool
 	var startingURL string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
@@ -163,7 +164,7 @@ func TestCockpitTechniqueFindingsRowOpensEditDrawerAndReloadsOnClose(t *testing.
 	}
 
 	var listHTML string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotPresent(`dialog.peart-drawer--finding[open]`, chromedp.ByQuery),
 		chromedp.Poll(`document.querySelectorAll(".peart-cockpit-technique-finding-item").length === 2`, nil),
@@ -212,7 +213,7 @@ func TestCockpitTechniqueFindingsDeleteStaysInCockpit(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var urlAfterDelete string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),

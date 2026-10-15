@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestEngagementDetailEditAndPersistOverBrowser is task 12.1's own end-to-end proof for the
@@ -30,7 +31,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -49,7 +50,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	// Task ENGAGEMENT-EDIT-DRAWER-RESET: the drawer opens straight into the form now, so there is no
 	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means the
 	// title input is on screen.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href^="/engagement.html?id="]`),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
@@ -69,7 +70,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	// by task ENGAGEMENT-EDIT-DRAWER-RESET (that only resets state on a real reopen, i.e. close then
 	// open again, never on a call that finds the drawer already open).
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementEdit(),
 		chromedp.Text(`peart-engagement-detail`, &pageText, chromedp.ByQuery),
 	); err != nil {
@@ -89,7 +90,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	// <option> labels list "In progress" regardless of which one is actually selected, so a plain
 	// textContent check on the form would pass even for the wrong status.
 	var url string
-	if err := chromedp.Run(ctx, chromedp.Location(&url)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Location(&url)); err != nil {
 		t.Fatalf("chromedp.Run (read url): %v", err)
 	}
 	// The <h2> alone is not enough to wait on here: it renders unconditionally, summary or form
@@ -100,7 +101,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	selectStatusSelected := `(document.querySelector(` +
 		`'peart-engagement-detail select[name="status"] option:checked')?.textContent.trim() ?? "")`
 	var selectedStatusAfterReload string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(url),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail select[name="status"]`, chromedp.ByQuery),
@@ -134,7 +135,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -153,7 +154,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	// the report locale select is on screen.
 	const selector = `peart-engagement-detail select[name="report_locale"]`
 	var optionsText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href^="/engagement.html?id="]`),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(selector, chromedp.ByQuery),
@@ -187,7 +188,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	// OpenEngagementDrawer only clicks its trigger when the dialog is closed) -- task
 	// ENGAGEMENT-EDIT-DRAWER-RESET's own resetForReopen() never runs, so the "Português (Brasil)"
 	// selection just made survives untouched into the submit below.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		selectOptionByText(selector, "Português (Brasil)"),
 		OpenEngagementEdit(),
 		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
@@ -201,7 +202,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	// second render of the edit form costs more than half of this package's own 60s per-test
 	// budget (BrowserTestTimeout) to prove the same thing one fetch does.
 	var saved string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`(async () => {
 			const id = new URLSearchParams(location.search).get("id");
 			const res = await fetch("/api/v1/engagements/" + id, { credentials: "same-origin" });
@@ -238,7 +239,7 @@ func TestEngagementDetailAssetsTableFollowsHeadingDirectly(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var tablePreviousIsHeading bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementAssets(),
@@ -273,7 +274,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -291,7 +292,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	}
 
 	const assetName = "app.example.com"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementAssets(),
 		setInputValue(`peart-engagement-detail input[name="name"]`, assetName),
 		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
@@ -301,7 +302,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	}
 
 	const editedAssetName = "app2.example.com"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementAssets(),
 		ClickWhenStill(`peart-engagement-detail tbody button`),
 		chromedp.WaitVisible(`peart-engagement-detail tbody input[name="name"]`, chromedp.ByQuery),
@@ -313,7 +314,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	}
 
 	var tableHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementAssets(),
 		chromedp.OuterHTML(`peart-engagement-detail`, &tableHTML, chromedp.ByQuery),
 	); err != nil {
@@ -326,7 +327,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	// window.confirm blocks chromedp's own event loop until answered; patching it to auto-accept is
 	// the standard way to drive a native confirmation dialog from a test, the same as choosing not
 	// to wire up CDP's own Page.handleJavaScriptDialog for a single, simple yes/no prompt.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		OpenEngagementAssets(),
 		ClickWhenStill(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`),

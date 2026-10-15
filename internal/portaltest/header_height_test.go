@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -48,7 +49,7 @@ func TestPortalFindingsHeaderHeightIgnoresWhichColumnIsActive(t *testing.T) {
 	var onSeverity, onVerification, onTitle float64
 	var bodyOnSeverity, bodyOnVerification float64
 	var widthsOnSeverity, widthsOnVerification, widthsOnTitle []float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+tenant.EngagementID),
 		webtest.WaitFor("the findings table with every seeded finding", `(() => {

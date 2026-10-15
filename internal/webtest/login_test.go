@@ -15,6 +15,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/catalogs"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
@@ -210,7 +211,7 @@ func TestLoginFullFlowOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var locationAfterAnonymousVisit string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		// index.html's own script (task 9.21) mounts <peart-header-identity>, whose own
 		// GET /auth/session fails with no cookie at all and redirects -- waiting on the login
@@ -227,7 +228,7 @@ func TestLoginFullFlowOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
 	var panelHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[name="email"]`, account.Email),
 		setInputValue(`input[name="password"]`, account.Password),
 		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
@@ -250,7 +251,7 @@ func TestLoginFullFlowOverBrowser(t *testing.T) {
 	}
 
 	var identityText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(".app-header-identity", chromedp.ByQuery),
 		chromedp.Text(".app-header-identity", &identityText, chromedp.ByQuery),
 	); err != nil {
@@ -282,7 +283,7 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var activeFieldAfterLoad string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeFieldAfterLoad),
@@ -295,7 +296,7 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
 	var activeFieldAfterTotpStep string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[name="email"]`, account.Email),
 		setInputValue(`input[name="password"]`, account.Password),
 		// A real Enter keypress dispatched at the focused field, not a click on the submit button:
@@ -311,7 +312,7 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 		t.Errorf("focused element after the totp step appeared = %q, want login-code", activeFieldAfterTotpStep)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[name="code"]`, code),
 		chromedp.KeyEvent(kb.Enter),
 		chromedp.WaitVisible(".peart-portfolio-kpi-grid", chromedp.ByQuery),
@@ -340,7 +341,7 @@ func TestLoginInvalidCredentialsAnnounceErrorViaAlert(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var alertText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, account.Email),

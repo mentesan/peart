@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestChangeOwnPasswordOverBrowser is task 11.2's own end-to-end proof for the "trocar a própria
@@ -29,7 +30,7 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -45,7 +46,7 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	}
 
 	const newPassword = "a different correct horse battery staple"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`.app-header-identity a[href="/profile.html"]`),
 		chromedp.WaitVisible(`input[name="current_password"]`, chromedp.ByQuery),
@@ -62,7 +63,7 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	// Log out, then prove the new password really works against a real login, not only that this
 	// page displayed a success message.
 	code2 := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`.app-header-identity button`),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -99,7 +100,7 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -117,7 +118,7 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 	}
 
 	var languageHeading string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		selectOptionByText(`#profile-locale`, "Português (Brasil)"),
 		// Same wait, same reason as header_title_test.go's own: #profile-locale exists in the document
 		// being replaced, already holding the value this test just picked, so its presence says nothing
@@ -159,7 +160,7 @@ func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -181,7 +182,7 @@ func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 	// The upload trigger is a <button> too now (task A11Y-FILE-TRIGGERS), sharing .profile-avatar
 	// with the remove button -- :last-of-type is what still picks remove specifically, the second
 	// of the two.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`.profile-avatar button:last-of-type`),
 		chromedp.WaitNotPresent(`.profile-avatar img.peart-avatar-thumb`, chromedp.ByQuery),
 	); err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // pasteIntoDrawerExpr dispatches a real paste on the open annotate dialog, carrying one synthesized
@@ -120,7 +121,7 @@ func TestPasteInsideTheAnnotatorDrawerAttachesAndOpensIt(t *testing.T) {
 
 	var first, second string
 	var state drawerPasteState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// One capture through the card's own zone, which is what opens the drawer in the first place.
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
 		chromedp.Evaluate(pasteIntoDrawerExpr(500, 400), &first, awaitPromise),
@@ -196,7 +197,7 @@ func TestPastingTextInsideTheDrawerStillPastesText(t *testing.T) {
 		Prevented  bool   `json:"prevented"`
 		PickerSize int    `json:"pickerSize"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
 		chromedp.WaitVisible(".peart-evidence-caption-field input", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
@@ -262,7 +263,7 @@ func TestPasteFailureInsideTheDrawerShowsAnErrorAndClearsBusy(t *testing.T) {
 
 	var attempted string
 	var state drawerPasteState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
 		chromedp.Evaluate(`(async () => {
 			const annotator = document.querySelector("peart-evidence-annotator");

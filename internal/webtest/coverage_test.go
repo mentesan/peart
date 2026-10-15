@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -106,7 +107,7 @@ func TestCoverageMatrixShowsGroupedCategoriesWithCounts(t *testing.T) {
 
 	var categoryCount int
 	var countsTextA string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-coverage-category", chromedp.ByQuery),
@@ -148,7 +149,7 @@ func TestCoverageMatrixPicksAssetWhenNoneSelected(t *testing.T) {
 
 	var pickerLinkText string
 	var categoryCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		// No &asset= anywhere in this URL: exactly what every real link into this page sends today.
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID),
@@ -186,7 +187,7 @@ func TestCoverageMatrixBulkApplyInformsWrittenAndPreserved(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var messageText, countsAfter string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-coverage-category", chromedp.ByQuery),
@@ -236,7 +237,7 @@ func TestCoverageMatrixIndividualEditRequiresReasonAndSaves(t *testing.T) {
 	const rowSelector = `tr[data-test-case-id="webtest-tc-1"]`
 
 	var rowErrorText, originText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(rowSelector, chromedp.ByQuery),
@@ -313,7 +314,7 @@ func TestCoverageMatrixIndividualEditWithNoExistingRowSaves(t *testing.T) {
 	const rowSelector = `tr[data-test-case-id="webtest-tc-2"]`
 
 	var selectDisabled bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(rowSelector, chromedp.ByQuery),
@@ -326,7 +327,7 @@ func TestCoverageMatrixIndividualEditWithNoExistingRowSaves(t *testing.T) {
 	}
 
 	var originText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		selectOptionByText(rowSelector+" select", "Tested, no finding"),
 		ClickWhenStill(rowSelector+" .peart-coverage-row-save"),
 		// A successful save clears the local edit, and the Salvar button only renders while dirty:

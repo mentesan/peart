@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // frameworkDrawerSel is peart-framework-list's own open detail drawer -- task FRAMEWORKS-RESTYLE-1's
@@ -77,7 +78,7 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -104,7 +105,7 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	// which silently left the derive form's required locale field empty and blocked submission with
 	// no visible error at all.
 	const derivedName = "Our Custom Test Catalogue"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickFrameworkRowButton("Test Catalogue", "View"),
 		chromedp.WaitVisible(`peart-framework-list dialog.peart-drawer[open]`, chromedp.ByQuery),
 		clickFrameworkDrawerButton("Derive a copy"),
@@ -124,7 +125,7 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	}
 
 	const renamedName = "Renamed Custom Catalogue"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickFrameworkRowButton(derivedName, "View"),
 		chromedp.WaitVisible(`peart-framework-list dialog.peart-drawer[open]`, chromedp.ByQuery),
 		clickFrameworkDrawerButton("Edit"),
@@ -141,7 +142,7 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	}
 
 	var pageText string
-	if err := chromedp.Run(ctx, chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (read page): %v", err)
 	}
 	if !strings.Contains(pageText, "Test Catalogue") {

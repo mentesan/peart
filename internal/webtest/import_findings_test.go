@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -76,7 +77,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	// is not on screen on navigation any more -- reaching it starts from the findings card's own
 	// task-named entry point, the same click a person actually gets, not a direct wait on a selector
 	// the drawer only mounts once opened.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`.peart-findings-card-import-link`, chromedp.ByQuery),
@@ -94,7 +95,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	var hasLabelFor, hasFieldsetLegend bool
 	var checkboxCount int
 	var selectAllChecked bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`#import-findings-source`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('label[for="import-findings-source"]') !== null`, &hasLabelFor),
 		chromedp.Poll(
@@ -126,7 +127,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	// Unchecking every finding disables the import button; re-checking select-all re-enables it --
 	// task's own "botão desabilitado sem seleção."
 	var disabledWithNoneSelected, enabledWithAllSelected bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`.peart-import-findings-select-all input`),
 		// No wait, on purpose. The button's disabled state is derived at render from _selectedIds, so
 		// there is a render between gesture and read -- and it has already happened when the click is
@@ -153,7 +154,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 
 	var resultText, skippedText string
 	var hasStatusRole bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`.peart-import-findings-fieldset button.peart-button--primary`),
 		chromedp.WaitVisible(`.peart-import-findings-result`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('.peart-import-findings-result[role="status"]') !== null`, &hasStatusRole),
@@ -180,7 +181,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	// selected here, so this reads it off the overview table (task FINDINGS-LAYOUT-OVERVIEW's own
 	// entry-state table) rather than the master-detail list-pane a selection would be needed for.
 	var findingsPageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`.peart-findings-overview-row`, chromedp.ByQuery),
@@ -227,7 +228,7 @@ func TestFindingsCardImportEntryPointGatedByRoleOverBrowser(t *testing.T) {
 			watcher := NewWatcher(ctx, t)
 
 			var linkPresent bool
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), tc.user),
 				chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 				chromedp.WaitVisible(`.peart-findings-card-import-link`, chromedp.ByQuery),
@@ -254,7 +255,7 @@ func TestFindingsCardImportEntryPointGatedByRoleOverBrowser(t *testing.T) {
 			}
 
 			var pickerCount int
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Evaluate(
 					`document.querySelectorAll("peart-import-findings").length`, &pickerCount,
 				),

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -334,7 +335,7 @@ func TestCreatingAFindingThenClosingKeepsIt(t *testing.T) {
 
 	const created = "Achado criado de verdade"
 	var titles []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -362,7 +363,7 @@ func TestCreatingAFindingThenClosingKeepsIt(t *testing.T) {
 		chromedp.Evaluate(listedTitlesExpr, &titles),
 	); err != nil {
 		var last []string
-		_ = chromedp.Run(ctx, chromedp.Evaluate(listedTitlesExpr, &last))
+		_ = browserrun.Run(ctx, chromedp.Evaluate(listedTitlesExpr, &last))
 		t.Fatalf("chromedp.Run: %v (rows on screen: %v)", err, last)
 	}
 	watcher.Assert(t)

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -107,7 +108,7 @@ type composeTabState struct {
 func readSelectedTab(t *testing.T, ctx context.Context, findingID string) composeTabState {
 	t.Helper()
 	var raw string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(selectedComposeTabExpr(findingID), &raw)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(selectedComposeTabExpr(findingID), &raw)); err != nil {
 		t.Fatalf("read the selected tab: %v", err)
 	}
 	var state composeTabState
@@ -131,7 +132,7 @@ func TestComposeTabSurvivesAnAnnounceAndANewLink(t *testing.T) {
 	defer cancel()
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -155,7 +156,7 @@ func TestComposeTabSurvivesAnAnnounceAndANewLink(t *testing.T) {
 	// updateComplete: the re-read is a request, so the promise resolves long before the event arrives,
 	// and the reading after it would be of a tab nothing had touched yet -- green for the wrong reason.
 	var announced bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`(() => {
 			window.__composeAnnounces = 0;
 			document.addEventListener("peart-finding-techniques-changed", () => { window.__composeAnnounces++; });
@@ -183,7 +184,7 @@ func TestComposeTabSurvivesAnAnnounceAndANewLink(t *testing.T) {
 	}
 
 	// A new link, added the way a pentester adds one.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-finding-form .peart-finding-technique-add-toggle"),
 		SelectOptionWithValuePrefix(".peart-finding-form select[name='link_technique']", fx.spareID+":"),
 		ClickWhenStill(".peart-finding-form .peart-finding-technique-add button"),
@@ -239,7 +240,7 @@ func TestComposeTabFollowsItsTechniqueThroughAnUnlink(t *testing.T) {
 			defer cancel()
 			watcher := NewWatcher(ctx, t)
 
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.EmulateViewport(1440, 900),
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -254,7 +255,7 @@ func TestComposeTabFollowsItsTechniqueThroughAnUnlink(t *testing.T) {
 				t.Fatalf("the open tab is %+v, want position %d", opened, tt.openTab)
 			}
 
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				ClickWhenStill(fmt.Sprintf(
 					".peart-finding-form .peart-finding-tchip:nth-of-type(%d) .peart-finding-tchip-remove", tt.unlinkChip)),
 				chromedp.Poll(`document.querySelectorAll(".peart-finding-form .peart-finding-tchip").length === 2`, nil),
@@ -295,7 +296,7 @@ func TestComposeTabSelectionDiesWithTheFinding(t *testing.T) {
 	defer cancel()
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -309,7 +310,7 @@ func TestComposeTabSelectionDiesWithTheFinding(t *testing.T) {
 		t.Fatalf("the open tab is %+v, want the second: the case never reached the state it is about", opened)
 	}
 
-	if err := chromedp.Run(ctx, OpenFindingForEditing(t, app, fx.otherID)); err != nil {
+	if err := browserrun.Run(ctx, OpenFindingForEditing(t, app, fx.otherID)); err != nil {
 		t.Fatalf("chromedp.Run (switch findings): %v", err)
 	}
 	after := readSelectedTab(t, ctx, fx.otherID)

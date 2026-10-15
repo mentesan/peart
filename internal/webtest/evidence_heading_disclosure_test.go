@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -143,7 +144,7 @@ func TestEvidenceHeadingTogglesTheSectionOnEachHost(t *testing.T) {
 			watcher := NewWatcher(ctx, t)
 
 			var mounted, opened, closed evidenceSection
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				tt.open(t, app, findingID),
 				chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
@@ -224,7 +225,7 @@ func TestEvidenceHeadingWorksFromTheKeyboard(t *testing.T) {
 
 	var focusProblem, afterEnter, afterSpace string
 	var focusedByTab bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
@@ -289,7 +290,7 @@ func TestRailShortcutTakesThePentesterToTheSection(t *testing.T) {
 	var before, after *railShortcut
 	var expandedBefore, expandedAfter string
 	var headingFocused bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -345,7 +346,7 @@ func TestPastingAScreenshotRevealsAClosedSection(t *testing.T) {
 
 	var expandedBefore string
 	var after evidenceSection
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -388,7 +389,7 @@ func TestCreationMountsTheSectionClosedAndItsShortcutWorksBeforeADraft(t *testin
 	const create = "peart-finding-create"
 	var pasteZoneFocused, annotatorBeforeDraft bool
 	var mounted evidenceSection
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),

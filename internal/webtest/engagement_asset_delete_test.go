@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -50,7 +51,7 @@ func TestEngagementDetailAssetDeleteCascadesDraftFindingsOverBrowser(t *testing.
 	watcher := NewWatcher(ctx, t)
 
 	var confirmMessage string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagement.ID),
 		OpenEngagementAssets(),
@@ -123,7 +124,7 @@ func TestEngagementDetailAssetDeleteBlockedByPublishedFindingOverBrowser(t *test
 	watcher := NewWatcher(ctx, t)
 
 	var alertMessage string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagement.ID),
 		OpenEngagementAssets(),

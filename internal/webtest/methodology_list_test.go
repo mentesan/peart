@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -90,7 +91,7 @@ func TestMethodologyListShowsCatalogueOverBrowser(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var tableHTML string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
@@ -113,7 +114,7 @@ func TestMethodologyListShowsCatalogueOverBrowser(t *testing.T) {
 	}
 
 	var userHasDelete, systemHasDelete bool
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		chromedp.Evaluate(`!!`+rowButtonExpr(userMethodology.Title, "Delete"), &userHasDelete),
 		chromedp.Evaluate(`!!`+rowButtonExpr(systemMethodology.Title, "Delete"), &systemHasDelete),
 	); err != nil {
@@ -133,7 +134,7 @@ func TestMethodologyListShowsCatalogueOverBrowser(t *testing.T) {
 	// systemMethodology rather than hard-coded, the same reasoning mustFindSystemMethodology's own
 	// doc comment already gives for not hard-coding its title).
 	var userSteps, userTechniques, systemSteps, systemTechniques string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		chromedp.Evaluate(rowCellExpr(userMethodology.Title, 2), &userSteps),
 		chromedp.Evaluate(rowCellExpr(userMethodology.Title, 3), &userTechniques),
 		chromedp.Evaluate(rowCellExpr(systemMethodology.Title, 2), &systemSteps),
@@ -333,7 +334,7 @@ func TestDeleteMethodologyOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(cctx, t)
 
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
@@ -383,7 +384,7 @@ func TestDeleteMethodologyInUseOverBrowser(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var toastText string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
@@ -406,7 +407,7 @@ func TestDeleteMethodologyInUseOverBrowser(t *testing.T) {
 		t.Errorf("methodology should still exist after a refused delete: %v", err)
 	}
 	var afterRowHTML string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		chromedp.OuterHTML("peart-methodology-list", &afterRowHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read list): %v", err)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser is task A11Y-SKIPLINK's own required
@@ -27,7 +28,7 @@ func TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser(t *testing.T) 
 	watcher := NewWatcher(ctx, t)
 
 	var activeClassAfterTab, activeIDAfterActivate string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		// The skip link is rendered off-screen (web/shell.css), not display:none, so
@@ -46,7 +47,7 @@ func TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser(t *testing.T) 
 			"must be the very first focusable element on the page)", activeClassAfterTab, "peart-skip-link")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.Enter),
 		// Same, for the link's own activation: measured as
 		// {"immediately":"main-content","afterRender":"main-content"}.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/framework"
 	"github.com/mentesan/peart/internal/store"
@@ -73,7 +74,7 @@ func TestFrameworkListShowsCardsAndBadgesOverBrowser(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var tableHTML string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
@@ -94,7 +95,7 @@ func TestFrameworkListShowsCardsAndBadgesOverBrowser(t *testing.T) {
 			.find((tr) => tr.textContent.includes(%q))?.outerHTML`, rowText)
 	}
 	var sourceRowHTML, derivedRowHTML string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		chromedp.Evaluate(rowHTMLExpr(source.Name), &sourceRowHTML),
 		chromedp.Evaluate(rowHTMLExpr(derived.Name), &derivedRowHTML),
 	); err != nil {
@@ -141,7 +142,7 @@ func TestFrameworkDetailDrawerOverBrowser(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var accessibleName, drawerHTML string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
@@ -213,7 +214,7 @@ func TestFrameworkDetailDrawerReadOnlyForNonAdminOverBrowser(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var drawerHTML string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),

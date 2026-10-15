@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // longPortalEmail is long enough to overflow the drawer and, more to the point, has no break
@@ -97,7 +98,7 @@ func TestPortalAccountRowDoesNotOverlapItselfOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -113,7 +114,7 @@ func TestPortalAccountRowDoesNotOverlapItselfOverBrowser(t *testing.T) {
 	}
 
 	var got portalRowBoxes
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href="/clients.html"]`),
 		chromedp.WaitVisible(`peart-client-list table tbody tr`, chromedp.ByQuery),
 		ClickRowButton("peart-client-list table tbody tr", "Acme", "Edit"),
@@ -198,7 +199,7 @@ func TestPortalAccountStateReadsAsOneLineOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -214,7 +215,7 @@ func TestPortalAccountStateReadsAsOneLineOverBrowser(t *testing.T) {
 	}
 
 	var got portalRowBoxes
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href="/clients.html"]`),
 		chromedp.WaitVisible(`peart-client-list table tbody tr`, chromedp.ByQuery),
 		ClickRowButton("peart-client-list table tbody tr", "Acme", "Edit"),

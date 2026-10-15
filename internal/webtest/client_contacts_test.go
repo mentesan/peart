@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // contactWire and clientWire mirror just the JSON fields these tests read back, api/openapi.yaml's
@@ -97,7 +98,7 @@ func clickContactRemove(rowIndex int) chromedp.Action {
 func fetchJSON(ctx context.Context, t *testing.T, path string, out any) {
 	t.Helper()
 	var body string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(
 			fmt.Sprintf(`fetch(%q, { credentials: "same-origin" }).then((r) => r.text())`, path),
 			&body,
@@ -161,7 +162,7 @@ func TestClientCreateDrawerAddsContactsOverBrowser(t *testing.T) {
 		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	)
-	if err := chromedp.Run(ctx, actions...); err != nil {
+	if err := browserrun.Run(ctx, actions...); err != nil {
 		t.Fatalf("chromedp.Run (create client with contacts): %v", err)
 	}
 
@@ -216,7 +217,7 @@ func TestClientCreateDrawerWithoutContactsOverBrowser(t *testing.T) {
 		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	)
-	if err := chromedp.Run(ctx, actions...); err != nil {
+	if err := browserrun.Run(ctx, actions...); err != nil {
 		t.Fatalf("chromedp.Run (create client without contacts): %v", err)
 	}
 
@@ -260,7 +261,7 @@ func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	)
-	if err := chromedp.Run(ctx, seedActions...); err != nil {
+	if err := browserrun.Run(ctx, seedActions...); err != nil {
 		t.Fatalf("chromedp.Run (seed client with contacts): %v", err)
 	}
 
@@ -270,7 +271,7 @@ func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 
 	var rowCountAfterLoad int
 	var firstContactName string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/clients.html"),
 		chromedp.WaitVisible(`peart-client-list table tbody tr`, chromedp.ByQuery),
 		ClickRowChild("peart-client-list table tbody tr", displayName, "button"),
@@ -298,7 +299,7 @@ func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 			firstContactName, "Marina Souza")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickContactRemove(1),
 		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),

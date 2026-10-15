@@ -15,6 +15,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // sampleBrandingPNGFile mirrors user_avatar_test.go's own sampleAvatarPNGFile: chromedp.SetUploadFiles
@@ -57,7 +58,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -71,7 +72,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/settings.html"]`),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
@@ -82,7 +83,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (upload cover image): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitReady(`peart-installation-settings #header-image-upload`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`peart-installation-settings #header-image-upload`, []string{headerFile}, chromedp.ByQuery),
 		chromedp.Poll(
@@ -93,7 +94,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 	}
 
 	var position string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		selectOptionByText(`peart-installation-settings #header-image-position`, "Right"),
 		// The select's own value is not the signal this test is about. A select reads back whatever
 		// was just chosen in it, before any request leaves, so waiting for it proves the choice and
@@ -125,7 +126,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 	// and all it ever printed was "waiting for function failed: timeout" -- which does not even say
 	// which of the two conditions was still false, let alone whether the screen had restored and the
 	// wait was looking elsewhere. What these print is exactly what settles that next time.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Reload(),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
 		WaitFor("both branding previews back after the reload", `(() => {
@@ -175,7 +176,7 @@ func TestInstallationSettingsUsesCardFramingOverBrowser(t *testing.T) {
 
 	var cardCount, detailsCount, summaryCount int
 	var pageMaxWidth string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings .peart-card`, chromedp.ByQuery),

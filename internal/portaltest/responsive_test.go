@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/webtest"
 )
 
@@ -27,7 +28,7 @@ func TestNoPageHasHorizontalOverflowAtPhoneWidth(t *testing.T) {
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(phoneViewportWidth, 844),
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 	); err != nil {
@@ -46,7 +47,7 @@ func TestNoPageHasHorizontalOverflowAtPhoneWidth(t *testing.T) {
 	for _, p := range pages {
 		t.Run(p.name, func(t *testing.T) {
 			var scrollWidth, clientWidth int
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Navigate(p.url),
 				chromedp.WaitVisible("body", chromedp.ByQuery),
 				chromedp.Evaluate(`document.documentElement.scrollWidth`, &scrollWidth),

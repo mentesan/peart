@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -45,7 +46,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— high"),
@@ -67,7 +68,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 	}
 
 	var vectorBeforeComplete string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')?.textContent ?? "MISSING"`, &vectorBeforeComplete),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read incomplete vector): %v", err)
@@ -80,7 +81,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 	}
 
 	var vectorText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		cvssMetricSet("peart-finding-editor", 7, "H"), // A: High
 		chromedp.Poll(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
 		chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector').textContent`, &vectorText),
@@ -96,7 +97,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 	}
 
 	var scoreDisplay string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-summary').textContent.trim()`, &scoreDisplay),
 		// The Save button lives in the detail pane's own real footer (task FINDINGS-REDESIGN,
 		// formerly the drawer's, task EDITOR-ADJUST-4), a sibling of peart-finding-editor, not a
@@ -151,7 +152,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 	).value`
 
 	var severityAfterCvss string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -179,7 +180,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 	}
 
 	var severityAfterManualPick string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// The pill control since task EDITOR-RAIL-UNIFY. It runs the same _setSeverity the select ran,
 		// which is what marks the pick as the pentester's own and stops the CVSS suggestion.
 		PickSeverity("peart-finding-create", "low"),
@@ -192,7 +193,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 	}
 
 	var severityAfterSecondCvssChange string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill("peart-finding-create .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Sleep(150*time.Millisecond),
@@ -230,7 +231,7 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— low"),
@@ -263,7 +264,7 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 
 	var vectorAfterReopen string
 	var pickerPresent bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Value(`peart-finding-editor .peart-cvss-dialog input[name="cvss_vector"]`, &vectorAfterReopen, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector('peart-finding-editor .peart-cvss-dialog-metrics')`, &pickerPresent),
 	); err != nil {
@@ -300,7 +301,7 @@ func TestFindingEditorCvssDrivesSeverityOverBrowser(t *testing.T) {
 
 	const severityValue = `document.querySelector('peart-finding-editor .peart-sevpick input[name="severity"]').value`
 	var onOpen, afterCvss, afterManualPick, afterSecondCvss string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -372,7 +373,7 @@ func TestFindingRailSeverityAndCvssPresentationOverBrowser(t *testing.T) {
 
 	var scoreBackground string
 	var pillRows int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 950),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),

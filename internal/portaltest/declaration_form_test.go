@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/webtest"
 )
 
@@ -22,7 +23,7 @@ import (
 func openDeclarationForm(t *testing.T, app *App, ctx context.Context) {
 	t.Helper()
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		chromedp.WaitVisible(`.peart-declaration #declaration-note`, chromedp.ByQuery),
@@ -86,7 +87,7 @@ func measureField(ctx context.Context, t *testing.T, controlID string) fieldBox 
 			controlBoxSizing: getComputedStyle(control).boxSizing,
 		};
 	})()`, controlID)
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &box)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(expr, &box)); err != nil {
 		t.Fatalf("measure %s: %v", controlID, err)
 	}
 	return box
@@ -182,7 +183,7 @@ func TestDeclarationNoteIsTallerThanThreeRows(t *testing.T) {
 // finding after a successful declaration, so the screen settles only once that second read is back.
 func declareAndWait(ctx context.Context, t *testing.T, note string) {
 	t.Helper()
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.SetValue(`peart-finding-detail #declaration-note`, note, chromedp.ByQuery),
 		webtest.ClickWhenStill(`peart-finding-detail .peart-declaration button[type="submit"]`),
 	); err != nil {
@@ -212,7 +213,7 @@ func readConfirmation(ctx context.Context, t *testing.T) confirmationState {
 			error: err ? err.textContent.trim() : "",
 		};
 	})()`
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
 		t.Fatalf("read the confirmation: %v", err)
 	}
 	return got
@@ -232,7 +233,7 @@ func TestDeclarationConfirmsWhatItMeans(t *testing.T) {
 	}
 
 	declareAndWait(ctx, t, "rotated the credential and redeployed")
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`peart-finding-detail .peart-declaration-confirmed`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("the confirmation never appeared: %v", err)
@@ -265,13 +266,13 @@ func TestDeclarationConfirmationGoesWhenWritingAgain(t *testing.T) {
 	openDeclarationForm(t, app, ctx)
 
 	declareAndWait(ctx, t, "first statement")
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`peart-finding-detail .peart-declaration-confirmed`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("the confirmation never appeared, so this test cannot watch it go: %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.SendKeys(`peart-finding-detail #declaration-note`, "a", chromedp.ByQuery),
 		chromedp.WaitNotPresent(`peart-finding-detail .peart-declaration-confirmed`, chromedp.ByQuery),
 	); err != nil {
@@ -312,7 +313,7 @@ func TestDeclarationConfirmationStaysAwayWhenTheWriteFails(t *testing.T) {
 			_ = fetch.ContinueRequest(paused.RequestID).Do(ectx)
 		}()
 	})
-	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(c context.Context) error {
+	if err := browserrun.Run(ctx, chromedp.ActionFunc(func(c context.Context) error {
 		return fetch.Enable().WithPatterns([]*fetch.RequestPattern{
 			{URLPattern: "*", RequestStage: fetch.RequestStageRequest},
 		}).Do(c)
@@ -329,7 +330,7 @@ func TestDeclarationConfirmationStaysAwayWhenTheWriteFails(t *testing.T) {
 			" would be asserting about a write that succeeded")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`peart-finding-detail .peart-declaration [role="alert"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("the failure produced no message on screen: %v", err)

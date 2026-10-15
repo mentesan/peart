@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -53,7 +54,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	// no positive element to wait for on a page that is correctly not rendering it at all, so this
 	// gives _loadSession a moment to resolve before reading the count.
 	var dangerZoneCountForPentester int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
 		// The danger zone lives in the settings drawer now (task ENGAGEMENT-DASH-1), so this has to
@@ -71,7 +72,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 
 	// Admin view: the zone renders (after the same async _loadSession resolves), the button starts
 	// disabled, typing the wrong code leaves it disabled, and only the real code enables it.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
 		OpenEngagementSettings(),
@@ -81,7 +82,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	}
 
 	var disabledBeforeTyping bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).disabled`, deleteButtonSel), &disabledBeforeTyping),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read initial disabled state): %v", err)
@@ -91,7 +92,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	}
 
 	var disabledAfterWrongCode bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(codeFieldSel, "WRONG-CODE"),
 		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).disabled`, deleteButtonSel), &disabledAfterWrongCode),
 	); err != nil {
@@ -102,7 +103,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	}
 
 	var disabledAfterRealCode string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(codeFieldSel, target.Code),
 		chromedp.Evaluate(fmt.Sprintf(`String(document.querySelector(%q).disabled)`, deleteButtonSel), &disabledAfterRealCode),
 	); err != nil {
@@ -113,7 +114,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	}
 
 	var urlAfterPurge string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(deleteButtonSel),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterPurge),
@@ -128,7 +129,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	// means status != closed, no separate collapsed section for anything else) -- a purged
 	// engagement, which no longer exists at all, is covered by the same single check.
 	var engagementsCardText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Text(`.peart-portfolio-engagements-card`, &engagementsCardText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read engagements card): %v", err)

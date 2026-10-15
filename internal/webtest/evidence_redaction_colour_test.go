@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // pickToolAndColourExpr selects one annotation tool and sets the toolbar colour to a value chosen to
@@ -81,7 +82,7 @@ func TestRedactionPreviewsInTheColourPublicationBurns(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste a screenshot): %v", err)
@@ -89,7 +90,7 @@ func TestRedactionPreviewsInTheColourPublicationBurns(t *testing.T) {
 
 	const chosenColour = "#00ff00"
 	var drawn drawnPixel
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(pickToolAndColourExpr("redaction", chosenColour), nil),
 		chromedp.Evaluate(drawFilledShapeExpr, &drawn),
 	); err != nil {
@@ -129,7 +130,7 @@ func TestNonRedactionShapesKeepTheToolbarColour(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste a screenshot): %v", err)
@@ -151,7 +152,7 @@ func TestNonRedactionShapesKeepTheToolbarColour(t *testing.T) {
 	})()`
 
 	var rect drawnPixel
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(pickToolAndColourExpr("rect", chosenColour), nil),
 		chromedp.Evaluate(drawFilledShapeExpr, nil),
 		chromedp.Evaluate(strokePixelExpr, &rect),
@@ -183,7 +184,7 @@ func TestNonRedactionShapesKeepTheToolbarColour(t *testing.T) {
 	})()`
 
 	var arrow drawnPixel
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(pickToolAndColourExpr("arrow", chosenColour), nil),
 		chromedp.Evaluate(drawFilledShapeExpr, nil),
 		chromedp.Evaluate(arrowHeadPixelExpr, &arrow),

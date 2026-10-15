@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -74,7 +75,7 @@ func readRows(ctx context.Context, t *testing.T) findingsRows {
 		const ids = rows.map((r) => r.querySelector("td")?.textContent?.trim() ?? "?");
 		return { ids, count: rows.length };
 	})()`
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
 		t.Fatalf("read the rows: %v", err)
 	}
 	return got
@@ -126,7 +127,7 @@ func TestSeverityHeaderOrdersTheWholeListNotThePageLoaded(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
 		t.Fatalf("open the findings screen: %v", err)
 	}
 	before := readRows(ctx, t)
@@ -137,7 +138,7 @@ func TestSeverityHeaderOrdersTheWholeListNotThePageLoaded(t *testing.T) {
 		}
 	}
 
-	if err := chromedp.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
+	if err := browserrun.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
 		t.Fatalf("sort by severity: %v", err)
 	}
 	after := readRows(ctx, t)
@@ -169,10 +170,10 @@ func TestChangingTheOrderRestartsThePaging(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
 		t.Fatalf("open the findings screen: %v", err)
 	}
-	if err := chromedp.Run(ctx, scrollForAnotherPage()); err != nil {
+	if err := browserrun.Run(ctx, scrollForAnotherPage()); err != nil {
 		t.Fatalf("scroll for a second page: %v", err)
 	}
 	before := readRows(ctx, t)
@@ -181,7 +182,7 @@ func TestChangingTheOrderRestartsThePaging(t *testing.T) {
 			" pass without exercising what it is about", before.Count)
 	}
 
-	if err := chromedp.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
+	if err := browserrun.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
 		t.Fatalf("sort by severity: %v", err)
 	}
 	restarted := readRows(ctx, t)
@@ -264,7 +265,7 @@ func scrollForAnotherPage() chromedp.Tasks {
 func scrollForMore(ctx context.Context, t *testing.T) bool {
 	t.Helper()
 	before := readRows(ctx, t).Count
-	if err := chromedp.Run(ctx, scrollListToBottom()); err != nil {
+	if err := browserrun.Run(ctx, scrollListToBottom()); err != nil {
 		t.Fatalf("scroll the list: %v", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -304,7 +305,7 @@ func readHeaders(ctx context.Context, t *testing.T) headerState {
 		}
 		return { sortable, ariaSort, headers: ths.length, withAria, withPlain };
 	})()`
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
 		t.Fatalf("read the headers: %v", err)
 	}
 	return got
@@ -325,7 +326,7 @@ func TestOnlyTheFourServerOrdersAreClickableAndTheActiveOneIsAnnounced(t *testin
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		WaitFor("the findings table to be on screen", `({
@@ -357,10 +358,10 @@ func TestOnlyTheFourServerOrdersAreClickableAndTheActiveOneIsAnnounced(t *testin
 			" ordered by seq ascending and the reader is told which way", got.AriaSort["display_id"])
 	}
 
-	if err := chromedp.Run(ctx, ClickWhenStill(`peart-findings-list button[data-sort="severity"]`)); err != nil {
+	if err := browserrun.Run(ctx, ClickWhenStill(`peart-findings-list button[data-sort="severity"]`)); err != nil {
 		t.Fatalf("click Severidade: %v", err)
 	}
-	if err := chromedp.Run(ctx, WaitFor("severity to become the announced order", `({
+	if err := browserrun.Run(ctx, WaitFor("severity to become the announced order", `({
 		done: document.querySelector(
 			"peart-findings-list thead th[aria-sort]")?.querySelector("button")?.dataset?.sort === "severity",
 		seen: {announced: document.querySelector(
@@ -408,15 +409,15 @@ func TestTheChosenOrderSurvivesOpeningAFinding(t *testing.T) {
 	// open there is no way back to the overview table in that layout at all: its headers are
 	// reachable only before the first selection of a page load. The round trip this test needs
 	// exists in the narrow layout, which is a real one, so it runs there.
-	if err := chromedp.Run(ctx, chromedp.EmulateViewport(800, 900)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.EmulateViewport(800, 900)); err != nil {
 		t.Fatalf("narrow the viewport: %v", err)
 	}
 
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
 		t.Fatalf("open the findings screen: %v", err)
 	}
 	before := readRows(ctx, t)
-	if err := chromedp.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
+	if err := browserrun.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
 		t.Fatalf("sort by severity: %v", err)
 	}
 	sorted := readRows(ctx, t)
@@ -425,7 +426,7 @@ func TestTheChosenOrderSurvivesOpeningAFinding(t *testing.T) {
 			" the state it means to", sorted.IDs[0], worst)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`peart-findings-list .peart-findings-overview-row`),
 		WaitFor("the finding to open in the detail pane", `({
 			done: !!document.querySelector("peart-finding-editor .peart-finding-id-chip"),
@@ -438,7 +439,7 @@ func TestTheChosenOrderSurvivesOpeningAFinding(t *testing.T) {
 
 	// While it is open there is no header at all, which is the fact the comment above reports.
 	var headers int
-	if err := chromedp.Run(ctx, chromedp.Evaluate(
+	if err := browserrun.Run(ctx, chromedp.Evaluate(
 		`document.querySelectorAll("peart-findings-list thead th").length`, &headers)); err != nil {
 		t.Fatalf("count the headers with a finding open: %v", err)
 	}
@@ -448,7 +449,7 @@ func TestTheChosenOrderSurvivesOpeningAFinding(t *testing.T) {
 			" should be asserted directly instead of through this test", headers)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`peart-findings-list .peart-findings-detail-back`),
 		WaitFor("the overview table to come back", `({
 			done: document.querySelectorAll("peart-findings-list thead th").length > 0,
@@ -502,13 +503,13 @@ func TestChangingTheOrderDoesNotRedoTheHeaderRollup(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
 		t.Fatalf("open the findings screen: %v", err)
 	}
 	// Counting starts once the screen has settled, so the load's own rollup is not charged to the
 	// click. The wrapper is installed on the element itself and still calls through, so the screen
 	// behaves exactly as it would without it.
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(`(() => {
 		const list = document.querySelector("peart-findings-list");
 		window.__rollups = 0;
 		const real = list._loadHeaderRollup.bind(list);
@@ -519,12 +520,12 @@ func TestChangingTheOrderDoesNotRedoTheHeaderRollup(t *testing.T) {
 	}
 
 	before := readRows(ctx, t)
-	if err := chromedp.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
+	if err := browserrun.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
 		t.Fatalf("sort by severity: %v", err)
 	}
 
 	var counted rollupCalls
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`({ calls: window.__rollups })`, &counted)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(`({ calls: window.__rollups })`, &counted)); err != nil {
 		t.Fatalf("read the rollup counter: %v", err)
 	}
 	if counted.Calls != 0 {
@@ -538,7 +539,7 @@ func TestChangingTheOrderDoesNotRedoTheHeaderRollup(t *testing.T) {
 func overviewOnScreen(ctx context.Context, t *testing.T) bool {
 	t.Helper()
 	var headers int
-	if err := chromedp.Run(ctx, chromedp.Evaluate(
+	if err := browserrun.Run(ctx, chromedp.Evaluate(
 		`document.querySelectorAll("peart-findings-list thead th").length`, &headers)); err != nil {
 		t.Fatalf("count the headers: %v", err)
 	}
@@ -571,15 +572,15 @@ func TestTheOverviewIsReachableFromTheDetailInTheWideLayout(t *testing.T) {
 
 	// Comfortably past the 900px breakpoint, so the control is being read in the layout where it
 	// used to be hidden rather than in the one that always had it.
-	if err := chromedp.Run(ctx, chromedp.EmulateViewport(1400, 900)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.EmulateViewport(1400, 900)); err != nil {
 		t.Fatalf("widen the viewport: %v", err)
 	}
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openFindings(app)); err != nil {
 		t.Fatalf("open the findings screen: %v", err)
 	}
 
 	before := readRows(ctx, t)
-	if err := chromedp.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
+	if err := browserrun.Run(ctx, sortByHeader("severity", before.IDs[0])); err != nil {
 		t.Fatalf("sort by severity: %v", err)
 	}
 	if first := readRows(ctx, t).IDs[0]; first != worst {
@@ -587,7 +588,7 @@ func TestTheOverviewIsReachableFromTheDetailInTheWideLayout(t *testing.T) {
 			" is not starting from the state it means to", first, worst)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`peart-findings-list .peart-findings-overview-row`),
 		WaitFor("the finding to open in the detail pane", `({
 			done: !!document.querySelector("peart-finding-editor .peart-finding-id-chip"),
@@ -604,7 +605,7 @@ func TestTheOverviewIsReachableFromTheDetailInTheWideLayout(t *testing.T) {
 	}
 
 	// Criterion 1: the control exists up here and leads to the overview.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`peart-findings-list .peart-findings-detail-back`),
 		WaitFor("the overview table to come back", `({
 			done: document.querySelectorAll("peart-findings-list thead th").length > 0,
@@ -618,7 +619,7 @@ func TestTheOverviewIsReachableFromTheDetailInTheWideLayout(t *testing.T) {
 	// rather than assumed, because it is the contract that keeps one piece of state deciding one
 	// thing.
 	var stillOpen bool
-	if err := chromedp.Run(ctx, chromedp.Evaluate(
+	if err := browserrun.Run(ctx, chromedp.Evaluate(
 		`!!document.querySelector("peart-finding-editor")`, &stillOpen)); err != nil {
 		t.Fatalf("read the detail pane: %v", err)
 	}
@@ -637,7 +638,7 @@ func TestTheOverviewIsReachableFromTheDetailInTheWideLayout(t *testing.T) {
 	}
 
 	// Criterion 3: and a different order can now be asked for, which is what the ticket exists for.
-	if err := chromedp.Run(ctx, sortByHeader("display_id", worst)); err != nil {
+	if err := browserrun.Run(ctx, sortByHeader("display_id", worst)); err != nil {
 		t.Fatalf("change the order after coming back: %v", err)
 	}
 	after := readRows(ctx, t)
@@ -665,10 +666,10 @@ func TestTheOverviewControlIsNamedAndReachableByKeyboard(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx, chromedp.EmulateViewport(1400, 900)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.EmulateViewport(1400, 900)); err != nil {
 		t.Fatalf("widen the viewport: %v", err)
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		WaitFor("the findings table to be on screen", `({
@@ -692,7 +693,7 @@ func TestTheOverviewControlIsNamedAndReachableByKeyboard(t *testing.T) {
 		Visible bool   `json:"visible"`
 		Text    string `json:"text"`
 	}
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(`(() => {
 		const b = document.querySelector("peart-findings-list .peart-findings-detail-back");
 		const box = b.getBoundingClientRect();
 		return {
@@ -726,7 +727,7 @@ func TestTheOverviewControlIsNamedAndReachableByKeyboard(t *testing.T) {
 	}
 
 	// Operated from the keyboard, not merely focusable: focus it and press Enter.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Focus(`peart-findings-list .peart-findings-detail-back`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement?.classList?.contains("peart-findings-detail-back")`, &named.Visible),
 	); err != nil {
@@ -735,7 +736,7 @@ func TestTheOverviewControlIsNamedAndReachableByKeyboard(t *testing.T) {
 	if !named.Visible {
 		t.Fatal("the control did not take focus, so it cannot be reached by keyboard")
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent("\r"),
 		WaitFor("the overview table to come back after Enter", `({
 			done: document.querySelectorAll("peart-findings-list thead th").length > 0,

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -22,7 +23,7 @@ import (
 func cloneEngagementViaUI(t *testing.T, ctx context.Context, baseURL, sourceID string) string {
 	t.Helper()
 	var urlAfterClone string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/engagement.html?id="+sourceID),
 		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
 		OpenEngagementSettings(),
@@ -73,13 +74,13 @@ func TestEngagementDetailDiscardDuplicateOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin)); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin)); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
 	cloneID := cloneEngagementViaUI(t, ctx, app.BaseURL(), app.Demo.EngagementID)
 
 	var buttonText string
-	if err := chromedp.Run(ctx, chromedp.Text(cancelOrDiscardButtonSel, &buttonText, chromedp.ByQuery)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Text(cancelOrDiscardButtonSel, &buttonText, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (read button text): %v", err)
 	}
 	if buttonText != "Discard duplicate" {
@@ -87,7 +88,7 @@ func TestEngagementDetailDiscardDuplicateOverBrowser(t *testing.T) {
 	}
 
 	var urlAfterDiscard string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// window.confirm blocks chromedp's own event loop until answered -- the same override
 		// internal/webtest/client_edit_test.go's own delete flow already uses, not a real dialog
 		// listener, since chromedp never gets control back until this resolves it.
@@ -128,13 +129,13 @@ func TestEngagementDetailSavingClonedEngagementClearsDiscardContextOverBrowser(t
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin)); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin)); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
 	cloneID := cloneEngagementViaUI(t, ctx, app.BaseURL(), app.Demo.EngagementID)
 
 	const newTitle = "Clone renomeado e salvo"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementEdit(),
 		setInputValue(`peart-engagement-detail input[name="title"]`, newTitle),
 		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
@@ -151,7 +152,7 @@ func TestEngagementDetailSavingClonedEngagementClearsDiscardContextOverBrowser(t
 	// unambiguously "Edit" (task ENGAGEMENT-EDIT-DRAWER-RESET also moved "Duplicate" out of the
 	// summary, into settings, so no second .peart-button--primary-adjacent button competes for it).
 	var buttonText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementEdit(),
 		ClickWhenStill(`peart-engagement-detail button`),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
@@ -195,7 +196,7 @@ func TestEngagementDetailNormalEditCancelDoesNotPurgeOverBrowser(t *testing.T) {
 	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means
 	// the title input is on screen.
 	var buttonText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
 		OpenEngagementEdit(),
@@ -213,7 +214,7 @@ func TestEngagementDetailNormalEditCancelDoesNotPurgeOverBrowser(t *testing.T) {
 	// no-op, so resetForReopen() never runs and the form stays gone exactly as Dismiss left it --
 	// this is not the "close, then reopen" case task ENGAGEMENT-EDIT-DRAWER-RESET's own reset
 	// targets, and this assertion is unaffected by it.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(cancelOrDiscardButtonSel),
 		OpenEngagementEdit(),
 		chromedp.WaitNotPresent(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),

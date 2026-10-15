@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/accessibility"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/webtest"
 )
 
@@ -31,7 +32,7 @@ func TestWordmarkTakesTheReaderHome(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var landed string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		// No WaitVisible before this: ClickWhenStill does its own waiting and, on giving up, names
@@ -84,7 +85,7 @@ func TestWordmarkLinkHasAnAccessibleName(t *testing.T) {
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -100,7 +101,7 @@ func TestWordmarkLinkHasAnAccessibleName(t *testing.T) {
 	for _, p := range pages {
 		t.Run(p.name, func(t *testing.T) {
 			var role, name string
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Navigate(p.url),
 				// Named rather than a bare WaitVisible, for the same reason as above: when the link
 				// is not there this says so and prints the header it did find, instead of spending

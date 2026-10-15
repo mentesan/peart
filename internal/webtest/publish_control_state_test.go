@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -84,7 +85,7 @@ func TestThePublishControlRefusesWhatTheClientAlreadyHas(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var state publishControl
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		openListDetail(t, app, findingID),
@@ -148,7 +149,7 @@ func TestThePublishControlNamesWhichPublicationItIs(t *testing.T) {
 			watcher := NewWatcher(bctx, t)
 
 			var state publishControl
-			if err := chromedp.Run(bctx,
+			if err := browserrun.Run(bctx,
 				chromedp.EmulateViewport(1440, 900),
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				openListDetail(t, app, tt.findingID),
@@ -200,7 +201,7 @@ func TestEditingAPublishedFindingGivesThePublishControlBack(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var before, after publishControl
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		openListDetail(t, app, findingID),
@@ -287,7 +288,7 @@ func TestThePublishControlFollowsTheSameRuleInTheDrawer(t *testing.T) {
 			watcher := NewWatcher(bctx, t)
 
 			var state publishControl
-			if err := chromedp.Run(bctx,
+			if err := browserrun.Run(bctx,
 				chromedp.EmulateViewport(1440, 900),
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+

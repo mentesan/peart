@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
@@ -158,7 +159,7 @@ func TestPortalLightboxFrameDoesNotFollowTheImage(t *testing.T) {
 			chromedp.Evaluate(dialogBoxExpr, &boxes[i]),
 		)
 	}
-	if err := chromedp.Run(ctx, actions...); err != nil {
+	if err := browserrun.Run(ctx, actions...); err != nil {
 		t.Fatalf("chromedp.Run (walk three differently shaped images): %v", err)
 	}
 
@@ -190,7 +191,7 @@ func TestPortalLightboxZoomStillReachesTheWholeImage(t *testing.T) {
 
 	var scrollW, scrollH, clientW, clientH float64
 	var imageClass string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-evidence-zoom-trigger", chromedp.ByQuery),
@@ -240,7 +241,7 @@ func TestPortalLightboxFillsThePhoneViewport(t *testing.T) {
 
 	const phoneW, phoneH = 390, 844
 	var box dialogBox
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(phoneW, phoneH),
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),

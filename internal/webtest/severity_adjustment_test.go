@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -38,7 +39,7 @@ func TestFindingRailAdjustmentRowShowsNoneWhenEmptyOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var summaryText string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -81,7 +82,7 @@ func TestFindingRailAdjustmentSaveAndClearOverBrowser(t *testing.T) {
 
 	const reason = "Elevado por contexto de negócio: exposição de PII"
 	var summaryAfterSave string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -118,7 +119,7 @@ func TestFindingRailAdjustmentSaveAndClearOverBrowser(t *testing.T) {
 	}
 
 	var summaryAfterClear string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		ClickWhenStill(`.peart-severity-adjustment-summary`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
 		ClickWhenStill(`.peart-severity-adjustment-dialog .peart-button--danger`),
@@ -170,7 +171,7 @@ func TestFindingRailAdjustmentRequiresReasonOverBrowser(t *testing.T) {
 
 	var errorText string
 	var dialogStillOpen bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -232,7 +233,7 @@ func TestFindingCreateAdjustmentSavesAgainstDraftOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctxB, t)
 
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),

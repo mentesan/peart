@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // complianceCheckboxSelector finds the checkbox belonging to a compliance-framework label rendered
@@ -172,7 +173,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	var loadMark int
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -192,7 +193,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 
 	var nistDisabled, nistChecked bool
 	var readOnlyBeforeSave, freezeNoteText, alwaysOnNoteText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.ActionFunc(func(context.Context) error { loadMark = loads.loads(); return nil }),
 		ClickEngagementDetailsLink(admin.EngagementTitle),
 		WaitForLocationContaining("/engagement.html?id="),
@@ -233,7 +234,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	// TestImportAndLinkFrameworkOverBrowser uses, since chromedp has no direct way to await a fetch
 	// this test's own JS triggered via a click.
 	var savedFrameworks []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickFoundSeeing("the compliance checkbox labelled LGPD", complianceCheckboxSelector("LGPD"),
 			RowTextsExpr(".peart-compliance-framework-checklist label")),
 		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),
@@ -263,7 +264,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	// LGPD now appears in the read-only summary, and reopening the checklist shows it checked.
 	var readOnlyAfterSave string
 	var lgpdCheckedAfterReload bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.ActionFunc(func(context.Context) error { loadMark = loads.loads(); return nil }),
 		chromedp.Reload(),
 		OpenEngagementSettings(),
@@ -285,7 +286,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 
 	// Uncheck LGPD and save again: the set reverts to {NIST-800-53} alone.
 	var revertedFrameworks []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickFoundSeeing("the compliance checkbox labelled LGPD", complianceCheckboxSelector("LGPD"),
 			RowTextsExpr(".peart-compliance-framework-checklist label")),
 		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),

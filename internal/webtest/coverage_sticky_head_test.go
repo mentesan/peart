@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestCoverageTableHeaderIsStickyOverBrowser is task COVERAGE-STICKY-HEAD's own required proof: a
@@ -27,7 +28,7 @@ func TestCoverageTableHeaderIsStickyOverBrowser(t *testing.T) {
 
 	const headerSel = ".peart-coverage-category thead th"
 	var position, top string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(headerSel, chromedp.ByQuery),

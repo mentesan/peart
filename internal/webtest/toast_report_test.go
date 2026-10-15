@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -45,7 +46,7 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 
 	// Phase 1: generate, polled to "ready", raises the generated toast.
 	var generatedToastText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		// Task REDESIGN-REPORTS: generating happens in a side drawer, and the versions are cards.
@@ -69,7 +70,7 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 
 	// Phase 2: release (the seeded report from above, still unreleased) raises the released toast.
 	var releasedToastText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
 		ClickWhenStill(".peart-report-actions button.peart-button--secondary"),
@@ -88,7 +89,7 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 
 	// Phase 3: withdraw raises the withdrawn toast.
 	var withdrawnToastText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		ClickWhenStill(".peart-report-actions button.peart-button--secondary"),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),

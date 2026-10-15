@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -136,7 +137,7 @@ func TestEditIsRefusedWhileTheFindingIsBeingLeft(t *testing.T) {
 	locks := countLockRequests(ctx, left)
 
 	var disabledWhileLeaving bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -212,7 +213,7 @@ func TestSwitchingReleasesALockStillInHand(t *testing.T) {
 	hold := newRequestHold(ctx)
 
 	var heldBeforeSwitch, switchedTo string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -267,7 +268,7 @@ func TestSwitchingWithoutEditingMakesNoLockRequest(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 	leftLocks := countLockRequests(ctx, left)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -316,7 +317,7 @@ func TestEditingTheFindingArrivedAtWorksAfterEditingTheOneLeft(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var editDisabledAfterSwitch string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -344,7 +345,7 @@ func TestEditingTheFindingArrivedAtWorksAfterEditingTheOneLeft(t *testing.T) {
 			"the refusal has to end when the switch does", editDisabledAfterSwitch)
 	}
 
-	if err := chromedp.Run(ctx, openAndEdit(t, app, next)); err != nil {
+	if err := browserrun.Run(ctx, openAndEdit(t, app, next)); err != nil {
 		t.Fatalf("chromedp.Run (edit the finding arrived at): %v", err)
 	}
 	watcher.Assert(t)

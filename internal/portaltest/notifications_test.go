@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -59,7 +60,7 @@ func TestNotificationsIndicatorShowsUnreadBadgeAndListsItems(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var badgeText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		chromedp.Text(".peart-notifications-badge", &badgeText, chromedp.ByQuery),
@@ -72,7 +73,7 @@ func TestNotificationsIndicatorShowsUnreadBadgeAndListsItems(t *testing.T) {
 
 	var itemCount int
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-notifications-item").length`, &itemCount),
@@ -146,7 +147,7 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 
 	var loadedBeforeClose int
 	var badgeExistsBeforeClose bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		chromedp.Evaluate(notificationsLoadedExpr(2), &loadedBeforeClose, awaitPromise),
@@ -163,7 +164,7 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 	}
 
 	var badgeExistsAfterClose bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
 		// Closing is what commits the watermark (PeartNotifications._close) -- opening alone must
@@ -179,7 +180,7 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 
 	var loadedAfterReload int
 	var badgeExistsAfterReload bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Reload(),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		// The same two rows come back from the server after a reload, so "no badge" only means the
@@ -218,7 +219,7 @@ func TestNotificationsLinkNavigatesToFindingOrReport(t *testing.T) {
 
 	// notif-report is newest (2026-06), so it renders first; notif-finding second.
 	var urlAfterReportClick string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
@@ -234,7 +235,7 @@ func TestNotificationsLinkNavigatesToFindingOrReport(t *testing.T) {
 	}
 
 	var urlAfterFindingClick string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/"),
 		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),

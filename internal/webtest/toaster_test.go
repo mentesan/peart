@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestToasterOverBrowser is task TOAST-1's own end-to-end proof, every required assertion in one
@@ -32,7 +33,7 @@ func TestToasterOverBrowser(t *testing.T) {
 
 	var toasterCount, successCount int
 	var successRole, successText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
@@ -65,7 +66,7 @@ func TestToasterOverBrowser(t *testing.T) {
 	}
 
 	var errorRole string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(
 			`document.querySelector("peart-installation-settings").notify("Something failed.", "error")`, nil,
 		),
@@ -79,7 +80,7 @@ func TestToasterOverBrowser(t *testing.T) {
 	}
 
 	var errorCountAfterDismiss int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`.peart-toast--error .peart-toast-dismiss`),
 		chromedp.Poll(`document.querySelectorAll(".peart-toast--error").length === 0`, nil),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-toast--error").length`, &errorCountAfterDismiss),
@@ -108,7 +109,7 @@ func TestToasterDoesNotStealFocusOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var focusedAfterToast string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),

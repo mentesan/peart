@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -35,7 +36,7 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var createFindingHref string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-coverage-category", chromedp.ByQuery),
@@ -48,7 +49,7 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	}
 
 	var assetSelectValue, testCaseSelectText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(createFindingLinkSelector),
 		// No OpenFindingCreate() here on purpose, and that is half of what this test proves since
 		// task FINAL-3b: the create form is behind a button now, and arriving with ?asset= and
@@ -89,7 +90,7 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	// its origin test case badge checked on finding.html instead.
 	const findingTitle = "SQL injection found in the login form"
 	var finalURL, titleAfterSubmit string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[name="title"]`, findingTitle),
 		// The Create button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
 		// peart-finding-create, not a descendant of it. SubmitFinding (task HYGIENE-2) scopes to it.
@@ -130,7 +131,7 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	// framework's own name from this badge (finding-editor.js's own _renderMeta doc comment): only
 	// the test case's code and title show now, so this polls for the code, not the framework name.
 	var headerText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.Poll(`(() => {
 			const text = document.querySelector(".peart-finding-header")?.textContent ?? "";

@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -33,7 +34,7 @@ func TestReportRoutesReachableThroughApp(t *testing.T) {
 		Status string `json:"status"`
 	}
 	var result generatedReport
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/index.html"),
 		// task BROWSER-SUITE-GREEN: waiting on peart-nav itself, not one of its own children, can
@@ -78,7 +79,7 @@ func TestReportGenerateFlowFromSubmitToReady(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var downloadHref string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		// Task REDESIGN-REPORTS: generating happens in a side drawer now. Opening it is part of the
@@ -104,7 +105,7 @@ func TestReportGenerateFlowFromSubmitToReady(t *testing.T) {
 	// claim a delivery that has not happened -- this engagement has a generated version and no
 	// released one.
 	var crumbText, subtitleText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Text(".peart-crumbs", &crumbText, chromedp.ByQuery),
 		chromedp.Text(".peart-page-head-sub", &subtitleText, chromedp.ByQuery),
 	); err != nil {
@@ -156,7 +157,7 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 	watcher := NewWatcher(browserCtx, t)
 
 	var warningText string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
@@ -199,7 +200,7 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 	// relative half is Intl's ("today" for one released a moment ago), so this asserts the fixed
 	// wording around it and the absolute timestamp rather than restating what Intl produces.
 	var subtitleText string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.Text(".peart-page-head-sub", &subtitleText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read subtitle after release): %v", err)
@@ -211,7 +212,7 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 		t.Errorf("subtitle = %q, want it to carry the absolute release date %q", subtitleText, want)
 	}
 
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		ClickWhenStill(".peart-report-actions button.peart-button--secondary"),
 		chromedp.Poll(
@@ -247,7 +248,7 @@ func TestReportGenerateShowsUnpublishedChangesWarning(t *testing.T) {
 
 	var warningVisible bool
 	var linkHref string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		// The warning moved into the generate drawer with task REDESIGN-REPORTS: it is a caution

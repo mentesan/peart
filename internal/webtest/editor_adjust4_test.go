@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -39,7 +40,7 @@ func TestFindingEditorCvssVectorDisplayHasNoPrefix(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var vectorText string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -87,7 +88,7 @@ func TestFindingRailDispositionLabelsAndOrder(t *testing.T) {
 	findingID := app.Demo.FindingID[domain.SeverityCritical]
 
 	var labels []string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -145,7 +146,7 @@ func TestFindingRailMappingsCardHasNoLiveLegend(t *testing.T) {
 
 	var chipCount int
 	var legendPresent bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -188,7 +189,7 @@ func TestFindingTechniqueAddPickerContainedInCard(t *testing.T) {
 	findingID := app.Demo.FindingID[domain.SeverityCritical]
 
 	var cardRight, selectRight float64
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.EmulateViewport(1400, 1000),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
@@ -234,7 +235,7 @@ func TestFindingDrawerActionsLiveInRealFooter(t *testing.T) {
 
 	var editInFoot, editInBody bool
 	var saveInFoot, saveInBody bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -280,7 +281,7 @@ func TestFindingRailDraftBadgeCarriesWarningClass(t *testing.T) {
 	findingID := app.Demo.FindingID[domain.SeverityCritical]
 
 	var draftBadgeClass string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),

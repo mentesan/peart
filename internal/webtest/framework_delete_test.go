@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/framework"
 	"github.com/mentesan/peart/internal/store"
@@ -84,7 +85,7 @@ func TestDeleteFrameworkButtonVisibilityOverBrowser(t *testing.T) {
 
 	present := func(name string) (bool, error) {
 		var ok bool
-		err := chromedp.Run(cctx,
+		err := browserrun.Run(cctx,
 			clickFrameworkRowButton(name, "View"),
 			chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
 			chromedp.Evaluate(fmt.Sprintf(`!!(%s)`, frameworkDrawerButtonExpr("Delete")), &ok),
@@ -94,7 +95,7 @@ func TestDeleteFrameworkButtonVisibilityOverBrowser(t *testing.T) {
 		return ok, err
 	}
 
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
@@ -146,7 +147,7 @@ func TestDeleteFrameworkOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(cctx, t)
 
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
@@ -197,7 +198,7 @@ func TestDeleteFrameworkCoveredOverBrowser(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var toastText string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),

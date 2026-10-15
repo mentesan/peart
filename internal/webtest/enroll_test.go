@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/httpapi"
@@ -116,7 +117,7 @@ func TestEnrollInviteFlowOverBrowser(t *testing.T) {
 	const password = "correct horse battery staple"
 
 	var provisioningURI string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/enroll.html?token="+rawToken),
 		chromedp.WaitVisible("#enroll-qr-canvas", chromedp.ByQuery),
 		chromedp.Text(".peart-setup-secret", &provisioningURI, chromedp.ByQuery),
@@ -131,7 +132,7 @@ func TestEnrollInviteFlowOverBrowser(t *testing.T) {
 	code := auth.GenerateTOTP(secret, time.Now())
 
 	var recoveryCodeCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[name="password"]`, password),
 		setInputValue(`input[name="code"]`, code),
 		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
@@ -153,7 +154,7 @@ func TestEnrollInviteFlowOverBrowser(t *testing.T) {
 	}
 
 	var sessionStatus int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(
 			`fetch("/api/v1/auth/session", { credentials: "same-origin" }).then((r) => r.status)`,
 			&sessionStatus,
@@ -220,7 +221,7 @@ func TestEnrollPasswordResetFlowOverBrowser(t *testing.T) {
 
 	const newPassword = "a different correct horse battery staple"
 	var qrCanvasCount int
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.Navigate(baseURL+"/enroll.html?token="+resetToken),
 		chromedp.WaitVisible(`input[name="password"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("#enroll-qr-canvas").length`, &qrCanvasCount),
@@ -239,7 +240,7 @@ func TestEnrollPasswordResetFlowOverBrowser(t *testing.T) {
 	}
 
 	var sessionStatus int
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.Evaluate(
 			`fetch("/api/v1/auth/session", { credentials: "same-origin" }).then((r) => r.status)`,
 			&sessionStatus,

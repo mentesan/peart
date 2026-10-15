@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -35,7 +36,7 @@ func TestEnrollRedeemsInviteAndSignsIn(t *testing.T) {
 
 	const password = "correct horse battery staple"
 	var identityText, url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/enroll.html?token="+token),
 		chromedp.WaitVisible(`input[name="password"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="password"]`, password, chromedp.ByQuery),
@@ -58,7 +59,7 @@ func TestEnrollRedeemsInviteAndSignsIn(t *testing.T) {
 	// proof TestInviteUserAndRedeemOverBrowser (internal/webtest) already applies to the internal
 	// surface's own equivalent flow.
 	var urlAfterLogin string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), "convidado@example.com", password),
 		chromedp.Location(&urlAfterLogin),
 	); err != nil {
@@ -79,7 +80,7 @@ func TestEnrollInvalidTokenShowsError(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var errorText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/enroll.html?token=not-a-real-token"),
 		chromedp.WaitVisible(`.peart-setup-error`, chromedp.ByQuery),
 		chromedp.Text(`.peart-setup-error`, &errorText, chromedp.ByQuery),

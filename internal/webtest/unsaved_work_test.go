@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -42,7 +43,7 @@ func TestDrawerCloseSavesTypedTextIntoTheDraft(t *testing.T) {
 
 	const title = "Título que não pode sumir"
 	const summary = "Resumo executivo digitado e nunca submetido."
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID+"&step="+f.stepID+"&technique="+f.techniqueIDs[0]),
@@ -126,7 +127,7 @@ func TestDrawerCloseSavesTheEditorsPendingEdit(t *testing.T) {
 
 	const edited = "Título editado e não salvo à mão"
 	var findingID string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID),
@@ -195,7 +196,7 @@ func TestDrawerStaysOpenWhenTheSaveOnCloseFails(t *testing.T) {
 		Summary    string `json:"summary"`
 		Error      string `json:"error"`
 	}
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID+"&step="+f.stepID+"&technique="+f.techniqueIDs[0]),
@@ -274,7 +275,7 @@ func TestUnsavedGuardAnswersForWhatIsOnScreen(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var onArrival, whileTyping, afterSaving, afterLeaving bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -296,7 +297,7 @@ func TestUnsavedGuardAnswersForWhatIsOnScreen(t *testing.T) {
 			"without a question")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-finding-save"),
 		chromedp.Poll(`document.querySelector("peart-finding-editor")?.isDirty === false`, nil),
 		// The provider reads the same state saveIfDirty does, so a successful save settles this with
@@ -338,7 +339,7 @@ func TestUnsavedGuardForgetsAPanelThatLeftTheScreen(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var whileTyping, afterTeardown, createGone bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagementID),
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
@@ -387,7 +388,7 @@ func TestUnsavedGuardAnswersForTheCreationForm(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var onArrival, whileTyping, afterSubmit bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagementID),
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
@@ -444,7 +445,7 @@ func TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails(t *testing.T) {
 		Title      string `json:"title"`
 		Error      string `json:"error"`
 	}
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID),

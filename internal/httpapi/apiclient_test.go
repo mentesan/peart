@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/web"
 )
 
@@ -153,7 +154,7 @@ func TestAPIClientHandlesCSRFPaginationAndProblemJSON(t *testing.T) {
 	}
 	var got result
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(srv.URL+"/fixture-api.html"),
 		chromedp.Evaluate(`(async () => {
 			while (!window.__result) {

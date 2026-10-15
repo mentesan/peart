@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestLoginWithRecoveryCodeOverBrowser is task RECOVERY-LOGIN's own end-to-end proof, every
@@ -29,7 +30,7 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var recoveryFieldCountBeforeToggle int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, account.Email),
@@ -46,7 +47,7 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 
 	var focusedInRecoveryMode string
 	var codeFieldCountInRecoveryMode int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`button.peart-button--link`),
 		chromedp.WaitVisible(`input[name="recovery_code"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &focusedInRecoveryMode),
@@ -63,7 +64,7 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 
 	var focusedBackInTotpMode string
 	var recoveryFieldCountBackInTotpMode int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`button.peart-button--link`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &focusedBackInTotpMode),
@@ -78,7 +79,7 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 		t.Errorf("recovery code field count back in authenticator mode = %d, want 0", recoveryFieldCountBackInTotpMode)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`button.peart-button--link`),
 		chromedp.WaitVisible(`input[name="recovery_code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="recovery_code"]`, account.RecoveryCode),

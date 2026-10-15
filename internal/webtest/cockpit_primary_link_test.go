@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestEngagementDetailLinksToCockpitOverBrowser is task UI-5's own required proof for
@@ -38,7 +39,7 @@ func TestEngagementDetailLinksToCockpitOverBrowser(t *testing.T) {
 	linkSelector := `.peart-hero-cta a[href="` + wantHref + `"]`
 
 	var currentURL string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(linkSelector, chromedp.ByQuery),
@@ -75,7 +76,7 @@ func TestEngagementPanelLinksToCockpitOverBrowser(t *testing.T) {
 	rowLink := `.peart-portfolio-engagements-card a[href="` + wantHref + `"]`
 
 	var rowLinkText, currentURL string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),

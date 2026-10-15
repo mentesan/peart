@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/framework"
 )
 
@@ -64,7 +65,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		// Not just chromedp.WaitVisible("peart-framework-list table.peart-table--card"): the table
@@ -84,7 +85,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 	// same class, so a compound-class selector alone would be ambiguous between the two.
 	addCategoryButtonExpr := fmt.Sprintf(`Array.from(document.querySelectorAll(%q))
 		.find((b) => b.textContent.trim() === "Add category")`, frameworkDrawerSel+` button[type="submit"]`)
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`input[id="new-category-code"]`, chromedp.ByQuery),
 		setInputValue(`input[id="new-category-code"]`, "CUSTOM"),
 		setInputValue(`input[id="new-category-name"]`, "Custom checks"),
@@ -98,7 +99,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 	const newTestCaseTitle = "A custom check the source catalogue never had"
 	addTestCaseButtonExpr := fmt.Sprintf(`Array.from(document.querySelectorAll(%q))
 		.find((b) => b.textContent.trim() === "Add test case")`, frameworkDrawerSel+` button[type="submit"]`)
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		selectOptionByText(`select[id="new-test-case-category"]`, "Custom checks"),
 		setInputValue(`input[id="new-test-case-code"]`, "CUSTOM-1"),
 		setInputValue(`input[id="new-test-case-title"]`, newTestCaseTitle),
@@ -116,7 +117,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 	// drawer body, the same place every other admin form already renders, so its own submit button is
 	// found off the field itself (input[id="test-case-edit-title"]'s own <form>) rather than a wrapper
 	// class the table row used to carry.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickTestCaseRowButton("T1", "Edit"),
 		chromedp.WaitVisible(`input[id="test-case-edit-title"]`, chromedp.ByQuery),
 		setInputValue(`input[id="test-case-edit-title"]`, correctedTitle),
@@ -129,7 +130,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 	}
 
 	var drawerHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.OuterHTML(frameworkDrawerSel, &drawerHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read drawer): %v", err)
@@ -166,7 +167,7 @@ func TestEditTestCaseFormRendersInDrawerBodyNotTableRowOverBrowser(t *testing.T)
 	var headingText string
 	var formIsInsideRow bool
 	var formIsInsideDrawerBody bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
@@ -223,7 +224,7 @@ func TestReopeningDrawerClearsStaleEditTestCaseFormOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var editFormPresentAfterReopen bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
@@ -262,7 +263,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Content Test Framework")`, nil),
@@ -273,7 +274,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login and open detail): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickTestCaseRowButton("T1", "Deactivate"),
 		chromedp.Poll(fmt.Sprintf(`!document.querySelector(%q)?.textContent.includes("T1")`, frameworkDrawerSel), nil),
 	); err != nil {
@@ -282,7 +283,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 
 	// Once off, T1 is gone for good from the default view -- reactivating it needs the "Show
 	// inactive test cases" checkbox first, the only way this codebase offers to see it again.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(frameworkDrawerSel+` input[type="checkbox"]`),
 		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes("T1")`, frameworkDrawerSel), nil),
 	); err != nil {
@@ -290,7 +291,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 	}
 
 	var rowHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		EvalFound("the T1 row's own markup in the framework drawer",
 			RowExpr(frameworkDrawerSel+" table tbody tr", "T1")+`?.outerHTML`, &rowHTML),
 	); err != nil {
@@ -304,7 +305,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 	// label in that same drawer also contains the substring "inactive", which made an earlier
 	// version of this check permanently false (a timeout, not a false pass) regardless of whether
 	// T1 itself was still marked inactive.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickTestCaseRowButton("T1", "Reactivate"),
 		chromedp.Poll(fmt.Sprintf(`!Array.from(document.querySelectorAll(%q))
 			.find((tr) => tr.textContent.includes("T1"))
@@ -315,7 +316,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 
 	// Unchecking "Show inactive" and confirming T1 is back proves the reactivation reached the
 	// server, not only that the checkbox's own local state changed.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(frameworkDrawerSel+` input[type="checkbox"]`),
 		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes("T1")`, frameworkDrawerSel), nil),
 	); err != nil {
@@ -363,7 +364,7 @@ func TestFrameworkContentEditingHiddenWhenAdopted(t *testing.T) {
 	watcher := NewWatcher(cctx, t)
 
 	var drawerHTML string
-	if err := chromedp.Run(cctx,
+	if err := browserrun.Run(cctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Content Test Framework")`, nil),
@@ -403,7 +404,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Content Test Framework")`, nil),
@@ -418,7 +419,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 	// deliberately not the seed fixture's own CAT1 (which owns T1 and would refuse deletion).
 	addCategoryButtonExpr := fmt.Sprintf(`Array.from(document.querySelectorAll(%q))
 		.find((b) => b.textContent.trim() === "Add category")`, frameworkDrawerSel+` button[type="submit"]`)
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[id="new-category-code"]`, "TEMP"),
 		setInputValue(`input[id="new-category-name"]`, "Temporary category"),
 		ClickFound("the Add category button in the framework drawer", addCategoryButtonExpr),
@@ -431,7 +432,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 
 	// Rename it.
 	const renamedCategory = "Renamed category"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickCategoryRowButton("Temporary category", "Edit"),
 		chromedp.WaitVisible(".peart-framework-categories-list input[type=\"text\"]", chromedp.ByQuery),
 		setInputValue(`.peart-framework-categories-list input[type="text"]`, renamedCategory),
@@ -444,7 +445,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 	}
 
 	// Delete it.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		clickCategoryRowButton(renamedCategory, "Delete"),
 		chromedp.Poll(fmt.Sprintf(
 			`!document.querySelector(".peart-framework-categories-list")?.textContent.includes(%q)`, renamedCategory,

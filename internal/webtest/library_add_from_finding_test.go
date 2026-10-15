@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -41,7 +42,7 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 	const title = "Item reutilizável a partir do formulário de criação"
 	const references = "https://owasp.org/www-community/attacks/SQL_Injection"
 	var prefilledTitle, prefilledReferences string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -130,7 +131,7 @@ func TestAddToLibraryWhileEditingFindingOverBrowser(t *testing.T) {
 
 	const unsavedTitle = "Título não salvo, copiado mesmo assim"
 	var prefilledTitle string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -184,7 +185,7 @@ func TestAddToLibraryFromReadOnlyFindingOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),

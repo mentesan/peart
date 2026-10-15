@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // installMappingCardObserver records what the Mappings card says about itself on every mutation of
@@ -87,7 +88,7 @@ func TestExcludingAMappingNeverShowsItInBothLists(t *testing.T) {
 	var before, afterExclude []string
 	var installed bool
 	var samples []mappingCardSample
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -111,7 +112,7 @@ func TestExcludingAMappingNeverShowsItInBothLists(t *testing.T) {
 	}
 	wantWithout := sortedCodes(before[1:])
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-finding-form .peart-finding-mapping-chip .peart-finding-mapping-exclude"),
 		waitChipCodes(wantWithout, &afterExclude),
 		chromedp.Evaluate(readMappingCardSamplesExpr, &samples),
@@ -156,7 +157,7 @@ func TestExcludingTwiceInARowWritesOnce(t *testing.T) {
 
 	var before []string
 	var busy bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -231,7 +232,7 @@ func TestAFailedExclusionLeavesTheCardAsItWas(t *testing.T) {
 	var before, after []string
 	var row excludedRow
 	var errorText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),

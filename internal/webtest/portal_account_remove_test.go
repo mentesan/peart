@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestRemovePortalAccountFromTheClientScreenOverBrowser is criterion 1 end to end: before this task
@@ -35,7 +36,7 @@ func TestRemovePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -52,7 +53,7 @@ func TestRemovePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 
 	const invitedEmail = "conta-a-remover@example.com"
 	const survivorEmail = "conta-que-fica@example.com"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href="/clients.html"]`),
 		chromedp.WaitVisible(`peart-client-list table tbody tr`, chromedp.ByQuery),
 		ClickRowButton("peart-client-list table tbody tr", "Acme", "Edit"),
@@ -99,7 +100,7 @@ func TestRemovePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	// The confirmation text, captured and accepted. Reading it is the point: revoking and removing
 	// sit side by side and the operator has to be told which is which before the click.
 	var confirmText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`(() => {
 			window.__peartConfirmSeen = null;
 			window.confirm = (msg) => { window.__peartConfirmSeen = msg; return true; };
@@ -131,7 +132,7 @@ func TestRemovePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	// A fresh read from the server, after a reload, rather than the roster this page just re-rendered.
 	// The row-level proof that user_account no longer holds it is TestDeletePortalAccountRemovesTheRow
 	// in internal/store; what this adds is that the path through the interface reaches it.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Reload(),
 		chromedp.WaitVisible(`peart-client-list table tbody tr`, chromedp.ByQuery),
 		ClickRowButton("peart-client-list table tbody tr", "Acme", "Edit"),

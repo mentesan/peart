@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // selectOptionByText is setInputValue's own sibling for a <select>: a picker's <option> values are
@@ -60,7 +61,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, account.Email),
@@ -80,7 +81,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	}
 
 	const clientDisplayName = "Nova Cliente Ltda"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		// Clicked in the sidebar, which is simply there since task REDESIGN-NAV -- no gesture stands
 		// between a caller and a link any more, which is the "menu presente e navegável" criterion
@@ -107,7 +108,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	}
 
 	var clientListHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.OuterHTML("peart-client-list", &clientListHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read client list): %v", err)
@@ -122,7 +123,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	// established) rather than reloading the list in place.
 	const engagementTitle = "Teste de intrusão interna"
 	var titleFieldValue, urlAfterCreate string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		ClickWhenStill(`.peart-portfolio-actions button`),
@@ -142,7 +143,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 
 	// The edit drawer opens straight into the form now (task ENGAGEMENT-EDIT-DRAWER-RESET), so there
 	// is no summary "Edit" button to click through first.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 		chromedp.Value(`peart-engagement-detail input[name="title"]`, &titleFieldValue, chromedp.ByQuery),
@@ -176,7 +177,7 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 	// The sidebar is simply there: no gesture stands between a caller and a navigation link.
 	var collapsedAtRest, collapsedAfterClick, rememberedAfterReload, chevronButtonExists bool
 	var currentHref, pressedAtRest, pressedAfterClick string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
@@ -237,7 +238,7 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 	narrowWatcher := NewWatcher(narrowCtx, t)
 
 	var openAfterBurger, openAfterEscape bool
-	if err := chromedp.Run(narrowCtx,
+	if err := browserrun.Run(narrowCtx,
 		chromedp.EmulateViewport(720, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
@@ -281,7 +282,7 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 
 		watcher := NewWatcher(ctx, t)
 
-		if err := chromedp.Run(ctx,
+		if err := browserrun.Run(ctx,
 			DesktopViewport(),
 			LoginAs(app.BaseURL(), user),
 			chromedp.Navigate(app.BaseURL()+"/clients.html"),
@@ -374,7 +375,7 @@ func TestNavCockpitItemOpensLastVisitedEngagementOverBrowser(t *testing.T) {
 	const cockpitItemExpr = `document.querySelectorAll(".app-sidebar .app-nav-item")[2]`
 
 	var hrefBeforeVisit, hrefAfterFindingsVisit, currentOnCockpitPage string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
@@ -431,7 +432,7 @@ func TestNavFindingsItemOpensLastVisitedEngagementOverBrowser(t *testing.T) {
 	const findingsItemExpr = `document.querySelectorAll(".app-sidebar .app-nav-item")[3]`
 
 	var hrefBeforeVisit, hrefAfterCockpitVisit, currentOnFindingsPage string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
@@ -489,7 +490,7 @@ func TestNavEngagementDetailPageRemembersItsOwnIDForCockpitOverBrowser(t *testin
 	const cockpitItemExpr = `document.querySelectorAll(".app-sidebar .app-nav-item")[2]`
 
 	var href string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),

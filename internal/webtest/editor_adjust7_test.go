@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -39,7 +40,7 @@ func TestSettingsNarrativeSubrowSideBySideThenStackedOverBrowser(t *testing.T) {
 	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means the
 	// narrative fields below are on screen.
 	rects := func(viewportW, viewportH int64) (scopeTop, scopeLeft, typeTop, typeLeft float64) {
-		if err := chromedp.Run(ctx,
+		if err := browserrun.Run(ctx,
 			chromedp.EmulateViewport(viewportW, viewportH),
 			LoginAs(app.BaseURL(), app.Demo.Admin),
 			chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
@@ -108,7 +109,7 @@ func TestFindingRailEvidenceBeforeMappingsOverBrowser(t *testing.T) {
 			// from _renderEditor -- absent from the read-only view entirely, so this must actually
 			// enter editing before either card can exist to compare.
 			openIt: chromedp.ActionFunc(func(ctx context.Context) error {
-				return chromedp.Run(ctx,
+				return browserrun.Run(ctx,
 					chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 					ClickWhenStill(".peart-finding-edit"),
 				)
@@ -123,7 +124,7 @@ func TestFindingRailEvidenceBeforeMappingsOverBrowser(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var evidenceIndex, mappingsIndex int
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				tc.navigate,
 				tc.openIt,
@@ -194,7 +195,7 @@ func TestExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) {
 		"objection_draft,presentation_notes"
 
 	var orderAfterOpen, orderAfterTyping, valueAfterTyping, orderAfterBlur string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -211,7 +212,7 @@ func TestExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) {
 	}
 
 	const typedText = "Already filled mid-typing, still in its own spot"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// Focus first: .blur() below is a no-op on an element that was never the activeElement, and
 		// setInputValue's own synthetic "input" event does not itself focus anything.
 		chromedp.Focus(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
@@ -234,7 +235,7 @@ func TestExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) {
 
 	const firstExtraFieldIsDeepeningImpact = `Array.from(document.querySelectorAll(
 		"peart-finding-editor .peart-extra-fields textarea"))[0]?.name === "deepening_impact"`
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelector('textarea[name="deepening_impact"]').blur()`, nil),
 		chromedp.Poll(firstExtraFieldIsDeepeningImpact, nil),
 		chromedp.Evaluate(orderScript, &orderAfterBlur),
@@ -267,7 +268,7 @@ func TestFindingCreateExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) 
 		"objection_draft,presentation_notes"
 
 	var orderAfterOpen, orderAfterTyping, orderAfterBlur string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -283,7 +284,7 @@ func TestFindingCreateExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) 
 		t.Fatalf("order after opening = %q, want %q", orderAfterOpen, initialOrder)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Focus(`textarea[name="chain_note"]`, chromedp.ByQuery),
 		setInputValue(`textarea[name="chain_note"]`, "Filled mid-typing on create, not yet blurred"),
 		chromedp.Evaluate(orderScript, &orderAfterTyping),
@@ -296,7 +297,7 @@ func TestFindingCreateExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) 
 
 	const firstExtraFieldIsChainNote = `Array.from(document.querySelectorAll(
 		"peart-finding-create .peart-extra-fields textarea"))[0]?.name === "chain_note"`
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelector('textarea[name="chain_note"]').blur()`, nil),
 		chromedp.Poll(firstExtraFieldIsChainNote, nil),
 		chromedp.Evaluate(orderScript, &orderAfterBlur),
@@ -370,7 +371,7 @@ func TestCriticalCVSSScoreColorOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var resultJSON string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setPrefersColorScheme("dark"),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID[domain.SeverityCritical]),

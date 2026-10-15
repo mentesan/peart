@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // railThumbSelector is the evidence card's own thumbnail button, in the editor's rail. Scoped to the
@@ -54,7 +55,7 @@ func pasteTwoScreenshotsAndCloseCanvas(baseURL, findingID string, admin DemoUser
 func requireRailThumbButtons(ctx context.Context, t *testing.T, want int) {
 	t.Helper()
 	var buttons int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelectorAll("`+railThumbSelector+`").length`, &buttons),
 	); err != nil {
 		t.Fatalf("chromedp.Run (count the rail's thumbnail buttons): %v", err)
@@ -86,7 +87,7 @@ func TestRailThumbnailOpensThatEvidenceOnTheCanvas(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		pasteTwoScreenshotsAndCloseCanvas(app.BaseURL(), findingID, app.Demo.Admin),
 	); err != nil {
 		t.Fatalf("chromedp.Run (two screenshots pasted, canvas closed): %v", err)
@@ -101,7 +102,7 @@ func TestRailThumbnailOpensThatEvidenceOnTheCanvas(t *testing.T) {
 	}
 
 	var counter, firstPressed, secondPressed string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(railThumbSelector+`:nth-of-type(2)`),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-modal-sub", &counter, chromedp.ByQuery),
@@ -120,7 +121,7 @@ func TestRailThumbnailOpensThatEvidenceOnTheCanvas(t *testing.T) {
 		t.Errorf("first picker item aria-pressed = %q, want false after the second thumbnail was clicked", firstPressed)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		ClickWhenStill(railThumbSelector+`:nth-of-type(1)`),
@@ -158,7 +159,7 @@ func TestRailThumbnailIsReachableByTabAndOpensOnEnter(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		pasteTwoScreenshotsAndCloseCanvas(app.BaseURL(), findingID, app.Demo.Admin),
 	); err != nil {
 		t.Fatalf("chromedp.Run (two screenshots pasted, canvas closed): %v", err)
@@ -166,7 +167,7 @@ func TestRailThumbnailIsReachableByTabAndOpensOnEnter(t *testing.T) {
 	requireRailThumbButtons(ctx, t, 2)
 
 	var focusedTag, focusedIsSecondThumb, counter string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelectorAll("`+railThumbSelector+`")[0].focus()`, nil),
 		chromedp.KeyEvent(kb.Tab),
 		// No wait, on purpose: focus moves during the browser's own key dispatch, before this command
@@ -195,7 +196,7 @@ func TestRailThumbnailIsReachableByTabAndOpensOnEnter(t *testing.T) {
 	})()`
 
 	var canvasState string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.Enter),
 		chromedp.Evaluate(canvasStateExpr, &canvasState, awaitPromise),
 	); err != nil {
@@ -204,7 +205,7 @@ func TestRailThumbnailIsReachableByTabAndOpensOnEnter(t *testing.T) {
 	if canvasState != "open" {
 		t.Fatalf("annotate canvas is %s after Enter on a focused thumbnail, want open", canvasState)
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Text(".peart-evidence-modal-sub", &counter, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read the capture counter): %v", err)
@@ -237,7 +238,7 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var expandedWhileCollapsed, expandedAfterOpen string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -278,7 +279,7 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 	})()`
 
 	var listState string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(railThumbSelector),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Evaluate(rerenderEditorExpr, nil, awaitPromise),
@@ -318,7 +319,7 @@ func TestEvidenceThumbnailDoesNotGrowOnHover(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -349,7 +350,7 @@ func TestEvidenceThumbnailDoesNotGrowOnHover(t *testing.T) {
 			var before, after, transform string
 			var hovered bool
 			var x, y float64
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				// The rail card sits well down a long editor: without this the coordinates below are
 				// real but off-screen, the pointer lands on whatever is actually at them, and the
 				// assertions read a thumbnail nothing is hovering.
@@ -361,7 +362,7 @@ func TestEvidenceThumbnailDoesNotGrowOnHover(t *testing.T) {
 				t.Fatalf("chromedp.Run (read the resting box): %v", err)
 			}
 
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.MouseEvent(input.MouseMoved, x, y),
 				chromedp.Poll(el+`.matches(":hover")`, nil),
 				chromedp.Evaluate(el+`.matches(":hover")`, &hovered),

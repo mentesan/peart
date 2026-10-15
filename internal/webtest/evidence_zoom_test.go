@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // pasteSizedScreenshotExpr is pasteScreenshotExpr with the synthesized image's own dimensions under
@@ -146,7 +147,7 @@ func TestAnnotateCanvasZoomScrollsToEveryEdge(t *testing.T) {
 	// at 150% with room to spare and the test had nothing left to scroll -- caught by its own premise
 	// assertion below rather than by passing quietly, which is what that assertion is for.
 	const naturalWidth = 1200
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, naturalWidth, 400),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste a %dpx-wide screenshot): %v", naturalWidth, err)
@@ -156,7 +157,7 @@ func TestAnnotateCanvasZoomScrollsToEveryEdge(t *testing.T) {
 		t.Run(fmt.Sprintf("%d%%", zoom), func(t *testing.T) {
 			var level int
 			var atOrigin, atFarRight viewportMetrics
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Evaluate(setZoomExpr(zoom), &level, awaitPromise),
 				chromedp.Evaluate(`document.querySelector(".peart-evidence-canvas-viewport").scrollLeft = 0`, nil),
 				chromedp.Evaluate(viewportMetricsExpr, &atOrigin),
@@ -187,7 +188,7 @@ func TestAnnotateCanvasZoomScrollsToEveryEdge(t *testing.T) {
 			}
 
 			// Scrolled fully right, the image's right edge must have come into view.
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Evaluate(`(() => {
 					const v = document.querySelector(".peart-evidence-canvas-viewport");
 					v.scrollLeft = v.scrollWidth;
@@ -221,7 +222,7 @@ func TestAnnotateCanvasZoomedOutStaysCentred(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	const naturalWidth = 240
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, naturalWidth, 180),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste a %dpx-wide screenshot): %v", naturalWidth, err)
@@ -231,7 +232,7 @@ func TestAnnotateCanvasZoomedOutStaysCentred(t *testing.T) {
 		t.Run(fmt.Sprintf("%d%%", zoom), func(t *testing.T) {
 			var level int
 			var m viewportMetrics
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Evaluate(setZoomExpr(zoom), &level, awaitPromise),
 				chromedp.Evaluate(viewportMetricsExpr, &m),
 			); err != nil {
@@ -269,7 +270,7 @@ func TestAnnotateCanvasZoomKeepsTheCentre(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 600, 400),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste a wide screenshot): %v", err)
@@ -284,7 +285,7 @@ func TestAnnotateCanvasZoomKeepsTheCentre(t *testing.T) {
 
 	var level int
 	var before, after float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(setZoomExpr(150), &level, awaitPromise),
 		// Somewhere clearly off-centre, so "preserved" cannot be satisfied by accident by a viewport
 		// that happens to be sitting at its default position.
@@ -300,7 +301,7 @@ func TestAnnotateCanvasZoomKeepsTheCentre(t *testing.T) {
 		t.Fatalf("zoom level reads %d%%, want 150%%", level)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(setZoomExpr(200), &level, awaitPromise),
 		chromedp.Evaluate(centreFractionExpr, &after),
 	); err != nil {
@@ -333,7 +334,7 @@ func TestAnnotateCanvasDrawingLandsAtTheSameImagePixelAtEveryZoom(t *testing.T) 
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste a screenshot): %v", err)
@@ -363,7 +364,7 @@ func TestAnnotateCanvasDrawingLandsAtTheSameImagePixelAtEveryZoom(t *testing.T) 
 				Width  float64 `json:"width"`
 				Height float64 `json:"height"`
 			}
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.Evaluate(setZoomExpr(zoom), &level, awaitPromise),
 				chromedp.Evaluate(`document.querySelector(".peart-evidence-canvas-viewport").scrollLeft = 0`, nil),
 				chromedp.Evaluate(`document.querySelector(".peart-evidence-canvas-viewport").scrollTop = 0`, nil),
@@ -411,7 +412,7 @@ func TestAnnotateCanvasSwitchingEvidenceResetsZoomAndScroll(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 600, 500),
 		// A second screenshot, pasted into the same finding: pasting auto-selects it, so the first one
 		// is reached again through the picker below.
@@ -423,7 +424,7 @@ func TestAnnotateCanvasSwitchingEvidenceResetsZoomAndScroll(t *testing.T) {
 
 	var level int
 	var scrolled viewportMetrics
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(setZoomExpr(200), &level, awaitPromise),
 		chromedp.Evaluate(`(() => {
 			const v = document.querySelector(".peart-evidence-canvas-viewport");
@@ -444,7 +445,7 @@ func TestAnnotateCanvasSwitchingEvidenceResetsZoomAndScroll(t *testing.T) {
 
 	var levelAfter int
 	var afterSwitch viewportMetrics
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item"),
 		chromedp.Poll(`document.querySelector(".peart-evidence-canvas").width === 600`, nil),
 		chromedp.Evaluate(`parseInt(document.querySelector(".peart-evidence-zoom-level").textContent, 10)`, &levelAfter),
@@ -568,7 +569,7 @@ func TestAnnotateDrawerFillsItsHeightForATallCapture(t *testing.T) {
 	// a regression back to it would leave no trace. At 1200px the cap is 780px and the space left is
 	// larger, so the difference is real and this test can see it.
 	var layout drawerLayout
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1280, 1200),
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 1440, 6000),
 		chromedp.Evaluate(drawerLayoutExpr, &layout),
@@ -663,7 +664,7 @@ func TestAnnotateDrawerMatchesTheFindingEditorsWidth(t *testing.T) {
 
 	var layout drawerLayout
 	var findingDrawerWidth float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 800, 600),
 		chromedp.Evaluate(drawerLayoutExpr, &layout),
 		chromedp.Evaluate(measureFindingDrawerExpr, &findingDrawerWidth),
@@ -704,7 +705,7 @@ func TestAnnotateDrawerFillsItsHeightForAShortCapture(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var layout drawerLayout
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1280, 1200),
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
 		chromedp.Evaluate(drawerLayoutExpr, &layout),
@@ -770,7 +771,7 @@ func TestAnnotatePickerScrollsOnItsOwnWithManyCaptures(t *testing.T) {
 		WithinTheSplit bool    `json:"withinTheSplit"`
 		SplitInner     float64 `json:"splitInner"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		tasks,
 		// Back onto the canvas through the rail card's own thumbnail, which is where the picker lives.
 		ClickWhenStill(railThumbSelector),

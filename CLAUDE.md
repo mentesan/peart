@@ -403,6 +403,13 @@ continua extraível mecanicamente de qualquer forma.
 
 **Suíte de navegador.**
 
+- `browser-run-guard`: nenhum `chromedp.Run(` nu em arquivo de teste das três suítes de navegador.
+  Todo bloco passa por `browserrun.Run`, que tem a mesma semântica e, quando uma ação falha, nomeia
+  qual delas era, o tipo Go dela, quanto tempo estava em voo e o que as anteriores custaram. O
+  `chromedp.Run` nu reporta só que o bloco não terminou, que é o relatório que a família de teto vem
+  dando em vinte e duas ocorrências. Os catorze sítios em arquivo não-teste de `internal/webtest`
+  ficam de fora: são helpers que já rodam dentro de contexto com executor, e para este helper cada um
+  deles é uma ação só.
 - `chain-guard`: nenhuma expressão de navegador encadeia a partir de uma busca por predicado, nas três
   suítes que usam chromedp. Encadear em cima de um elemento que a busca pode não ter achado produz
   erro que não diz o que faltou.

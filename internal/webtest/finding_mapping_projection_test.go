@@ -12,6 +12,7 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -227,7 +228,7 @@ func TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques(t *testing.T) {
 	}
 
 	var wantForB, wantForA, gotForA, gotForB []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 
@@ -292,7 +293,7 @@ func TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique(t *testing.T) {
 
 	var afterTechniqueFinding []string
 	var card *mappingCardState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -344,7 +345,7 @@ func TestFindingMappingsDropWhenATechniqueIsUnlinked(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var wantForA, withBoth, afterUnlink []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -367,7 +368,7 @@ func TestFindingMappingsDropWhenATechniqueIsUnlinked(t *testing.T) {
 	// The chip count of the techniques card is another component's own state, and it drops a request
 	// before this card is re-read: waiting on it and then reading the mappings reads them as they were
 	// before the unlink landed. What this asserts is what it waits for.
-	if err := chromedp.Run(ctx, waitChipCodes(wantForA, &afterUnlink)); err != nil {
+	if err := browserrun.Run(ctx, waitChipCodes(wantForA, &afterUnlink)); err != nil {
 		t.Fatalf("chromedp.Run (wait for the card to catch up): %v", err)
 	}
 	watcher.Assert(t)
@@ -427,7 +428,7 @@ func TestFindingMappingsCardCostsOneRequest(t *testing.T) {
 	unionReads, techniqueReads := countMappingReads(ctx)
 
 	var codes []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -509,7 +510,7 @@ func TestFindingMappingExcludeAndRestoreOverBrowser(t *testing.T) {
 
 	var before, afterExclude, afterReload, afterRestore, afterRestoreReload []string
 	var row, rowAfterReload excludedRow
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		open,
@@ -533,7 +534,7 @@ func TestFindingMappingExcludeAndRestoreOverBrowser(t *testing.T) {
 	excludedCode := before[0]
 	wantWithout := sortedCodes(before[1:])
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// Exclude the first inherited chip. Clicked, not driven through the API: the affordance being
 		// reachable on the chip is half of what this test is about.
 		ClickWhenStill(".peart-finding-form .peart-finding-mapping-chip .peart-finding-mapping-exclude"),

@@ -420,11 +420,17 @@ que descartou foi a primeira ocorrência, cinco dias antes daquela mudança, na 
 erro e a mesma duração, mais 24 rodadas dirigidas sob carga deliberada, 12 com e 12 sem a mudança,
 sem uma única reprodução em nenhum dos dois braços.
 
-Sem categoria porque a contenção foi reproduzida e a falha não apareceu, que é o que a categoria 2
-exige; e a assinatura (duas falhas em cima do teto, nenhuma dispersão) diz que a espera não resolveu,
-não que o ambiente estava lento. Qual espera é a pergunta aberta. Um detalhe ambiental difere entre as
-duas: o log de 30/09 traz `profile-dirs=1631` e o de 05/10 traz `profile-dirs=0`, o que é mais um
-argumento contra causa ambiental única.
+**Reproduzido em 14/10/2026, e esta entrada estava errada.** Vinte rodadas dirigidas com carga
+deliberada de doze laços `yes` reproduziram **5 de 20**, todas por volta de 62s na mesma linha com o
+mesmo erro, contra **0 de 20** sem carga, com load average de 11,9 no início do braço com carga. A
+afirmação de que a contenção foi reproduzida e a falha não apareceu vale para as 24 rodadas de
+setembro e outubro e não vale em geral: a diferença entre as duas tentativas pode estar na
+intensidade da carga ou no número de corridas, e nenhuma das duas foi isolada.
+
+A assinatura (falhas em cima do teto, nenhuma dispersão) continua dizendo que a espera não resolveu,
+não que o ambiente estava lento, e qual espera continua sendo a pergunta. O que falta é o dado de
+qual ação estava em voo, não uma hipótese nova; `browserrun.Run` passou a registrá-lo em 15/10/2026
+(task THE-ACTION-IN-FLIGHT-NAMES-ITSELF-AT-THE-DEADLINE), e a próxima ocorrência nomeia a ação.
 
 ### `TestPainelResumeCardShrinksBesideActionsColumnOverBrowser` (`internal/webtest`, 2026-10-05)
 
@@ -446,6 +452,12 @@ o achado: reprova exatamente em cima do teto, nunca abaixo dele, sem dispersão 
 normal de poucos segundos. Vale aqui o que a seção acima conclui, que o que não resolveu foi uma
 espera, e qual espera continua sendo a pergunta aberta. O terceiro nome que aparecer com essa
 assinatura deve ser lido como medição da família, não como caso novo.
+
+Em 14/10/2026, vinte rodadas dirigidas deste nome sob carga de 46 a 81 de load average não
+reproduziram nada, **0 de 20**. É carga sete vezes maior que a de 11,9 sob a qual o primeiro nome
+reproduziu 5 de 20 no mesmo dia, o que separa os dois nomes em vez de uni-los: para este, a hipótese
+ambiental não se sustentou na medição que a sustentou para o outro. As duas medições não tiveram
+carga equalizada, então a comparação entre os dois nomes é mais fraca que cada um contra si mesmo.
 
 ### A família, medida sobre 126 logs de portão (2026-10-06)
 
@@ -469,6 +481,36 @@ com muitos testes, e perseguir o setup compartilhado dele é caçar coincidênci
 espalhadas dentro da rodada afastam a explicação de janela ruim de poucos segundos. E as duas
 populações, as rodadas de experimento de setembro e as ocorrências isoladas recentes, podem não ser o
 mesmo fenômeno; separá-las vem antes de explicá-las.
+
+### Três hipóteses mortas por taxa de base (2026-10-15, sobre 150 logs de portão)
+
+Estas foram testadas contra a população inteira e caem. Estão aqui para ninguém as reabrir sem dado
+novo.
+
+**A rodada estava lenta: não.** Nos 9 logs com falha de teto e pelo menos 50 testes de browser, os
+demais testes de browser da mesma rodada rodaram no tempo normal: mediana das medianas 2,63s contra
+2,54s nos 120 logs sem falha de teto, e p95 de 4,22s contra 4,13s. O teste de browser mais lento que
+já passou em qualquer um dos 150 logs levou 14,61s: não existe população entre 15s e 60s, que é o que
+um teto mais alto resgataria.
+
+**É o `chromedp.Poll` com intervalo de quadro: não.** Cinco dos 15 nomes da família contêm um
+`chromedp.Poll` no corpo (33,3%), contra 152 de 474 testes de browser no total (32,1%). Sem
+enriquecimento nenhum.
+
+**São os testes mais lentos, que estão mais perto do teto: não.** Entre testes de browser, a família
+ocupa do percentil 6 ao 99 de duração nominal, com mediana 2,74s contra 2,54s do universo, e 427
+testes de browser mais lentos que o mais rápido da família nunca estouraram o teto, quatro deles
+entre 12s e 14,6s.
+
+**O browser estava vivo.** `NewWatcher` roda antes das ações do teste e executa
+`chromedp.Run(ctx, log.Enable(), runtime.Enable())`, ida e volta real que falharia o teste nomeando o
+que o browser disse. Nenhuma das ocorrências falhou ali.
+
+O que falta, depois disto, é **o dado de qual ação estava em voo**, não uma hipótese nova. Desde
+15/10/2026 todo bloco de teste das três suítes passa por `browserrun.Run`
+(task THE-ACTION-IN-FLIGHT-NAMES-ITSELF-AT-THE-DEADLINE), que embrulha o erro nomeando a posição da
+ação, o total, o tipo Go dela, quanto tempo estava em voo e o que as anteriores custaram. A próxima
+ocorrência responde a pergunta em vez de repeti-la.
 
 ## O buraco que deixou o teste quebrado invisível (task CI-HTTPAPI-BROWSER-GAP, 2026-09-08)
 

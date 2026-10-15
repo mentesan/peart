@@ -8,6 +8,7 @@ import (
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // setPrefersColorScheme is DARK-CONTROLS's own shorthand for emulation.SetEmulatedMedia's own
@@ -35,7 +36,7 @@ func TestColorSchemeFollowsThemeOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var darkColorScheme string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setPrefersColorScheme("dark"),
 		chromedp.Navigate(app.BaseURL()+"/login.html"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -48,7 +49,7 @@ func TestColorSchemeFollowsThemeOverBrowser(t *testing.T) {
 	}
 
 	var lightColorScheme string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setPrefersColorScheme("light"),
 		chromedp.Evaluate(`getComputedStyle(document.documentElement).colorScheme`, &lightColorScheme),
 	); err != nil {
@@ -87,7 +88,7 @@ func TestCoverageControlsMatchThemedFieldBackgroundInDarkOverBrowser(t *testing.
 		Row   string `json:"rowColor"`
 	}
 	var got colors
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setPrefersColorScheme("dark"),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),

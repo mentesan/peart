@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -46,7 +47,7 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	const assetName = "app.example.com"
 	const findingTitle = "SQL injection no login"
 	var finalURL, titleAfterSubmit string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
 		OpenFindingCreate(),
@@ -117,7 +118,7 @@ func TestNewAssetNameFieldOpensAssetFormOverBrowser(t *testing.T) {
 
 	const assetName = "api.example.com"
 	var carriedName string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -156,7 +157,7 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 	const assetName = "files.example.com"
 	var titleWhileAssetFormOpen string
 	var assetOptions string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -213,7 +214,7 @@ func TestCreateFormContentFieldsPersistOnSubmitOverBrowser(t *testing.T) {
 	const techDesc = "Descrição técnica preenchida antes de criar"
 	const recommendation = "Recomendação preenchida antes de criar"
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),

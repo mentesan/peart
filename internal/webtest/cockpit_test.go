@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -119,7 +120,7 @@ func TestCockpitNavigatorRendersStepsInExecutionOrderWithStatusAndBadge(t *testi
 	var dotNotTested, dotNoFinding, dotWithFinding string
 	var badge string
 	var badgeOnNotTested, badgeOnNoFinding bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(row(notTested), chromedp.ByQuery),
@@ -207,7 +208,7 @@ func TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent(t *testing.T) {
 	targetRow := `.peart-cockpit-technique[data-technique-id="` + target + `"]`
 
 	var ariaCurrent, currentURL string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
@@ -257,7 +258,7 @@ func TestCockpitAutoSelectsSingleAssetWhenNoneInURL(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var currentURL string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		// No &asset= anywhere in this URL.
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID),
@@ -291,7 +292,7 @@ func TestCockpitShowsBindUIWhenNoMethodologyBound(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var optionsCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
@@ -308,7 +309,7 @@ func TestCockpitShowsBindUIWhenNoMethodologyBound(t *testing.T) {
 	// Selected by value (the methodology id the fixture already knows), not by the option's own
 	// display text: the catalogue's own title is content this test has no reason to hardcode a
 	// second, guessable copy of.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.SetValue(".peart-cockpit-bind-select", f.methodologyID, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-cockpit-bind-select")
 			.dispatchEvent(new Event("change", { bubbles: true }))`, nil),
@@ -376,7 +377,7 @@ func TestCockpitDetailPaneShowsSelectedTechniqueAndSwapsOnClick(t *testing.T) {
 
 	var titleAfterFirst, objectiveAfterFirst string
 	var mappingChipCount, referenceAnchorCount int
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
@@ -415,7 +416,7 @@ func TestCockpitDetailPaneShowsSelectedTechniqueAndSwapsOnClick(t *testing.T) {
 	}
 
 	var titleAfterSecond string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		ClickWhenStill(cockpitTechniqueRowSelector(second)),
 		chromedp.Poll(
 			fmt.Sprintf(`document.querySelector(".peart-cockpit-detail-title")?.textContent.trim() === %q`,
@@ -461,7 +462,7 @@ func TestCockpitDetailPaneLoadsFromDeepLink(t *testing.T) {
 		"&step=" + f.stepID + "&technique=" + target
 
 	var title string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(deepLink),
 		chromedp.WaitVisible(".peart-cockpit-detail-title", chromedp.ByQuery),
@@ -509,7 +510,7 @@ func TestCockpitDetailPaneResyncsOnPopState(t *testing.T) {
 	}
 
 	var titleAfterBack, ariaCurrentAfterBack string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
@@ -570,7 +571,7 @@ func TestCockpitExecutionCommitsStatusWithoutReasonImmediately(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var progressPct string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
@@ -633,7 +634,7 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var reasonErrorText string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
@@ -651,7 +652,7 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 		t.Errorf("reason error text = %q, want the local-guard message", reasonErrorText)
 	}
 
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.SendKeys("#peart-cockpit-reason-input", reasonText, chromedp.ByQuery),
 		ClickWhenStill(".peart-cockpit-reason .peart-button--primary"),
 		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "not_applicable"), nil),
@@ -721,7 +722,7 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 
 	var prefilledTitle string
 	var quickCaptureFormCount int
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
@@ -748,7 +749,7 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 
 	var badge string
 	var listedTitle string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		// The severity pill control (task EDITOR-RAIL-UNIFY); the hidden input under it is what the
 		// form submits, so what reaches the server is unchanged.
 		PickSeverity(drawer, string(domain.SeverityMedium)),
@@ -862,7 +863,7 @@ func TestCockpitFixedShellScrollsInsideEachPanelOverBrowser(t *testing.T) {
 
 	var documentOverflow, navigatorOverflow, cockpitBottomOverflow float64
 	var navigatorScrolledTo float64
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		// A desktop viewport on purpose: the fixed shell is desktop behaviour, and below the shared
 		// 900px breakpoint the page deliberately goes back to being a document.
 		chromedp.EmulateViewport(1280, 800),
@@ -965,7 +966,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 	var severityClasses []string
 	var paint []sevbarSegmentPaint
 	var layout *rollupMetricLayout
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+asset.ID),
@@ -1135,7 +1136,7 @@ func TestCockpitTechniqueFilterNarrowsListAndPreservesSelection(t *testing.T) {
 	var csrfAriaCurrentAfterClear string
 	var csrfStepCountBefore, csrfStepCountDuringFilter string
 
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(row(csrfID), chromedp.ByQuery),
@@ -1293,7 +1294,7 @@ func TestCockpitTechniqueFilterMatchesCatalogueKeywords(t *testing.T) {
 	}
 	const filterInput = `.peart-cockpit-navigator .peart-list-toolbar-search`
 
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(row(xssID), chromedp.ByQuery),
@@ -1345,7 +1346,7 @@ func TestCockpitHeadCombinesStatusLocaleAndMethodologyOnOneLine(t *testing.T) {
 	var subLineCount int
 	var lineText string
 	var hasCode bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
@@ -1411,7 +1412,7 @@ func TestCockpitHeadShowsBoundMethodologyNameWithoutCustomBadge(t *testing.T) {
 
 	var nameText string
 	var badgeExists bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
@@ -1459,7 +1460,7 @@ func TestCockpitHeadShowsCustomBadgeForUserOriginMethodology(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var nameText, badgeText string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
@@ -1508,7 +1509,7 @@ func TestCockpitHeadShowsCustomBadgeForEditedMethodology(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var badgeText string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
@@ -1541,7 +1542,7 @@ func TestCockpitHeadShowsNoMethodologyNameWhenUnbound(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var nameElementExists bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
@@ -1724,7 +1725,7 @@ func TestCockpitSelectionIsPaintedByTheRenderNotByTheClick(t *testing.T) {
 		After    string `json:"after"`
 		URLAfter string `json:"urlAfter"`
 	}
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),

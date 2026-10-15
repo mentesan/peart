@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // rowProbeSel is a table of the test's own, so what the row search finds is entirely this test's to
@@ -54,7 +55,7 @@ func TestClickRowButtonSaysWhatItWantedWhenTheRowIsMissing(t *testing.T) {
 	defer cancel()
 
 	var installed bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -67,7 +68,7 @@ func TestClickRowButtonSaysWhatItWantedWhenTheRowIsMissing(t *testing.T) {
 	}
 
 	const missing = "Initech Limited"
-	err := chromedp.Run(ctx, ClickRowButton(rowProbeSel, missing, "Edit"))
+	err := browserrun.Run(ctx, ClickRowButton(rowProbeSel, missing, "Edit"))
 	if err == nil {
 		t.Fatal("ClickRowButton returned with no error against a row that is not on the page")
 	}

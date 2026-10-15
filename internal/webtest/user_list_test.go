@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestInviteUserAndRedeemOverBrowser is task 10.2's own end-to-end proof: PeartUserList really
@@ -33,7 +34,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -55,7 +56,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	const invitedName = "Pessoa Convidada"
 	var inviteLink string
 	var drawerOpenBefore, drawerOpenAfterClick bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/users.html"]`),
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
@@ -95,7 +96,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	// A successful invite closes the drawer: the token banner it produces is on the page behind it,
 	// and a drawer left open would hide the one thing the administrator now has to copy.
 	var drawerOpenAfterInvite bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`!!document.querySelector("peart-user-list dialog.peart-drawer[open]")`, &drawerOpenAfterInvite),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read drawer state): %v", err)
@@ -105,7 +106,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	}
 
 	var userListHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.OuterHTML("peart-user-list", &userListHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read user list): %v", err)
@@ -116,7 +117,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 
 	const password = "correct horse battery staple"
 	var provisioningURI string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(inviteLink),
 		chromedp.WaitVisible("#enroll-qr-canvas", chromedp.ByQuery),
 		chromedp.Text(".peart-setup-secret", &provisioningURI, chromedp.ByQuery),
@@ -130,7 +131,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	secret := secretFromProvisioningURIText(t, provisioningURI)
 	totpCode := auth.GenerateTOTP(secret, time.Now())
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[name="password"]`, password),
 		setInputValue(`input[name="code"]`, totpCode),
 		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
@@ -147,7 +148,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	}
 
 	var identityText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Text(".app-header-identity", &identityText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read identity): %v", err)
@@ -158,7 +159,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	}
 
 	var sessionStatus int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(
 			`fetch("/api/v1/auth/session", { credentials: "same-origin" }).then((r) => r.status)`,
 			&sessionStatus,
@@ -191,7 +192,7 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -208,7 +209,7 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 	}
 
 	const invitedEmail = "descartavel@example.com"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
 		// before anything can be typed into it.
 		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
@@ -229,7 +230,7 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 	// TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser's own comment on why a positional
 	// one is fragile the moment a sibling button's order changes.
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		ClickRowButton("peart-user-list table tbody tr", invitedEmail, "Delete"),
 		chromedp.Poll(fmt.Sprintf(
@@ -261,7 +262,7 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -283,7 +284,7 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 	// first version of this test that used button:last-of-type, exactly the fragility a positional
 	// selector risks the moment a sibling button's own order changes.
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickRowButton("peart-user-list table tbody tr", admin.Email, "Deactivate"),
 		chromedp.WaitVisible(".peart-setup-error", chromedp.ByQuery),
 	); err != nil {
@@ -291,7 +292,7 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 	}
 
 	var errorText, rowText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Text(".peart-setup-error", &errorText, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector("peart-user-list table tbody tr").textContent`, &rowText),
 	); err != nil {
@@ -324,7 +325,7 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -343,7 +344,7 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 
 	// Task TOAST-2: _delete has no <form> to submit, so its own failure moved from the inline
 	// .peart-setup-error this test used to wait on to the shared toast singleton instead.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		ClickRowButton("peart-user-list table tbody tr", admin.Email, "Delete"),
 		chromedp.WaitVisible(".peart-toast--error", chromedp.ByQuery),
@@ -352,7 +353,7 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 	}
 
 	var errorText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Text(".peart-toast--error .peart-toast-message", &errorText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read error): %v", err)
@@ -395,7 +396,7 @@ func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	var state userRowActionsState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),

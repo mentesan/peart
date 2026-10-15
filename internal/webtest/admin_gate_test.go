@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // adminPages are the two pages whose whole content is administration, named here the way a test has
@@ -52,7 +53,7 @@ func TestAdminPagesRefuseANonAdminBeforeOfferingAnything(t *testing.T) {
 				Components int `json:"components"`
 				Markers    int `json:"markers"`
 			}
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Pentester),
 				chromedp.Navigate(app.BaseURL()+page.path),
 				WaitFor("the refusal to render for a non-administrator",
@@ -99,7 +100,7 @@ func TestAdminPagesStillWorkForAnAdmin(t *testing.T) {
 	for _, page := range adminPages {
 		t.Run("an administrator on "+page.path, func(t *testing.T) {
 			var refusals int
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+page.path),
 				// The marker, not merely the component element: mounting it and having it fail to
@@ -138,7 +139,7 @@ func TestAdminMenuEntriesFollowTheSameDeclaration(t *testing.T) {
 		Users    int `json:"users"`
 		Settings int `json:"settings"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		WaitFor("the administration section to render for an administrator",
@@ -154,7 +155,7 @@ func TestAdminMenuEntriesFollowTheSameDeclaration(t *testing.T) {
 		t.Errorf("administrator menu = %+v, want one entry each", asAdmin)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		// Waiting for the menu itself to have rendered something, so the absence below is read
@@ -190,7 +191,7 @@ func TestARoleRefusalReachesTheScreenInTheCatalogue(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var message string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementAssets(),
@@ -213,7 +214,7 @@ func TestARoleRefusalReachesTheScreenInTheCatalogue(t *testing.T) {
 	// than written out here: asserting the sentence would make this a test of the copywriting.
 	var fromCatalogue string
 	awaitPromise := func(ep *runtime.EvaluateParams) *runtime.EvaluateParams { return ep.WithAwaitPromise(true) }
-	if err := chromedp.Run(ctx, chromedp.Evaluate(
+	if err := browserrun.Run(ctx, chromedp.Evaluate(
 		`(async () => (await import("/js/i18n.js")).t("problem.forbidden"))()`, &fromCatalogue,
 		awaitPromise)); err != nil {
 		t.Fatalf("read the catalogue entry: %v", err)

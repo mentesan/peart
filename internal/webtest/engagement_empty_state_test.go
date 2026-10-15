@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -60,7 +61,7 @@ func TestEmptyScopeOffersTheFirstAssetOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementID),
 		waitForScopeCard(),
@@ -79,7 +80,7 @@ func TestEmptyScopeOffersTheFirstAssetOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (reach the asset form from the empty scope card): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`dialog.peart-drawer[open] input[name="name"]`, "alvo.exemplo.test"),
 		ClickFoundSeeing("the drawer's own submit button for the new asset",
 			`Array.from(document.querySelectorAll('dialog.peart-drawer[open] button[type="submit"]'))[0]`,
@@ -130,7 +131,7 @@ func TestEmptyScopeOfferDisappearsOnceScopeExistsOverBrowser(t *testing.T) {
 		HasRows  bool   `json:"hasRows"`
 		Text     string `json:"text"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		// The seeded engagement, which has an asset from the start.
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
@@ -189,7 +190,7 @@ func TestEmptyMethodologyOffersTheBindingOverBrowser(t *testing.T) {
 		HasOffer bool   `json:"hasOffer"`
 		Text     string `json:"text"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementID),
 		WaitFor("the methodology card on an engagement with nothing bound", `(() => {
@@ -232,7 +233,7 @@ func TestEmptyMethodologyOffersTheBindingOverBrowser(t *testing.T) {
 		Href string `json:"href"`
 		Text string `json:"text"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementID),
 		WaitFor("the methodology card's own offer to bind, now that the scope has an asset", `(() => {
 			const card = `+methodologyCardExpr+`;

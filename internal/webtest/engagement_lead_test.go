@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestEngagementLeadAssignmentOverBrowser is task 11.2's own end-to-end proof for the "responsável"
@@ -44,7 +45,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -59,7 +60,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	}
 
 	const secondPersonName = "Segunda Pessoa"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/users.html"]`),
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
@@ -77,7 +78,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 
 	const engagementTitle = "Engajamento com responsável"
 	var urlAfterCreate string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		ClickWhenStill(`.peart-portfolio-actions button`),
@@ -116,21 +117,21 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		}
 	}
 
-	if err := chromedp.Run(ctx, assignLead(secondPersonName)); err != nil {
+	if err := browserrun.Run(ctx, assignLead(secondPersonName)); err != nil {
 		t.Fatalf("chromedp.Run (assign lead): %v", err)
 	}
 
 	// Reassigning is the "change it afterwards" half of the acceptance criterion, and through this
 	// screen it is also the gesture the invariant is about: the administrator becomes a member in
 	// the same request that makes them the lead.
-	if err := chromedp.Run(ctx, assignLead("Administradora")); err != nil {
+	if err := browserrun.Run(ctx, assignLead("Administradora")); err != nil {
 		t.Fatalf("chromedp.Run (reassign lead): %v", err)
 	}
 
 	// Reload from scratch: proves the reassignment persisted server-side and not only in the page's
 	// own memory.
 	var leadAfterReload string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(urlAfterCreate),
 		OpenEngagementMembers(),
 		chromedp.WaitVisible(`dialog[data-section="members"][open] .peart-member-table`, chromedp.ByQuery),

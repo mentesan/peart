@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -33,7 +34,7 @@ func TestFindingTechniquesIsChildOfMainColumnOverBrowser(t *testing.T) {
 
 	var isChildOfMain bool
 	var mainRight, techniquesRight float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1400, 1000),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
@@ -84,7 +85,7 @@ func TestFindingCreateTechniquesIsChildOfMainColumnOverBrowser(t *testing.T) {
 
 	var isChildOfMain bool
 	var mainRight, techniquesRight float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1400, 1000),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -148,7 +149,7 @@ func TestFindingTechniqueChipOmitsFullTitleFromBodyOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctxB, t)
 
 	var chipBodyText, chipTitleAttr string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
@@ -198,7 +199,7 @@ func TestFindingRemediationDaysInputHasNoSpinnerAppearanceOverBrowser(t *testing
 	findingID := app.Demo.FindingID[domain.SeverityCritical]
 
 	var inputType, appearance string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),

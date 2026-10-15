@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestEngagementReportImagesOverBrowser is Part C2's own end-to-end proof: engagement.html's new
@@ -29,7 +30,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -46,7 +47,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementSettings(),
 		chromedp.SetUploadFiles(`peart-engagement-detail #engagement-cover-image-upload`, []string{coverFile}, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail img.installation-settings-preview`, chromedp.ByQuery),
@@ -54,7 +55,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (upload engagement cover image): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementSettings(),
 		chromedp.WaitReady(`peart-engagement-detail #engagement-header-image-upload`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`peart-engagement-detail #engagement-header-image-upload`, []string{headerFile}, chromedp.ByQuery),
@@ -66,7 +67,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 	}
 
 	var position string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementSettings(),
 		selectOptionByText(`peart-engagement-detail #engagement-header-image-position`, "Right"),
 		// The select's own value is not the signal this test is about. A select reads back whatever
@@ -89,7 +90,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 		t.Errorf("header image position = %q, want right", position)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Reload(),
 		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail`, chromedp.ByQuery),
@@ -134,7 +135,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 	// The route's own half -- that PATCH with a null body clears the column -- is proven server-side
 	// by TestEngagementHeaderImagePositionAcceptsExplicitNull in internal/httpapi. What is proven
 	// here is the client half: that this branch sends that null.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenEngagementSettings(),
 		selectOptionByText(`peart-engagement-detail #engagement-header-image-position`, "Inherit from installation"),
 		inheritWaitUnderTest(),

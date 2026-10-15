@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -69,7 +70,7 @@ func TestFindingsListRendersSeededFindings(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var rowCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -106,7 +107,7 @@ func TestFindingsListSeverityFilterNarrowsResults(t *testing.T) {
 
 	var rowCount int
 	var badgeSeverity string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -153,7 +154,7 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 	// clearing filters are read from it, never the master-detail .peart-findings-row this test never
 	// enters.
 	var afterFilterRows, afterClearRows int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -196,7 +197,7 @@ func TestFindingsListMissingEngagementShowsError(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var errorText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html"),
 		chromedp.WaitVisible(".peart-list-state--error", chromedp.ByQuery),
@@ -228,7 +229,7 @@ func TestFindingsListMasterDetailIndependentScrollOverBrowser(t *testing.T) {
 
 	var pageScrollHeight, viewportHeight float64
 	var listOverflowY, detailOverflowY string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -293,7 +294,7 @@ func TestFindingsDetailHeadAndActionsStayFixedWhileBodyScrollsOverBrowser(t *tes
 	var bodyOverflowY string
 	var actionsFlexGrow, actionsFlexShrink string
 	var actionsInsideBody bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -353,7 +354,7 @@ func TestFindingsDetailHeadAndActionsStayFixedWhileBodyScrollsOverBrowser(t *tes
 	// really there, in the document, not display:none'd away or otherwise dropped.
 	var narrowDisplay string
 	var actionsExist bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(375, 800),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector(".peart-findings-list-pane")).display`, &narrowDisplay),
 		chromedp.Evaluate(`!!document.querySelector(".peart-findings-detail-actions")`, &actionsExist),
@@ -400,7 +401,7 @@ func TestFindingsListInfiniteScrollLoadsNextPageOverBrowser(t *testing.T) {
 	// _loadNextPage are the identical, unchanged handlers either container binds to.
 	var rowsAfterFirstPage, rowsAfterScroll int
 	var noLoadMoreButton bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -472,7 +473,7 @@ func TestFindingsListTechniqueBadgeOverBrowser(t *testing.T) {
 	var badgeText string
 	var codesBeforeClick int
 	var codesAfterClick []string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		// Task FINDINGS-LAYOUT-OVERVIEW: this test is about the narrow master-detail list's own row
@@ -534,7 +535,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 
 	var positionAlone string
 	var prevDisabledAlone, nextDisabledAlone bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		// Task FINDINGS-LAYOUT-OVERVIEW retired first-page auto-selection: arriving with nothing
@@ -568,7 +569,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 	}
 
 	var idBeforeNext string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// Unchecking the same chip with nothing else checked clears the filter entirely (_toggleSeverity's
 		// own array logic), the same click a pentester would make to go back to seeing everything.
 		// _toggleSeverity always clears _selectedId before reloading, same as every other filter
@@ -586,7 +587,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 	}
 
 	var idAfterNext, positionAfterNext string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`.peart-findings-detail-nav .peart-findings-detail-arrow:nth-child(2)`),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" !== %q", idBeforeNext), nil),
 		chromedp.Evaluate(findingIDExpr, &idAfterNext),
@@ -602,7 +603,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 	}
 
 	var idAfterPrev string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`.peart-findings-detail-nav .peart-findings-detail-arrow:nth-child(1)`),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" === %q", idBeforeNext), nil),
 		chromedp.Evaluate(findingIDExpr, &idAfterPrev),
@@ -634,7 +635,7 @@ func TestEditFindingInDetailPaneOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var locationAfterOpen string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— low"),
@@ -648,7 +649,7 @@ func TestEditFindingInDetailPaneOverBrowser(t *testing.T) {
 	}
 
 	const newTitle = "Título editado no painel de detalhe pelo teste"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const input = document.querySelector('peart-finding-editor input[name="title"]');
 			input.value = %q;
@@ -662,7 +663,7 @@ func TestEditFindingInDetailPaneOverBrowser(t *testing.T) {
 
 	var listHTML string
 	var editorStillPresent bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-findings-detail-close"),
 		// Waits for the screen to be back in overview, which is the state closing actually produces.
 		// It used to wait for the list to show the edited title -- which was already true before the
@@ -718,7 +719,7 @@ func TestFindingsListDeleteFromDetailPaneOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var locationAfterDelete string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor(findingTitle),
@@ -762,7 +763,7 @@ func TestFindingsListPublishFromDetailPaneOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— low"),
@@ -816,7 +817,7 @@ func TestFindingsListRepublishFromDetailPaneOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(browserCtx, t)
 
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		// Task FINDINGS-LAYOUT-OVERVIEW: select the edited finding from the overview table first --
@@ -864,7 +865,7 @@ func TestFindingsListPublishFlushesPendingChangesBeforeValidatingOverBrowser(t *
 	watcher := NewWatcher(ctx, t)
 
 	const newSummary = "Resumo executivo alterado sem clicar em Salvar, só em Publicar."
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— low"),
@@ -1043,7 +1044,7 @@ func TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser(t *testing
 	watcher := NewWatcher(browserCtx, t)
 
 	var highlightedFields []string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		// Task FINDINGS-LAYOUT-OVERVIEW: select the incomplete finding from the overview table first
@@ -1110,7 +1111,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 	const unsavedCriticalTitle = "Título não salvo (deve ser descartado ou salvo, nunca perdido em silêncio)"
 	var titleAfterCancel string
 	var stillOnCritical bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— critical"),
@@ -1143,7 +1144,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 
 	// --- Discard: the switch proceeds, but the unsaved edit is thrown away and the lock released. ---
 	var idAfterDiscard string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickFoundSeeing("the findings row containing — high", findingsRowExpr("— high"),
 			RowTextsExpr(".peart-findings-row")),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
@@ -1170,7 +1171,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 	// --- Save and continue: the switch proceeds, and this time the edit is persisted first. ---
 	const savedHighTitle = "Título editado e salvo antes de trocar de achado"
 	var idAfterSaveAndContinue string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-edit`, chromedp.ByQuery),
 		ClickWhenStill(`.peart-findings-detail-actions .peart-finding-edit`),
 		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
@@ -1237,7 +1238,7 @@ func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
 
 	var reopened string
 	var idAfterDiscard string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— critical"),
@@ -1289,7 +1290,7 @@ func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
 		t.Fatalf("second confirmation: %s", reopened)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-findings-confirm-switch .peart-button--danger"),
 		chromedp.Evaluate(fmt.Sprintf(`(async () => {
 			const read = () => document.querySelector("peart-finding-editor")?.getAttribute("finding-id") ?? "";

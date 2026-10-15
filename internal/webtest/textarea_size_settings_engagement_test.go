@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -28,7 +29,7 @@ func TestTextareaSizeSettingsNarrativePersistsPerFieldOverBrowser(t *testing.T) 
 	watcher := NewWatcher(ctx, t)
 
 	var confidentialityHeight, reportOpeningHeight string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
@@ -79,7 +80,7 @@ func TestTextareaSizeEngagementNarrativeDoesNotShareAcrossEngagementsOverBrowser
 	watcher := NewWatcher(ctx, t)
 
 	var heightA, heightB string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitReady("body"),

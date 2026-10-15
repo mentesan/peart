@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -141,7 +142,7 @@ func TestCreateFindingSendsExactlyOnePost(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 	requests := watchCreateRequests(ctx)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagementID),
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
@@ -188,7 +189,7 @@ func TestCreateFindingSendsExactlyOnePost(t *testing.T) {
 				requests.reset()
 				before := len(storedFindings(t, app, engagementID))
 
-				if err := chromedp.Run(ctx,
+				if err := browserrun.Run(ctx,
 					OpenFindingCreate(),
 					chromedp.WaitVisible(`peart-finding-create input[name="title"]`, chromedp.ByQuery),
 					chromedp.SendKeys(`peart-finding-create input[name="title"]`, title, chromedp.ByQuery),
@@ -249,7 +250,7 @@ func TestCreateFindingWithNoTitleSendsExactlyOnePost(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 	requests := watchCreateRequests(ctx)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagementID),
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
@@ -316,7 +317,7 @@ func TestCreateFindingFromTechniqueSendsExactlyOnePost(t *testing.T) {
 	requests := watchCreateRequests(browserCtx)
 
 	const title = "Achado semeado pela técnica"
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID+"&step="+f.stepID+"&technique="+f.techniqueIDs[0]),
@@ -412,7 +413,7 @@ func TestCreateFindingKeepsTheFormWhenCreationFails(t *testing.T) {
 		TitleValue   string `json:"titleValue"`
 		CreatedEvent int    `json:"createdEvent"`
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagementID),
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
@@ -496,7 +497,7 @@ func TestCreateFindingDisablesSubmitWhileCreating(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var disabledWhileCreating bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagementID),
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),

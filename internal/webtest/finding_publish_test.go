@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -62,7 +63,7 @@ func TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel(t *testin
 	watcher := NewWatcher(ctx, t)
 
 	var warningText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
@@ -211,7 +212,7 @@ func TestFindingPublishAfterEditShowsChangedFieldsList(t *testing.T) {
 	watcher := NewWatcher(browserCtx, t)
 
 	var resultText string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
@@ -261,7 +262,7 @@ func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
 
 	var errorText string
 	var highlightedFields []string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),

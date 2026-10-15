@@ -13,6 +13,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // minimalCatalogueYAML is internal/framework's own minimalValidCatalogue (import_test.go): the
@@ -66,7 +67,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -81,7 +82,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	}
 
 	var frameworkListHTML string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/frameworks.html"]`),
 		chromedp.WaitVisible(`input[name="catalogue"]`, chromedp.ByQuery),
@@ -104,7 +105,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	// Task PAINEL: the framework checklist moved from PeartEngagementPanel's own per-row toggle to
 	// PeartEngagementDetail's settings section. Reached from the Painel's own "Details" link on the
 	// seeded engagement's row, the same navigation a real admin would use.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		ClickEngagementDetailsLink(admin.EngagementTitle),

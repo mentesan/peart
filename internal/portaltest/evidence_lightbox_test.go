@@ -8,6 +8,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/webtest"
 )
 
@@ -24,7 +25,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		chromedp.WaitVisible(".peart-evidence-zoom-trigger", chromedp.ByQuery),
@@ -33,7 +34,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	}
 
 	var triggerSrc, triggerAlt string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.AttributeValue(".peart-evidence-zoom-trigger img", "src", &triggerSrc, nil, chromedp.ByQuery),
 		chromedp.AttributeValue(".peart-evidence-zoom-trigger img", "alt", &triggerAlt, nil, chromedp.ByQuery),
 	); err != nil {
@@ -46,7 +47,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	// --- Open: the dialog opens on the same image, same src, same alt. ---
 	var dialogOpen bool
 	var imageSrc, imageAlt string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(".peart-evidence-zoom-trigger"),
 		chromedp.WaitVisible(".peart-evidence-lightbox-image", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-lightbox").open`, &dialogOpen),
@@ -67,7 +68,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 
 	// --- Zoom in once: 100% -> 150%. ---
 	var zoomClass, zoomLabel string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(".peart-evidence-zoom-in"),
 		chromedp.AttributeValue(".peart-evidence-lightbox-image", "class", &zoomClass, nil, chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
@@ -83,7 +84,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 
 	// --- Zoom in to the top: 150% -> 200%, then the zoom-in button disables. ---
 	var zoomInDisabled bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(".peart-evidence-zoom-in"),
 		chromedp.AttributeValue(".peart-evidence-lightbox-image", "class", &zoomClass, nil, chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
@@ -96,7 +97,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	if strings.TrimSpace(zoomLabel) != "200%" {
 		t.Errorf("zoom level label = %q after two zoom-in steps, want \"200%%\"", strings.TrimSpace(zoomLabel))
 	}
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-zoom-in").disabled`, &zoomInDisabled),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read zoom-in disabled state): %v", err)
@@ -106,14 +107,14 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 	}
 
 	// --- Escape closes the dialog and returns focus to the trigger. ---
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotVisible(".peart-evidence-lightbox-image", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (escape): %v", err)
 	}
 	var focusedClass string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.activeElement && document.activeElement.className`, &focusedClass),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read focused element): %v", err)
@@ -137,7 +138,7 @@ func TestEvidenceLightboxFitsPhoneViewport(t *testing.T) {
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(390, 844),
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
@@ -149,7 +150,7 @@ func TestEvidenceLightboxFitsPhoneViewport(t *testing.T) {
 	}
 
 	var rightEdge float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-lightbox").getBoundingClientRect().right`, &rightEdge),
 	); err != nil {
 		t.Fatalf("chromedp.Run (measure dialog bounding rect): %v", err)

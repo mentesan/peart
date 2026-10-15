@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -50,7 +51,7 @@ func TestAutosaveWritesTypingWithoutAnyGestureAndSurvivesAReload(t *testing.T) {
 
 	var typedOK bool
 	var afterReload string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -119,7 +120,7 @@ func TestAutosaveWritesNothingWhileTheDraftMatchesTheServer(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 	writes := newRequestCounter(ctx, "/findings/"+findingID)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -152,7 +153,7 @@ func TestAutosaveKeepsOneWriteInFlight(t *testing.T) {
 	hold := newRequestHold(ctx)
 	writes := newRequestCounter(ctx, "/findings/"+findingID)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -193,7 +194,7 @@ func TestAutosaveStopsWhenEditingDoes(t *testing.T) {
 	writes := newRequestCounter(ctx, "/findings/"+findingID)
 
 	var editingAfter bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -239,7 +240,7 @@ func TestAutosaveDoesNotRewriteWhatSalvarAlreadyWrote(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 	writes := newRequestCounter(ctx, "/findings/"+findingID)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),

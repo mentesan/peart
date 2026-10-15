@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestInstallationSettingsNarrativeDefaultsOverBrowser is task 2b's own end-to-end proof:
@@ -27,7 +28,7 @@ func TestInstallationSettingsNarrativeDefaultsOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
@@ -43,7 +44,7 @@ func TestInstallationSettingsNarrativeDefaultsOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 
 	var titleAfterReload, conclusionAfterReload string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Reload(),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
 		chromedp.WaitVisible(`#default-report-opening-title`, chromedp.ByQuery),

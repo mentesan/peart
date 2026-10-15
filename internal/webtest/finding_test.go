@@ -13,6 +13,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -83,7 +84,7 @@ func TestFindingEditorShowsReadOnlyDetail(t *testing.T) {
 
 	var headerText, publicationText, previewText string
 	var oldDlCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["critical"]),
 		chromedp.WaitVisible(".peart-finding-header h2", chromedp.ByQuery),
@@ -138,7 +139,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	const newTitle = "Título editado pelo teste"
 	var beforeEdit, afterEdit, afterSave, afterStopEditing string
 	var oldDlCountAfterStopEditing int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -223,7 +224,7 @@ func TestFindingEditorRiskFieldSavesAndAppearsInPreview(t *testing.T) {
 
 	const riskText = "Client data exposure and reputational damage if exploited."
 	var afterStopEditing, afterSave string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -289,7 +290,7 @@ func TestFindingEditorStopEditingSavesUnsavedChangeFirst(t *testing.T) {
 
 	const newTitle = "Título editado sem clicar em Salvar"
 	var afterStopEditingText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -351,7 +352,7 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 	var alwaysVisibleCount, collapsedCount, extraCountWhenOpen, extraCountAfterCollapse int
 	var exploitationStepsAfterReexpand string
 	var otherSixPresentAfterCollapse bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -456,7 +457,7 @@ func TestFindingEditorExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 
 	var filledNamesBeforeToggle string
 	var toggleVisibleBeforeClick bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -509,7 +510,7 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 	var referencesVisible bool
 	var techdescResize string
 	var referencesFollowsRecommendation bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -561,7 +562,7 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var defaultValue string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -576,7 +577,7 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 		t.Errorf("remediation_due_days default = %q, want %q (domain.SeverityCritical's own default)", defaultValue, wantDefault)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`(() => {
 			const input = document.querySelector('input[name="remediation_due_days"]');
 			input.value = "3";
@@ -624,7 +625,7 @@ func TestFindingEditorSeverityChangeOverwritesRemediationDueDays(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var valueAfterSeverityChange string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -672,7 +673,7 @@ func TestFindingEditorShowsHolderWhenLockedByAnotherUser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var conflictText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["medium"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -713,7 +714,7 @@ func TestFindingEditorLockedNoticeDistinguishesOwnLockFromAnothers(t *testing.T)
 	watcher := NewWatcher(ctx, t)
 
 	var noticeForOtherUser string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["medium"]),
 		chromedp.WaitVisible(".peart-finding-locked-notice", chromedp.ByQuery),
@@ -729,7 +730,7 @@ func TestFindingEditorLockedNoticeDistinguishesOwnLockFromAnothers(t *testing.T)
 	// with f.locked_by populated for the first time (_save's own this._finding = await
 	// api.updateFinding(...)) -- the exact moment the bug appeared.
 	var noticeForOwnLock string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["low"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
@@ -774,7 +775,7 @@ func TestFindingEditorRenewalKeepsEditingAlive(t *testing.T) {
 		SaveError    string `json:"saveError"`
 	}
 	var got renewResult
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["low"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -810,7 +811,7 @@ func TestFindingEditorMissingIdShowsError(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var errorText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html"),
 		chromedp.WaitVisible(".peart-list-state--error", chromedp.ByQuery),
@@ -843,7 +844,7 @@ func TestDeleteFindingOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var locationAfterDelete string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-delete", chromedp.ByQuery),
@@ -885,7 +886,7 @@ func TestFindingEditorShowsOneTitleWhileEditingOverBrowser(t *testing.T) {
 
 	var headings int
 	var chipText, titleValue string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -941,7 +942,7 @@ func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
 	var submitInFoot, submitInBody bool
 	var submitLabel string
 	var footerTop, viewportHeight float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 950),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),

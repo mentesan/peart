@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestWaitForGivesUpSayingWhatItSaw is the reason this helper exists. A wait that can only report
@@ -28,7 +29,7 @@ func TestWaitForGivesUpSayingWhatItSaw(t *testing.T) {
 	defer cancel()
 
 	began := time.Now()
-	err := chromedp.Run(ctx,
+	err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		WaitFor("the impossible condition", `({done: false, seen: {rows: 7, state: "still loading"}})`),
@@ -81,7 +82,7 @@ func TestWaitForSurvivesTheDocumentBeingReplaced(t *testing.T) {
 		return {done: location.pathname.endsWith("/engagements.html"), seen: location.pathname};
 	})()`
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		chromedp.WaitVisible("a.peart-skip-link", chromedp.ByQuery),
@@ -91,7 +92,7 @@ func TestWaitForSurvivesTheDocumentBeingReplaced(t *testing.T) {
 	}
 
 	var where string
-	if err := chromedp.Run(ctx, chromedp.Location(&where)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Location(&where)); err != nil {
 		t.Fatalf("reading the location back: %v", err)
 	}
 	if !strings.Contains(where, "/engagements.html") {
@@ -115,7 +116,7 @@ func TestWaitForReturnsARealErrorAtOnce(t *testing.T) {
 	defer cancel()
 
 	began := time.Now()
-	err := chromedp.Run(ctx,
+	err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		WaitFor("a condition whose expression throws", `(() => { throw new Error("boom"); })()`),

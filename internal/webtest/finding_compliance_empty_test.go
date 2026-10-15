@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -119,7 +120,7 @@ func TestTheEmptyComplianceSectionSaysWhichEmptinessItIs(t *testing.T) {
 
 			var state complianceEmptyState
 			var marks map[string]bool
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.EmulateViewport(1440, 900),
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),

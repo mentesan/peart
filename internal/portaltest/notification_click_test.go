@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -34,7 +35,7 @@ func TestActingOnANotificationMarksItSeen(t *testing.T) {
 
 	var loaded int
 	var badgeBefore bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		chromedp.Evaluate(notificationsLoadedExpr(2), &loaded, awaitPromise),
@@ -51,7 +52,7 @@ func TestActingOnANotificationMarksItSeen(t *testing.T) {
 
 	// Open the bell and follow the newest item, which is what a reader does.
 	var landed string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
 		webtest.ClickWhenStill(".peart-notifications-list a"),
@@ -73,7 +74,7 @@ func TestActingOnANotificationMarksItSeen(t *testing.T) {
 	// the navigation, so the badge does not come back.
 	var loadedAgain int
 	var badgeAfter bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		// The same two rows come back from the server, so "no badge" only means the watermark
@@ -111,7 +112,7 @@ func TestClickingOutsideTheNotificationPanelStillMarksSeen(t *testing.T) {
 
 	var loaded int
 	var badgeAfter bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		chromedp.Evaluate(notificationsLoadedExpr(1), &loaded, awaitPromise),

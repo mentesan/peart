@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestProfileDirIsGoneAfterTheContextIsCancelled is criterion 4 of task
@@ -34,7 +35,7 @@ func TestProfileDirIsGoneAfterTheContextIsCancelled(t *testing.T) {
 
 	// A real browser, actually started: a directory nobody wrote to would come away on the first
 	// attempt whatever the ordering, and prove nothing about the invariant.
-	if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
 		cancel()
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -70,7 +71,7 @@ func TestProfileDirSurvivesRemovalWhileTheBrowserIsAlive(t *testing.T) {
 	}
 	dir := dirs[0]
 
-	if err := chromedp.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Navigate("about:blank")); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 

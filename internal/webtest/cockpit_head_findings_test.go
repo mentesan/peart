@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -101,7 +102,7 @@ func TestCockpitHeadFindingsRailScopedToAssetInUpdatedOrder(t *testing.T) {
 	var titles []string
 	var railHTML string
 	var rollupFindings string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.Poll(`document.querySelectorAll(".peart-cockpit-head-finding").length > 0`, nil),
@@ -170,7 +171,7 @@ func TestCockpitHeadFindingsChipOpensDrawerWithNoTechniqueSelected(t *testing.T)
 	var editorFindingID string
 	var heading string
 	var urlWithDrawerOpen string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-finding", chromedp.ByQuery),
@@ -187,14 +188,14 @@ func TestCockpitHeadFindingsChipOpensDrawerWithNoTechniqueSelected(t *testing.T)
 	}
 	// Its own bounded wait, so the regression this test exists for fails by name rather than as the
 	// whole browser context's deadline.
-	if err := chromedp.Run(ctxB, WaitFor("the finding drawer to open from a rail chip", `({
+	if err := browserrun.Run(ctxB, WaitFor("the finding drawer to open from a rail chip", `({
 		done: !!document.querySelector("dialog.peart-drawer--finding[open]"),
 		seen: {openDrawers: document.querySelectorAll("dialog.peart-drawer[open]").length},
 	})`)); err != nil {
 		t.Fatalf("clicking a rail chip with no technique selected opened no drawer "+
 			"(is the edit drawer mounted only inside the execution panel again?): %v", err)
 	}
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.WaitVisible(
 			`dialog.peart-drawer--finding[open] peart-finding-editor .peart-finding-title-row`, chromedp.ByQuery,
 		),
@@ -235,25 +236,25 @@ func TestCockpitHeadFindingsChipOpensDrawerWithNoTechniqueSelected(t *testing.T)
 		t.Fatalf("UpdateFinding: %v", err)
 	}
 
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotPresent(`dialog.peart-drawer--finding[open]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (close the drawer): %v", err)
 	}
 	var titlesAfterClose []string
-	if err := chromedp.Run(ctxB, WaitFor("the rail's first title to be the renamed one", `({
+	if err := browserrun.Run(ctxB, WaitFor("the rail's first title to be the renamed one", `({
 		done: document.querySelectorAll(".peart-cockpit-head-finding-title")[0]?.textContent.trim()
 			=== "`+renamedTitle+`",
 		seen: Array.from(document.querySelectorAll(".peart-cockpit-head-finding-title"))
 			.map((el) => el.textContent.trim()),
 	})`)); err != nil {
-		_ = chromedp.Run(ctxB, chromedp.Evaluate(cockpitHeadRailTitlesJS, &titlesAfterClose)) // Diagnostics only.
+		_ = browserrun.Run(ctxB, chromedp.Evaluate(cockpitHeadRailTitlesJS, &titlesAfterClose)) // Diagnostics only.
 		t.Fatalf("closing the drawer did not refresh the rail: want %q first, rail reads %q (%v)",
 			renamedTitle, titlesAfterClose, err)
 	}
 	var urlAfterClose string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		chromedp.Evaluate(cockpitHeadRailTitlesJS, &titlesAfterClose),
 		chromedp.Location(&urlAfterClose),
 	); err != nil {
@@ -312,7 +313,7 @@ func TestCockpitHeadFindingsAbsentWithZeroFindings(t *testing.T) {
 
 	var railPresent bool
 	var emptySentence string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+engagement.ID+"&asset="+asset.ID),
 		chromedp.WaitVisible(".peart-cockpit-head-rollup", chromedp.ByQuery),

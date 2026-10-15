@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -35,7 +36,7 @@ func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testi
 	const references = "https://owasp.org/www-community/attacks/SQL_Injection"
 
 	var firstExtraFieldName string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -85,7 +86,7 @@ func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testi
 	}
 
 	var previewText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-preview", &previewText, chromedp.ByQuery),

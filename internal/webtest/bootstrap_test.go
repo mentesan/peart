@@ -16,6 +16,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/store"
@@ -138,7 +139,7 @@ func TestAdminSetupFullFlowOverBrowser(t *testing.T) {
 	const password = "correct horse battery staple"
 
 	var provisioningURI string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible("peart-admin-setup", chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
@@ -164,7 +165,7 @@ func TestAdminSetupFullFlowOverBrowser(t *testing.T) {
 	code := auth.GenerateTOTP(secret, time.Now())
 
 	var recoveryCodeCount int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setInputValue(`input[name="code"]`, code),
 		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
@@ -191,7 +192,7 @@ func TestAdminSetupFullFlowOverBrowser(t *testing.T) {
 	// The cookie the confirm step's response set is a real, usable session: fetch() from the page
 	// itself, same-origin, carries it automatically.
 	var sessionStatus int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(
 			`fetch("/api/v1/auth/session", { credentials: "same-origin" }).then((r) => r.status)`,
 			&sessionStatus,

@@ -10,6 +10,7 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -230,7 +231,7 @@ func readDisclosure(into *disclosureReading) chromedp.Action {
 		return el ? el.textContent.trim() : "";
 	})()`
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		if err := chromedp.Run(ctx,
+		if err := browserrun.Run(ctx,
 			chromedp.Evaluate(labelExpr, &into.Label),
 			chromedp.Evaluate(stateExpr, &into.Before),
 		); err != nil {
@@ -250,7 +251,7 @@ func readDisclosure(into *disclosureReading) chromedp.Action {
 				return !!el && el.getAttribute("aria-expanded") %s %q;
 			})()`, evidenceHeadingToggle, op, into.Before)
 		}
-		return chromedp.Run(ctx,
+		return browserrun.Run(ctx,
 			ClickWhenStill(evidenceHeadingToggle),
 			chromedp.Poll(says("!=="), nil),
 			chromedp.Evaluate(stateExpr, &into.After),

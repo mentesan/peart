@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/browserprofile"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
@@ -65,7 +66,7 @@ func TestLoginNoTOTPRedirectsToEngagementList(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 		chromedp.Location(&url),
 	); err != nil {
@@ -84,7 +85,7 @@ func TestLoginTOTPRedirectsToEngagementList(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		CompleteTotpLoginViaUI(app.BaseURL(), app.Demo.TenantA.TOTPEmail, app.Demo.TenantA.TOTPPassword, app.Demo.TenantA.TOTPSecret),
 		chromedp.Location(&url),
 	); err != nil {
@@ -107,7 +108,7 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/login.html"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="email"]`, app.Demo.TenantA.TOTPEmail, chromedp.ByQuery),
@@ -140,7 +141,7 @@ func TestLoginWrongPasswordShowsErrorAndDoesNotRedirect(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var errorText, url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/login.html"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="email"]`, app.Demo.TenantA.Email, chromedp.ByQuery),
@@ -170,7 +171,7 @@ func TestUnauthenticatedVisitRedirectsToLogin(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		chromedp.Location(&url),
@@ -194,7 +195,7 @@ func TestEngagementListShowsOnlyOwnEngagement(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-engagement-card`, chromedp.ByQuery),
@@ -218,7 +219,7 @@ func TestEngagementListShowsIdentityAndLogsOut(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var identityText, urlAfterLogout string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.app-header-identity`, chromedp.ByQuery),
@@ -249,7 +250,7 @@ func TestEngagementDetailShowsScopeAssetsAndFindings(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
 		chromedp.WaitVisible(`.peart-table`, chromedp.ByQuery),
@@ -276,7 +277,7 @@ func TestEngagementDetailFindingsFilterBySeverity(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var rowCountBefore, rowCountAfter int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
 		chromedp.WaitVisible(`.peart-table tbody tr`, chromedp.ByQuery),
@@ -307,7 +308,7 @@ func TestEngagementDetailReportsTabShowsOnlyReleased(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var tabText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
 		chromedp.WaitVisible(`.peart-tab`, chromedp.ByQuery),
@@ -339,7 +340,7 @@ func TestEngagementDetailTabsHaveCompleteARIAStructureOverBrowser(t *testing.T) 
 	var tablistRole, findingsControls, reportsControls string
 	var findingsTabindexBefore, reportsTabindexBefore string
 	var panelFindingsRole, panelFindingsLabelledby string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
 		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
@@ -378,7 +379,7 @@ func TestEngagementDetailTabsHaveCompleteARIAStructureOverBrowser(t *testing.T) 
 
 	var findingsTabindexAfter, reportsTabindexAfter string
 	var panelReportsRole, panelReportsLabelledby string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		webtest.ClickWhenStill(`.peart-tabs .peart-tab:nth-of-type(2)`),
 		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
 		chromedp.AttributeValue(`#tab-findings`, "tabindex", &findingsTabindexAfter, nil, chromedp.ByQuery),
@@ -414,7 +415,7 @@ func TestEngagementDetailTabsArrowKeyNavigationOverBrowser(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
 		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
@@ -424,7 +425,7 @@ func TestEngagementDetailTabsArrowKeyNavigationOverBrowser(t *testing.T) {
 	}
 
 	var activeID, reportsSelected, findingsSelected string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.ArrowRight),
 		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
@@ -439,7 +440,7 @@ func TestEngagementDetailTabsArrowKeyNavigationOverBrowser(t *testing.T) {
 		t.Errorf("#tab-reports aria-selected after ArrowRight = %q, want %q", reportsSelected, "true")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.ArrowLeft),
 		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
@@ -454,7 +455,7 @@ func TestEngagementDetailTabsArrowKeyNavigationOverBrowser(t *testing.T) {
 		t.Errorf("#tab-findings aria-selected after ArrowLeft = %q, want %q", findingsSelected, "true")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.End),
 		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
@@ -465,7 +466,7 @@ func TestEngagementDetailTabsArrowKeyNavigationOverBrowser(t *testing.T) {
 		t.Errorf("activeElement.id after End = %q, want %q", activeID, "tab-reports")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.Home),
 		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
@@ -502,7 +503,7 @@ func TestPortalInterfaceFollowsBrowserLanguageAndTimeZone(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var identityText, generatedAtText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		emulation.SetUserAgentOverride("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36").
 			WithAcceptLanguage("pt-BR"),
 		LoginAs(app.BaseURL(), cookie),
@@ -552,7 +553,7 @@ func TestHTMLLangFollowsResolvedLocaleNotTheStaticShell(t *testing.T) {
 	const chromeUA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
 		"Chrome/128.0.0.0 Safari/537.36"
 	var htmlLang string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		emulation.SetUserAgentOverride(chromeUA).WithAcceptLanguage("en"),
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/"),
@@ -578,7 +579,7 @@ func TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser(t *testing.T) 
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var activeClassAfterTab, activeIDAfterActivate string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		// The skip link is rendered off-screen (web/portal/shell.css), not display:none, so
@@ -595,7 +596,7 @@ func TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser(t *testing.T) 
 			"must be the very first focusable element on the page)", activeClassAfterTab, "peart-skip-link")
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.Enter),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeIDAfterActivate),
 	); err != nil {
@@ -615,7 +616,7 @@ func TestEngagementDetailNotFoundForOtherTenant(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantB.EngagementID),
 		chromedp.WaitVisible(`.peart-list-state--error`, chromedp.ByQuery),
@@ -641,7 +642,7 @@ func TestFindingDetailShowsContentEvidenceAndRetests(t *testing.T) {
 
 	var pageText string
 	var imageLoaded bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		chromedp.WaitVisible(`.peart-finding-content`, chromedp.ByQuery),
@@ -708,7 +709,7 @@ func TestFindingDetailPreviousNextNavigatesBetweenSiblingsOverBrowser(t *testing
 	var positionAtB string
 	var prevDisabledAtA, nextDisabledAtC bool
 	var titleAfterPrevFromB, titleAfterNextFromB string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingB.ID),
 		chromedp.WaitVisible(`.peart-finding-nav`, chromedp.ByQuery),
@@ -775,7 +776,7 @@ func TestFindingDetailNeverExposesInternalOnlyContent(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var html string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		chromedp.WaitVisible(`.peart-finding-content`, chromedp.ByQuery),
@@ -812,7 +813,7 @@ func TestFindingDetailUnderRevisionIndicator(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
 		chromedp.WaitVisible(`.peart-under-revision-badge`, chromedp.ByQuery),
@@ -837,7 +838,7 @@ func TestFindingDetailNotFoundForDraftEvenToOwner(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.DraftFindingID),
 		chromedp.WaitVisible(`.peart-list-state--error`, chromedp.ByQuery),
@@ -858,7 +859,7 @@ func TestFindingDetailNotFoundForOtherTenant(t *testing.T) {
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
 
 	var pageText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantB.PublishedFindingID),
 		chromedp.WaitVisible(`.peart-list-state--error`, chromedp.ByQuery),
@@ -882,7 +883,7 @@ func TestEvidenceRenditionRequiresSession(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	var status int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// /login.html, not "/": this test needs a document on the origin with no session cookie, to
 		// fetch from. The root with no session is not a document, it is a document on its way to
 		// /login.html (header-identity.js), and asking a page that is leaving answers nothing -- the

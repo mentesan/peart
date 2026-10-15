@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -40,7 +41,7 @@ func TestFindingTopStacksTechniquesThenTitleOverBrowser(t *testing.T) {
 			name:     "editor",
 			navigate: chromedp.Navigate(app.BaseURL() + "/finding.html?id=" + app.Demo.FindingID[domain.SeverityCritical]),
 			openIt: chromedp.ActionFunc(func(ctx context.Context) error {
-				return chromedp.Run(ctx,
+				return browserrun.Run(ctx,
 					chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 					ClickWhenStill(".peart-finding-edit"),
 					chromedp.WaitVisible(".peart-finding-save", chromedp.ByQuery),
@@ -61,7 +62,7 @@ func TestFindingTopStacksTechniquesThenTitleOverBrowser(t *testing.T) {
 			var techniquesBottom, titleTop float64
 			techniquesSel := tc.scope + " .peart-finding-techniques"
 			titleSel := tc.scope + " .peart-finding-field-title"
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				chromedp.EmulateViewport(1400, 1000),
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				tc.navigate,
@@ -140,7 +141,7 @@ func TestFindingCreateAssetChipSwitcherOverBrowser(t *testing.T) {
 
 			var chipText string
 			var searchInputCount, chipCountInSwitcher int
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
 				OpenFindingCreate(),
@@ -207,7 +208,7 @@ func TestFindingCreateAssetSwitcherSearchFiltersAndPicksOverBrowser(t *testing.T
 	var visibleRowCount int
 	var switcherPresentAfterPick bool
 	var chipTextAfterPick string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
 		OpenFindingCreate(),
@@ -254,7 +255,7 @@ func TestFindingCreateExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 	const chainNoteText = "Já preenchido: cadeia de exploração"
 	var extraFieldNamesBeforeToggle string
 	var toggleVisibleBeforeClick bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
@@ -315,7 +316,7 @@ func TestSeverityPillActiveColorIsBaseNotOnSurfaceOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var resultJSON string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		setPrefersColorScheme("dark"),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),

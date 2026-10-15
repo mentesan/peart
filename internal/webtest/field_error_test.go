@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestFindingEditorFieldErrorLinksAriaInvalidAndDescribedbyToInput is task A11Y-FIELD-ERRORS's own
@@ -34,7 +35,7 @@ func TestFindingEditorFieldErrorLinksAriaInvalidAndDescribedbyToInput(t *testing
 
 	var invalidBefore, describedbyBefore string
 	var hadInvalidBefore, hadDescribedbyBefore bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -53,7 +54,7 @@ func TestFindingEditorFieldErrorLinksAriaInvalidAndDescribedbyToInput(t *testing
 	}
 
 	var invalidAfter, describedbyAfter, spanID, spanText string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`(() => {
 			const input = document.querySelector('input[name="remediation_due_days"]');
 			input.value = "-1";

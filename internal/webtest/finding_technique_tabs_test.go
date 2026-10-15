@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -48,7 +49,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 
 	// One technique: the editor is exactly what it was, no tabs around any field.
 	var tabsWithOneLink int
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-techniques", chromedp.ByQuery),
@@ -170,7 +171,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 
 	// Save, then unlink the primary technique: the promotion happens in the store, and what has to
 	// hold here is that the content the pentester composed is not touched by it.
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		ClickWhenStill(".peart-drawer-foot .peart-finding-save"),
 		chromedp.Sleep(700*time.Millisecond),
 	); err != nil {
@@ -184,7 +185,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		t.Fatalf("saved recommendation = %q, want the composed text %q", saved.Recommendation, referenceText)
 	}
 
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-technique-list li button")[0].click()`, nil),
 		chromedp.Poll(`document.querySelectorAll(".peart-finding-technique-list li").length === 1`, nil),
 		chromedp.Poll(`document.querySelectorAll(".peart-compose-tabs").length === 0`, nil),
@@ -235,7 +236,7 @@ func TestFindingTechniquesVisibleWhileCreatingOverBrowser(t *testing.T) {
 	var seedText, primaryBadge string
 	var originTestCaseInPrimary int
 	var fieldOrder []string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
@@ -320,7 +321,7 @@ func TestFindingCreateRendersTheSharedRailOverBrowser(t *testing.T) {
 	const create = "dialog.peart-drawer--finding[open] peart-finding-create"
 	var hasMappings, hasEvidence, hasPublication, hasVerification bool
 	var activePillClass, submittedSeverity string
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(f.techniqueIDs[0]), chromedp.ByQuery),
@@ -399,7 +400,7 @@ func TestFindingCreateLinksASecondTechniqueBeforeSavingOverBrowser(t *testing.T)
 
 	const create = "dialog.peart-drawer--finding[open] peart-finding-create"
 	var toggleBeforeAnyDraft bool
-	if err := chromedp.Run(ctxB,
+	if err := browserrun.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(seeded), chromedp.ByQuery),

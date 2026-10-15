@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestHeaderShowsPeartAndScreenTitleOverBrowser is task 14.6's own required proof: the screen's own
@@ -43,7 +44,7 @@ func TestHeaderShowsPeartAndScreenTitleOverBrowser(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			var headerText, wordmarkAlt, mainHTML string
-			if err := chromedp.Run(ctx,
+			if err := browserrun.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+tt.path),
 				chromedp.WaitVisible(".app-topbar", chromedp.ByQuery),
@@ -93,7 +94,7 @@ func TestHeaderTitleTranslatesWithLocale(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var titleAfterLocaleChange string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/profile.html"),
 		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -118,7 +119,7 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 	var rollup *headerRollup
 	var paint []sevbarSegmentPaint
 	var layout *rollupMetricLayout
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
@@ -228,7 +229,7 @@ func TestFindingsHeaderRollupIgnoresTheFilters(t *testing.T) {
 	var landed string
 	var before, after headerRollup
 	var rowsAfter int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
@@ -278,7 +279,7 @@ func TestFindingsHeaderRollupIgnoresTheFilters(t *testing.T) {
 	// Creating a finding while the filter is on is what makes the scan run again, and that is where a
 	// filtered scan would show itself -- as a count of the filtered subset instead of the engagement.
 	var afterCreate string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		OpenFindingCreate(),
 		chromedp.WaitVisible(`peart-finding-create input[name="title"]`, chromedp.ByQuery),
 		chromedp.SendKeys(`peart-finding-create input[name="title"]`, "Criado com filtro ativo", chromedp.ByQuery),
@@ -357,7 +358,7 @@ func TestFindingsHeaderCountsAFindingOnceAcrossTechniques(t *testing.T) {
 
 	var landed string
 	var rollup *headerRollup
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
@@ -397,7 +398,7 @@ func TestFindingsHeaderRollupFollowsTheSetChanging(t *testing.T) {
 
 	var landed, afterCreate string
 	var navigations int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),

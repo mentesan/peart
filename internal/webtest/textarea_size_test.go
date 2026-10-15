@@ -8,6 +8,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -56,7 +57,7 @@ func TestTextareaSizeModulePixelExactAndPerKey(t *testing.T) {
 		return { styleForA, styleForB, migratedStyle, oldKeyGoneAfter };
 	})()`
 	var r result
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// /login.html, not "/": this test signs nobody in, and "/" mounts the identity element, which
 		// redirects a session-less visitor to the login page. The module below was then imported into a
 		// document that was navigating away, which CDP reports as "Inspected target navigated or
@@ -111,7 +112,7 @@ func TestTextareaSizeAppliesExactPixelPerFindingOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var heightA, heightB string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		// LoginAs only sets a cookie (network.SetCookie), it never navigates -- localStorage is not
 		// reachable at all on the browser's own starting about:blank page, so a real same-origin

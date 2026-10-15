@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestFindingDeepLinkOpensDrawerOnTheRightFinding is task FINAL-3b's own required proof that
@@ -46,7 +47,7 @@ func TestFindingDeepLinkOpensDrawerOnTheRightFinding(t *testing.T) {
 	// modes sharing one heading language are correct). The row's own combined text still carries
 	// both, which is all this test is actually about.
 	var headingInDrawer string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(
@@ -85,7 +86,7 @@ func TestFindingDrawerChildDialogEscapeKeepsDrawerOpen(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var drawerStillOpen bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor`, chromedp.ByQuery),
@@ -105,7 +106,7 @@ func TestFindingDrawerChildDialogEscapeKeepsDrawerOpen(t *testing.T) {
 
 	// And a second Escape, with nothing stacked on top any more, does close the drawer itself.
 	var drawerOpenAfterSecondEscape bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotPresent(`dialog.peart-drawer--finding[open]`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector("dialog.peart-drawer--finding[open]")`, &drawerOpenAfterSecondEscape),

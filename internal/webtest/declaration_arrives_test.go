@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -54,7 +55,7 @@ func readMarks(ctx context.Context, t *testing.T) declarationMarks {
 		}
 		return { marks, rows: rows.length };
 	})()`
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(expr, &got)); err != nil {
 		t.Fatalf("read the declaration marks: %v", err)
 	}
 	return got
@@ -83,7 +84,7 @@ func TestFindingsListMarksEachDeclarationState(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`peart-findings-list .peart-findings-overview-row`, chromedp.ByQuery),
@@ -141,7 +142,7 @@ func newDeclarationCount(ctx context.Context, t *testing.T) string {
 		const p = document.querySelector("peart-engagement-dashboard .peart-declaration-new");
 		return p ? p.textContent.replace(/\s+/g, " ").trim() : "";
 	})()`
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &text)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(expr, &text)); err != nil {
 		t.Fatalf("read the new-declaration count: %v", err)
 	}
 	return text
@@ -184,7 +185,7 @@ func TestEngagementCountsOnlyUnseenDeclarations(t *testing.T) {
 	}
 
 	// One: nothing has been looked at, so both declarations are new.
-	if err := chromedp.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openEngagement); err != nil {
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin), openEngagement); err != nil {
 		t.Fatalf("open the engagement: %v", err)
 	}
 	full := newDeclarationCount(ctx, t)
@@ -197,7 +198,7 @@ func TestEngagementCountsOnlyUnseenDeclarations(t *testing.T) {
 	}
 
 	// Two: opening the findings list is what counts as having looked.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`peart-findings-list .peart-findings-overview-row`, chromedp.ByQuery),
 		WaitFor("the watermark to be written", `({
@@ -217,7 +218,7 @@ func TestEngagementCountsOnlyUnseenDeclarations(t *testing.T) {
 	// Three: a declaration newer than the watermark is new again.
 	declare(t, app, app.Demo.FindingID[domain.SeverityLow], store.ClientFixFixed,
 		time.Date(2026, 4, 2, 9, 0, 0, 0, time.UTC))
-	if err := chromedp.Run(ctx, openEngagement); err != nil {
+	if err := browserrun.Run(ctx, openEngagement); err != nil {
 		t.Fatalf("reopen the engagement: %v", err)
 	}
 	again := newDeclarationCount(ctx, t)

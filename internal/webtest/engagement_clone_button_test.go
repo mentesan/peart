@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // TestEngagementDetailCloneButtonAdminOnlyOverBrowser is task CLONE-A2's own end-to-end proof,
@@ -54,7 +55,7 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 	// "settings" had already opened on top of it.
 	var pentesterHasTitleInput, pentesterHasTitleInputOnReopen bool
 	var pentesterDuplicateButtons []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
@@ -101,7 +102,7 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 
 	// Admin: "edit" opens straight into the form (the new default), and "settings" carries Duplicate.
 	var adminHasTitleInput bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
@@ -121,7 +122,7 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 	}
 
 	var urlAfterClone string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickFoundSeeing("the Duplicate button in the engagement detail",
 			ButtonTextExpr("peart-engagement-detail button", "Duplicate"),
 			RowTextsExpr("peart-engagement-detail button")),

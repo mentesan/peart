@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"gopkg.in/yaml.v3"
@@ -139,7 +140,7 @@ func readNote(ctx context.Context, t *testing.T) noteProbe {
 			titleAttrs: titled,
 		};
 	})()`
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &probe)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(expr, &probe)); err != nil {
 		t.Fatalf("read the note node: %v", err)
 	}
 	return probe
@@ -157,7 +158,7 @@ func openDeclaredFinding(t *testing.T, note string) (context.Context, *App) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	t.Cleanup(cancel)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— high"),

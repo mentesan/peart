@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -47,7 +48,7 @@ func testFindingEditorModifierEnterSaves(t *testing.T, useMeta bool) {
 		newTitle = "Título salvo via Cmd+Enter"
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -61,7 +62,7 @@ func testFindingEditorModifierEnterSaves(t *testing.T, useMeta bool) {
 	}
 
 	var titleAfterReload string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
@@ -106,7 +107,7 @@ func TestCreateFindingCtrlEnterFromTextareaOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	const findingTitle = "Achado criado via Ctrl+Enter na textarea"
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),

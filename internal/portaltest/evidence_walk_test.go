@@ -14,6 +14,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
@@ -189,7 +190,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 	// always opens at 0 would pass every later assertion of a test that started at the beginning,
 	// and it would show the reader a different screenshot from the one they activated.
 	var shown shownEvidence
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		webtest.WaitFor("the finding's three evidence thumbnails", `(() => {
@@ -216,7 +217,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 	}
 
 	// --- Criterion 2: stepping forward moves the image and the caption together. ---
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		webtest.ClickWhenStill(".peart-evidence-next"),
 		webtest.WaitFor("the third image to be showing", `(() => {
 			const src = document.querySelector(".peart-evidence-lightbox-image")?.getAttribute("src") ?? "";
@@ -238,7 +239,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 
 	// Stepping back twice reaches the first image; the second of those two clicks is also the proof
 	// that the backward direction moves, not just the forward one.
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		webtest.ClickWhenStill(".peart-evidence-previous"),
 		webtest.ClickWhenStill(".peart-evidence-previous"),
 		webtest.WaitFor("the first image to be showing", `(() => {
@@ -266,7 +267,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 	}
 
 	// --- Criterion 4: the arrow keys walk it too, without leaving the keyboard. ---
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.KeyEvent(kb.ArrowRight),
 		webtest.WaitFor("the arrow key to move to the second image", `(() => {
 			const src = document.querySelector(".peart-evidence-lightbox-image")?.getAttribute("src") ?? "";
@@ -279,7 +280,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 	assertShowing(t, shown, "-rendition-1", captions[1], "after ArrowRight")
 	assertCounter(t, shown.Counter, 2, 3, "after ArrowRight")
 
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.KeyEvent(kb.ArrowLeft),
 		webtest.WaitFor("the arrow key to move back to the first image", `(() => {
 			const src = document.querySelector(".peart-evidence-lightbox-image")?.getAttribute("src") ?? "";
@@ -304,7 +305,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 	// This is also where the keyboard has to survive the control disabling under it: the focus is on
 	// the previous button, which the step just disabled, and a disabled button receives no events at
 	// all. Both presses would go nowhere without evidence-lightbox.js's own _keepFocusReachable.
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		// The press waits for the button to be disabled first. Without the wait the trap below is a
 		// race between the re-render and the key, and the test reported it in about three runs out of
 		// five -- which is how a real defect gets filed as a flake and lived with.
@@ -326,7 +327,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 	assertCounter(t, shown.Counter, 2, 3, "after pressing past the start and stepping forward")
 
 	// --- Criterion 5: the zoom does not carry over to the next image. ---
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		webtest.ClickWhenStill(".peart-evidence-zoom-in"),
 		webtest.WaitFor("the zoom to reach 150%", `(() => {
 			const cls = document.querySelector(".peart-evidence-lightbox-image")?.className ?? "";
@@ -342,7 +343,7 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 		t.Fatalf("chromedp.Run (zoom in, then step): %v", err)
 	}
 	var imageClass string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.AttributeValue(".peart-evidence-lightbox-image", "class", &imageClass, nil, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read the image class after stepping): %v", err)
@@ -360,14 +361,14 @@ func TestPortalLightboxWalksTheEvidence(t *testing.T) {
 	// Escape still closes and still returns focus to the trigger that opened the dialog: the walk
 	// added a keydown handler to the same <dialog>, and swallowing Escape there would strand a
 	// keyboard reader inside a modal.
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotVisible(".peart-evidence-lightbox-image", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (escape closes the dialog): %v", err)
 	}
 	var focusedClass string
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		chromedp.Evaluate(`document.activeElement && document.activeElement.className`, &focusedClass),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read the focused element): %v", err)
@@ -392,7 +393,7 @@ func TestPortalLightboxShowsNoWalkForASingleEvidence(t *testing.T) {
 	var shown shownEvidence
 	var thumbnails int
 	browserCtx, watcher := newBrowserContext(t)
-	if err := chromedp.Run(browserCtx,
+	if err := browserrun.Run(browserCtx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+tenant.PublishedFindingID),
 		chromedp.WaitVisible(findingEvidenceTrigger, chromedp.ByQuery),

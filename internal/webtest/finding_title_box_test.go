@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // titleFieldStyleExpr reads the title input's own resolved appearance. Computed style, not a pixel
@@ -68,7 +69,7 @@ func TestFindingTitleHasTheSameBoxInBothEditorHosts(t *testing.T) {
 
 	// Host one: findings.html's docked detail pane, which mounts the editor with no drawer wrapper.
 	var docked *titleFieldStyle
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -87,7 +88,7 @@ func TestFindingTitleHasTheSameBoxInBothEditorHosts(t *testing.T) {
 	// Host two: the cockpit's own finding drawer, where the editor sits inside .peart-drawer--finding.
 	var drawer *titleFieldStyle
 	var insideDrawer bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-finding", chromedp.ByQuery),
@@ -169,7 +170,7 @@ func TestFindingTitleHoverOnlyChangesTheBorder(t *testing.T) {
 	var resting, hovered titleFieldStyle
 	var hoverReached bool
 	var x, y float64
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
@@ -193,7 +194,7 @@ func TestFindingTitleHoverOnlyChangesTheBorder(t *testing.T) {
 		t.Fatalf("chromedp.Run (open the editor and read the resting title): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.MouseEvent("mouseMoved", x, y),
 		chromedp.Poll(`document.querySelector(".peart-finding-field-title input").matches(":hover")`, nil),
 		chromedp.Evaluate(`document.querySelector(".peart-finding-field-title input").matches(":hover")`,

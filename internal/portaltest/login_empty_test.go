@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -22,7 +23,7 @@ func TestPortalLoginHasBrandPanelOverBrowser(t *testing.T) {
 
 	var brandHidden, brandImgAlt string
 	var formColPresent bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		// The brand panel collapses at 48rem (MUDANÇA 2's own breakpoint, mirroring the internal
 		// surface's own .peart-login-layout); chromedp's default headless viewport is narrower than
 		// that, so a desktop-width viewport is forced here to actually see the panel this test is
@@ -51,7 +52,7 @@ func TestPortalLoginHasBrandPanelOverBrowser(t *testing.T) {
 
 	// Regression: the form itself must still actually work inside the new layout.
 	var url string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
 		chromedp.Location(&url),
 	); err != nil {
@@ -89,7 +90,7 @@ func TestEngagementCardEmptyStateOverBrowser(t *testing.T) {
 		HasEmptyText bool `json:"hasEmptyText"`
 	}
 	var withFindings, withoutFindings cardState
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), cookie),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-engagement-card`, chromedp.ByQuery),

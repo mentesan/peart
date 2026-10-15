@@ -10,6 +10,7 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -78,7 +79,7 @@ func TestEvidenceThumbnailsFollowTheSelectedFindingOverBrowser(t *testing.T) {
 	listRequests := countEvidenceListRequests(ctx)
 
 	var shownForA, shownForB []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -100,7 +101,7 @@ func TestEvidenceThumbnailsFollowTheSelectedFindingOverBrowser(t *testing.T) {
 		chromedp.Evaluate(railThumbEvidenceIDsExpr, &shownForB),
 	); err != nil {
 		var last []string
-		_ = chromedp.Run(ctx, chromedp.Evaluate(railThumbEvidenceIDsExpr, &last))
+		_ = browserrun.Run(ctx, chromedp.Evaluate(railThumbEvidenceIDsExpr, &last))
 		t.Fatalf("chromedp.Run: %v (evidence on screen for the second finding: %v, want exactly [%s])",
 			err, last, onlyOfB.ID)
 	}
@@ -148,7 +149,7 @@ func TestEvidenceSwitchingFindingSavesTheDrawingFirst(t *testing.T) {
 	writes := watchAnnotationWrites(ctx)
 
 	var shownAfterSwitch []string
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingA, app.Demo.Admin, 300, 200),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -226,7 +227,7 @@ func TestEvidenceSwitchingFindingKeepsTheDrawingWhenItCannotSave(t *testing.T) {
 
 	var resumedIDs []string
 	var refusedWrites int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingA, app.Demo.Admin, 300, 200),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -321,7 +322,7 @@ func TestEvidenceThumbnailsClearBeforeTheNewFindingLoads(t *testing.T) {
 	var shownWhileLoading []string
 	var annotatorID string
 	var annotatorItems int
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
@@ -348,7 +349,7 @@ func TestEvidenceThumbnailsClearBeforeTheNewFindingLoads(t *testing.T) {
 		chromedp.Evaluate(`document.querySelector("peart-evidence-annotator")._items.length`, &annotatorItems),
 	); err != nil {
 		var last []string
-		_ = chromedp.Run(ctx, chromedp.Evaluate(railThumbEvidenceIDsExpr, &last))
+		_ = browserrun.Run(ctx, chromedp.Evaluate(railThumbEvidenceIDsExpr, &last))
 		t.Fatalf("chromedp.Run: %v (evidence still on screen for a finding whose list never arrived: %v)", err, last)
 	}
 	watcher.Assert(t)

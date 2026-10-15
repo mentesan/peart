@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // probeResult is notVisitedPurpleExpr's own JSON-shaped return value.
@@ -45,7 +46,7 @@ func notVisitedPurpleExprFor(sel string) string {
 func evalLinkProbe(ctx context.Context, t *testing.T, sel string) probeResult {
 	t.Helper()
 	var resultJSON string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(notVisitedPurpleExprFor(sel), &resultJSON)); err != nil {
+	if err := browserrun.Run(ctx, chromedp.Evaluate(notVisitedPurpleExprFor(sel), &resultJSON)); err != nil {
 		t.Fatalf("chromedp.Run (probe %s): %v", sel, err)
 	}
 	var result probeResult
@@ -90,7 +91,7 @@ func TestBreadcrumbLinkNeverReadsVisitedPurpleOverBrowser(t *testing.T) {
 
 	crumbSel := "peart-engagement-dashboard .peart-crumbs a"
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(crumbSel, chromedp.ByQuery),
@@ -102,7 +103,7 @@ func TestBreadcrumbLinkNeverReadsVisitedPurpleOverBrowser(t *testing.T) {
 
 	// Follow the crumb for real -- it opens "/" -- then come back: a real visited history entry now
 	// exists for that URL, the exact state a naive a:visited rule would have painted purple.
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(crumbSel),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
@@ -134,7 +135,7 @@ func TestPainelRowActionLinkNeverReadsVisitedPurpleOverBrowser(t *testing.T) {
 
 	actionSel := ".peart-portfolio-eng-actions a"
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(actionSel, chromedp.ByQuery),
@@ -144,7 +145,7 @@ func TestPainelRowActionLinkNeverReadsVisitedPurpleOverBrowser(t *testing.T) {
 	before := evalLinkProbe(ctx, t, actionSel)
 	assertNotVisitedPurple(t, "Painel row action link (never visited)", before)
 
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		ClickWhenStill(actionSel),
 		WaitForLocationContaining("/engagement.html?id="),
 		chromedp.WaitVisible(`peart-engagement-dashboard`, chromedp.ByQuery),

@@ -11,6 +11,7 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // installTechniqueAnnounceCounters starts counting two things that have to stay equal: how many
@@ -75,7 +76,7 @@ func TestFindingTechniquesAnnouncesOncePerMount(t *testing.T) {
 
 	var installed bool
 	var afterSelect, afterEdit *techniqueCounters
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -165,7 +166,7 @@ func TestFindingComplianceControlsCostOneReadPerFinding(t *testing.T) {
 
 	var afterSelect, afterEdit int
 	var complianceOnScreen bool
-	if err := chromedp.Run(ctx,
+	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
