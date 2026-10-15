@@ -12,6 +12,7 @@ config.yaml
 /reports/
 /logos/
 /backups/
+.trunk/
 
 # SQLite database and its write-ahead log companions.
 *.db
@@ -66,3 +67,4 @@ site/
 # Agent scratch: Cowork/Claude output folder and asset transfer bundles.
 Claude outputs/
 .transfer/
+
