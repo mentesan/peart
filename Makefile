@@ -253,6 +253,76 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 	echo "$$verdict"; \
 	exit $$status
 
+# Pre-merge triage, and deliberately outside check (task THE-TRIAL-MERGE-RUNS-THE-GUARDS). On
+# 2026-10-15 two branches that were green apart failed together: one added a bare chromedp.Run in a
+# test file, the other added the guard that refuses exactly that, and neither could see the other.
+# Two parallel greens do not add up to one green, and the rule that follows from it was prose, which
+# depends on someone remembering.
+#
+# It runs the real target rather than extracting each guard's pattern, for two reasons. Three of
+# check-go's guards are not grep at all -- ci-parity-guard and store-mode-guard are Go programs, and
+# emdash-guard compares against a baseline no pattern expresses -- so a pattern-based triage reaches
+# only some of them and cannot say which. And extracting patterns needs a guard-to-pattern registry
+# kept by hand, which is the thing that failed silently twice on the same day.
+#
+# check-go and not check: it is the group that needs only the Go toolchain, golangci-lint and
+# gitleaks, so it runs in a worktree created a second ago with no preparation, and it is where the
+# guards live. About a minute per branch against the full gate's twenty-seven, which is what decides
+# whether anyone runs it.
+#
+# It does not replace the full gate on the merged tree before accepting a merge: interaction at the
+# test level does not show up in check-go.
+.PHONY: merge-screen
+merge-screen: ## Trial-merge every branch not yet in main and run check-go on each result
+	@set -u; \
+	branches=$$(git branch --no-merged main --format='%(refname:short)'); \
+	if [ -z "$$branches" ]; then \
+		echo "merge-screen: no branch outside main, nothing to screen"; \
+		exit 0; \
+	fi; \
+	total=$$(printf '%s\n' "$$branches" | wc -l | tr -d ' '); \
+	echo "merge-screen: $$total branch(es) outside main, screening each against main in a throwaway worktree"; \
+	scratch=$$(mktemp -d) || exit 2; \
+	wt="$$scratch/tree"; \
+	trap 'git worktree remove --force "$$wt" >/dev/null 2>&1; rm -rf "$$scratch"' EXIT INT TERM HUP; \
+	n=0; failed=0; conflicted=0; green=0; \
+	for branch in $$branches; do \
+		n=$$((n + 1)); \
+		rm -rf "$$wt"; \
+		if ! git worktree add --detach "$$wt" main >/dev/null 2>&1; then \
+			echo "merge-screen: [$$n/$$total] $$branch -- could not create the worktree, not screened"; \
+			failed=$$((failed + 1)); continue; \
+		fi; \
+		if ! ( cd "$$wt" && git merge --no-ff --no-commit "$$branch" ) >/dev/null 2>&1; then \
+			files=$$(cd "$$wt" && git diff --name-only --diff-filter=U | sed 's/^/      /'); \
+			echo "merge-screen: [$$n/$$total] $$branch -- CONFLICTS with main, not screened"; \
+			printf '%s\n' "$${files:-      (the merge stopped for a reason git did not list as a conflicted path)}"; \
+			conflicted=$$((conflicted + 1)); \
+			git worktree remove --force "$$wt" >/dev/null 2>&1; \
+			continue; \
+		fi; \
+		log="$$scratch/$$n.log"; \
+		start=$$(date +%s); \
+		( cd "$$wt" && MAKEFLAGS= MAKELEVEL= make --no-print-directory check-go ) > "$$log" 2>&1; \
+		status=$$?; \
+		wall=$$(( $$(date +%s) - start )); \
+		if [ $$status -eq 0 ]; then \
+			echo "merge-screen: [$$n/$$total] $$branch -- green (check-go in $${wall}s)"; \
+			green=$$((green + 1)); \
+		else \
+			culprit=$$(sed -nE 's/^g?make(\[[0-9]+\])?: \*\*\* \[([^]]*)\].*/\2/p' "$$log" | head -1); \
+			culprit=$${culprit:-(make named no target, see the lines below)}; \
+			echo "merge-screen: [$$n/$$total] $$branch -- FAILED $$culprit (check-go in $${wall}s)," \
+				"last 15 lines of its output:"; \
+			tail -n 15 "$$log" | sed 's/^/      /'; \
+			failed=$$((failed + 1)); \
+		fi; \
+		git worktree remove --force "$$wt" >/dev/null 2>&1; \
+	done; \
+	echo "merge-screen: $$green green, $$failed failed, $$conflicted conflicted, of $$total"; \
+	if [ $$failed -gt 0 ]; then exit 1; fi; \
+	exit 0
+
 .PHONY: fmt
 fmt: ## Format the code
 	gofmt -w .

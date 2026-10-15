@@ -417,6 +417,36 @@ continua extraível mecanicamente de qualquer forma.
 O raciocínio por trás das duas primeiras, e as armadilhas que elas não cobrem, estão em
 `docs/browser-test-conventions.md`.
 
+# Triagem de pré-mesclagem
+
+Dois verdes paralelos não somam a um verde. Em 15/10 dois ramos verdes em separado reprovaram juntos:
+um acrescentou um `chromedp.Run` nu em arquivo de teste, o outro acrescentou a guarda que recusa
+exatamente isso, e nenhum dos dois podia enxergar o outro, porque a guarda não existia quando o
+arquivo foi escrito e o arquivo não existia quando a varredura foi feita.
+
+`make merge-screen` é a resposta mecânica. Para cada ramo que `git branch --no-merged main` listar,
+ele monta a mesclagem de teste numa `git worktree` descartável, roda `make check-go` ali e relata por
+ramo: verde, reprovado (com o alvo que reprovou) ou em conflito (com os arquivos, e sem rodar a
+checagem). Termina diferente de zero se algum ramo reprovar. Não altera árvore, índice nem referência
+de ramo, e não deixa worktree para trás.
+
+Ele roda o alvo de verdade, e não o padrão de cada guarda, por duas razões. Três guardas do `check-go`
+não são grep (`ci-parity-guard` e `store-mode-guard` são programas Go, e a `emdash-guard` compara
+contra baseline), então triagem por padrão alcança só parte delas e não diz qual parte. E extrair
+padrão exigiria um registro de guarda para padrão mantido à mão, que é exatamente a forma pela qual
+duas coisas falharam em silêncio no mesmo dia: o censo que media um prefixo abandonado e a lista que
+enumerava nomes.
+
+É `check-go` e não o `check` inteiro porque aquele grupo precisa só do toolchain Go, do
+`golangci-lint` e do `gitleaks`, então roda numa árvore recém-criada sem preparo nenhum, e é onde as
+guardas moram. Custa cerca de 75s por ramo, medido, contra os 27 minutos do portão completo, e é esse
+fator que decide se alguém roda a triagem.
+
+O alvo fica fora do `check` de propósito: ele é ferramenta de pré-mesclagem, e o portão da árvore
+corrente não pode depender do estado dos ramos de mais ninguém. Ele também não substitui o `make
+check` completo na árvore mesclada antes do aceite, porque interação em nível de teste não aparece no
+`check-go`.
+
 # Verificação por mutação
 
 Todo guard, check ou teste que prova um comportamento deve ser provado ao contrário antes de ser
