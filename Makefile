@@ -272,6 +272,22 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 #
 # It does not replace the full gate on the merged tree before accepting a merge: interaction at the
 # test level does not show up in check-go.
+#
+# Three exit statuses, because the target has three results and two statuses would hide one of them
+# (task THE-TRIAL-MERGE-RUNS-THE-GUARDS, addendum): 0 when every branch outside main was screened and
+# passed, 1 when at least one was screened and failed a check, 2 when nothing screened failed but at
+# least one branch could not be screened at all, which is a conflicting trial merge or a worktree that
+# could not be created. A failure outranks a branch that was not screened, so a run with both is 1.
+#
+# The distinction is the point. "I measured and it is clean" and "I could not measure" are opposite
+# facts, and a caller reading 0 for a conflicting branch would be told the guards had cleared code no
+# guard ever saw. This repository has paid for that confusion once already, when the browser census
+# spent six weeks printing zero and nobody could tell an absent browser from an uncounted one.
+#
+# The universe screened is refs/heads/, because that is what `git branch --no-merged` reads: local
+# branches, no remote ones. Today that is everything, since nothing here is pushed. The day origin
+# carries someone else's branch, screening it needs a `git fetch` run by hand first, by whoever runs
+# this: a triage target does not reach the network on its own.
 .PHONY: merge-screen
 merge-screen: ## Trial-merge every branch not yet in main and run check-go on each result
 	@set -u; \
@@ -285,19 +301,19 @@ merge-screen: ## Trial-merge every branch not yet in main and run check-go on ea
 	scratch=$$(mktemp -d) || exit 2; \
 	wt="$$scratch/tree"; \
 	trap 'git worktree remove --force "$$wt" >/dev/null 2>&1; rm -rf "$$scratch"' EXIT INT TERM HUP; \
-	n=0; failed=0; conflicted=0; green=0; \
+	n=0; failed=0; unscreened=0; green=0; \
 	for branch in $$branches; do \
 		n=$$((n + 1)); \
 		rm -rf "$$wt"; \
 		if ! git worktree add --detach "$$wt" main >/dev/null 2>&1; then \
 			echo "merge-screen: [$$n/$$total] $$branch -- could not create the worktree, not screened"; \
-			failed=$$((failed + 1)); continue; \
+			unscreened=$$((unscreened + 1)); continue; \
 		fi; \
 		if ! ( cd "$$wt" && git merge --no-ff --no-commit "$$branch" ) >/dev/null 2>&1; then \
 			files=$$(cd "$$wt" && git diff --name-only --diff-filter=U | sed 's/^/      /'); \
 			echo "merge-screen: [$$n/$$total] $$branch -- CONFLICTS with main, not screened"; \
 			printf '%s\n' "$${files:-      (the merge stopped for a reason git did not list as a conflicted path)}"; \
-			conflicted=$$((conflicted + 1)); \
+			unscreened=$$((unscreened + 1)); \
 			git worktree remove --force "$$wt" >/dev/null 2>&1; \
 			continue; \
 		fi; \
@@ -319,8 +335,9 @@ merge-screen: ## Trial-merge every branch not yet in main and run check-go on ea
 		fi; \
 		git worktree remove --force "$$wt" >/dev/null 2>&1; \
 	done; \
-	echo "merge-screen: $$green green, $$failed failed, $$conflicted conflicted, of $$total"; \
+	echo "merge-screen: $$green green, $$failed failed, $$unscreened not screened, of $$total"; \
 	if [ $$failed -gt 0 ]; then exit 1; fi; \
+	if [ $$unscreened -gt 0 ]; then exit 2; fi; \
 	exit 0
 
 .PHONY: fmt

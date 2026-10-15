@@ -426,9 +426,18 @@ arquivo foi escrito e o arquivo não existia quando a varredura foi feita.
 
 `make merge-screen` é a resposta mecânica. Para cada ramo que `git branch --no-merged main` listar,
 ele monta a mesclagem de teste numa `git worktree` descartável, roda `make check-go` ali e relata por
-ramo: verde, reprovado (com o alvo que reprovou) ou em conflito (com os arquivos, e sem rodar a
-checagem). Termina diferente de zero se algum ramo reprovar. Não altera árvore, índice nem referência
-de ramo, e não deixa worktree para trás.
+ramo: verde, reprovado (com o alvo que reprovou) ou não triado (conflito na mesclagem de teste, com
+os arquivos, ou worktree que não pôde ser criada). Não altera árvore, índice nem referência de ramo, e
+não deixa worktree para trás.
+
+São três status de saída, porque o alvo tem três resultados e dois status esconderiam um deles: `0`
+quando todo ramo fora da `main` foi triado e passou, `1` quando pelo menos um foi triado e reprovou, e
+`2` quando nada triado reprovou mas pelo menos um ramo não pôde ser triado. Reprovação vence, então
+execução com os dois sai `1`. A distinção é o ponto: "medi e está limpo" e "não consegui medir" são
+fatos opostos, e quem lesse `0` num ramo em conflito receberia liberação de guarda que nunca rodou. O
+universo triado é `refs/heads/`, ou seja, ramo local e nenhum remoto; no dia em que a `origin` tiver
+ramo de outra pessoa, a triagem passa a exigir um `git fetch` feito à mão antes, por quem roda, porque
+alvo de triagem não faz efeito de rede.
 
 Ele roda o alvo de verdade, e não o padrão de cada guarda, por duas razões. Três guardas do `check-go`
 não são grep (`ci-parity-guard` e `store-mode-guard` são programas Go, e a `emdash-guard` compara
