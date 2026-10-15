@@ -4,6 +4,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -100,6 +101,57 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// assetPanelWait is the wait that follows the synthetic Enter, in the two tests that dispatch one.
+// They are the only two in the suite that do, and both are in the ceiling family (task
+// THE-GESTURE-SAYS-WHAT-IT-LEFT-BEHIND). done is exactly what the chromedp.WaitVisible it replaces
+// asked: the field the assertion goes on to read is rendered.
+//
+// seen is the reason this stopped being a WaitVisible. The 2026-10-15 measurement put the stall on
+// this one action, about 59s in flight with the seven before it summing some 300ms, and left three
+// hypotheses that need different states to tell apart: the Enter produced nothing (no panel,
+// _showAssetForm false), the panel came but the field had not rendered yet (panel, no field), or the
+// field never received the name (typedValue and _assetName empty, so the gesture was dispatched
+// against a state the handler refuses, since it reads this._assetName and not the field).
+//
+// Absent is never reported as empty. The handler reading _assetName makes an empty _assetName a real
+// and interesting state, so a missing component collapsing to "" would hide the very difference being
+// measured: every nullable field carries its own presence boolean, and undefined becomes null rather
+// than disappearing from the JSON.
+func assetPanelWait(what, fieldSelector string) chromedp.Action {
+	return WaitFor(what, fmt.Sprintf(`(() => {
+		const visible = (el) => !!el && el.getClientRects().length > 0;
+		const orNull = (v) => (v === undefined ? null : v);
+		const host = document.querySelector("peart-finding-create");
+		const panel = document.querySelector(".peart-finding-inline-asset");
+		const field = document.querySelector(%q);
+		const typed = document.querySelector("#finding-new-asset-name");
+		return {
+			done: visible(field),
+			seen: {
+				panelPresent: !!panel,
+				fieldPresent: !!field,
+				fieldVisible: visible(field),
+				typedFieldPresent: !!typed,
+				typedValue: typed ? orNull(typed.value) : null,
+				componentPresent: !!host,
+				showAssetForm: host ? orNull(host._showAssetForm) : null,
+				assetName: host ? orNull(host._assetName) : null,
+			},
+		};
+	})()`, fieldSelector))
+}
+
+// browserSays renders what the Watcher collected, for a failure that aborts before watcher.Assert
+// would run. A render that did not happen is the suspect here, and what the browser complained about
+// is the cheapest evidence there is; on the t.Fatalf path it was being thrown away.
+func browserSays(w *Watcher) string {
+	violations := w.Violations()
+	if len(violations) == 0 {
+		return "the browser reported no CSP violation, console error or uncaught exception"
+	}
+	return fmt.Sprintf("the browser reported %d problem(s):\n%s", len(violations), strings.Join(violations, "\n"))
+}
+
 // TestNewAssetNameFieldOpensAssetFormOverBrowser is task 17.5's own required proof: the "New asset"
 // trigger, previously a button that looked enough like a text box to be mistaken for one, is now a
 // real text input living on the same row as "Create finding" (task 17.4) -- typing a name and
@@ -126,10 +178,10 @@ func TestNewAssetNameFieldOpensAssetFormOverBrowser(t *testing.T) {
 		setInputValue(`#finding-new-asset-name`, assetName),
 		chromedp.Evaluate(`document.querySelector('#finding-new-asset-name')
 			.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`, nil),
-		chromedp.WaitVisible(`#asset-name`, chromedp.ByQuery),
+		assetPanelWait("the asset form to open after the synthetic Enter", "#asset-name"),
 		chromedp.Value(`#asset-name`, &carriedName, chromedp.ByQuery),
 	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
+		t.Fatalf("browserrun.Run: %v\n%s", err, browserSays(watcher))
 	}
 	if carriedName != assetName {
 		t.Errorf("asset name field after opening the form = %q, want the typed name %q carried over", carriedName, assetName)
@@ -167,7 +219,8 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 		setInputValue(`#finding-new-asset-name`, assetName),
 		chromedp.Evaluate(`document.querySelector('#finding-new-asset-name')
 			.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`, nil),
-		chromedp.WaitVisible(`.peart-finding-inline-asset #asset-name`, chromedp.ByQuery),
+		assetPanelWait("the inline asset panel to open after the synthetic Enter",
+			".peart-finding-inline-asset #asset-name"),
 
 		// The finding form -- title included, still carrying what was typed above -- must still be on
 		// the page, not replaced by the asset panel the way it used to be.
@@ -181,7 +234,7 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 		chromedp.Poll(elementContainsTextExpr(".peart-finding-create-asset-header .peart-asset-chip-name", assetName), nil),
 		chromedp.Text(".peart-finding-create-asset-header .peart-asset-chip-name", &assetOptions, chromedp.ByQuery),
 	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
+		t.Fatalf("browserrun.Run: %v\n%s", err, browserSays(watcher))
 	}
 
 	if titleWhileAssetFormOpen != findingTitle {

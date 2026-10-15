@@ -405,112 +405,167 @@ página aparece em 96 logs de portão, é ruído ambiente.
 Destino: consertar a espera para ser pelo sinal que a asserção lê. Não é quarentena e não é
 não-determinismo de produção.
 
-### `TestNewAssetFormDoesNotHideFindingFormOverBrowser` (`internal/webtest`, 2026-09-30 e 2026-10-05)
+### A família de teto (seção única, retrato de 2026-10-15)
 
-**Sem categoria fechada**, com dois registros datados.
+Reprovação de teste de browser com duração entre 60 e 70 segundos, contra o `BrowserTestTimeout` de
+60s, com `context deadline exceeded`. A assinatura é sempre a mesma: reprova em cima do teto, nunca
+abaixo dele, sem dispersão de duração, e com tempo nominal de poucos segundos. Isso diz que uma
+espera não resolveu, não que o ambiente estava lento.
 
-Duas ocorrências, `1cb4c74` em 30/09 às 61,56s e `4b96dfa` em 05/10 às 61,50s, as duas na mesma linha
-(`finding_create_test.go:183`) com `chromedp.Run: context deadline exceeded` contra o teto de 60s, e
-tempo normal de 2,3s. A segunda rodada de portão no mesmo commit passou em 2,32s.
+Esta seção substitui as entradas por nome que existiam aqui (`TestNewAssetFormDoesNotHideFindingForm`
+e `TestPainelResumeCardShrinksBesideActionsColumn`). Cada uma concluía "sem categoria fechada",
+exigia manutenção a cada ocorrência nova e ficou desatualizada duas vezes. Toda medição datada delas
+está preservada abaixo; o que saiu foi a estrutura por nome.
 
-A causalidade foi levada a sério e descartada por medição: a segunda ocorrência caiu num commit que
-acrescentou um controle ao cabeçalho do painel que esse teste exercita, com o botão renderizando no
-viewport padrão da suíte (1280px, acima do breakpoint), então o layout não descartava a suspeita. O
-que descartou foi a primeira ocorrência, cinco dias antes daquela mudança, na mesma linha com o mesmo
-erro e a mesma duração, mais 24 rodadas dirigidas sob carga deliberada, 12 com e 12 sem a mudança,
-sem uma única reprodução em nenhum dos dois braços.
+#### O censo é um retrato datado, e se refaz com um comando
 
-**Reproduzido em 14/10/2026, e esta entrada estava errada.** Vinte rodadas dirigidas com carga
-deliberada de doze laços `yes` reproduziram **5 de 20**, todas por volta de 62s na mesma linha com o
-mesmo erro, contra **0 de 20** sem carga, com load average de 11,9 no início do braço com carga. A
-afirmação de que a contenção foi reproduzida e a falha não apareceu vale para as 24 rodadas de
-setembro e outubro e não vale em geral: a diferença entre as duas tentativas pode estar na
-intensidade da carga ou no número de corridas, e nenhuma das duas foi isolada.
+Em 15/10/2026, sobre 151 logs de portão: **22 ocorrências, 15 nomes distintos, em 13 logs**. Não
+mantenha esta contagem à mão, refaça:
 
-A assinatura (falhas em cima do teto, nenhuma dispersão) continua dizendo que a espera não resolveu,
-não que o ambiente estava lento, e qual espera continua sendo a pergunta. O que falta é o dado de
-qual ação estava em voo, não uma hipótese nova; `browserrun.Run` passou a registrá-lo em 15/10/2026
-(task THE-ACTION-IN-FLIGHT-NAMES-ITSELF-AT-THE-DEADLINE), e a próxima ocorrência nomeia a ação.
+```
+grep -hE '^[[:space:]]*--- FAIL: ' "$CHECK_LOG_DIR"/*.log | sed -E 's/.*--- FAIL: ([^ ]+) \(([0-9.]+)s\)/\2 \1/' | awk '$1 >= 60 && $1 <= 70 {print $2}' | grep -v / | sort | uniq -c | sort -rn
+```
 
-### `TestPainelResumeCardShrinksBesideActionsColumnOverBrowser` (`internal/webtest`, 2026-10-05)
+O `grep -v /` descarta subteste, que este censo conta junto com o pai. Sem ele a mesma varredura
+devolve 24 ocorrências e 17 nomes, porque dois subtestes de
+`TestFindingsCardImportEntryPointGatedByRoleOverBrowser` aparecem em separado.
 
-**Sem categoria fechada**, e o segundo nome da mesma família do caso acima.
+No retrato de 15/10 um nome aparece quatro vezes
+(`TestNewAssetFormDoesNotHideFindingFormOverBrowser`), quatro aparecem duas vezes
+(`TestPainelResumeCardShrinksBesideActionsColumnOverBrowser`,
+`TestFindingsCardImportEntryPointGatedByRoleOverBrowser`,
+`TestFindingPublishUnchangedSecondTimeReportsNoNewRevision`,
+`TestEvidenceThumbnailShowsInlineOverBrowser`) e dez aparecem uma só.
+`TestNewAssetNameFieldOpensAssetFormOverBrowser` é um desses dez, com uma ocorrência em 06/10/2026 a
+62,01s, e nunca teve entrada própria aqui: ele é o nome que faltava, não um nome novo, porque o censo
+já o contava e só a prosa o ignorava.
 
-Uma ocorrência, em cima de `769030a`, às 61,56s em `engagement_panel_resume_test.go:163` com
-`chromedp.Run: context deadline exceeded` contra o teto de 60s. A segunda rodada do portão no mesmo
-commit passou em 2,27s.
+#### O que já foi medido e descartado
 
-As medições que cercaram a causalidade: 115 logs de portão no histórico, com 95 PASS deste teste e um
-único FAIL, o desta rodada; dez rodadas isoladas verdes, 10,3s somados; vinte rodadas sob carga
-deliberada (oito laços `yes`) verdes, 26,8s somados, com a média de um minuto chegando a 26,68; e
-nenhuma sobreposição com o commit, que toca a rota de conteúdo de evidência e uma linha de
-`storeErrorProblem`, enquanto o arquivo do teste não menciona evidência.
+**Três hipóteses mortas por taxa de base** (15/10/2026, sobre 150 logs). Testadas contra a população
+inteira; não as reabra sem dado novo.
 
-Fica sem categoria pela mesma razão do caso acima: a contenção foi reproduzida e a falha não
-apareceu, que é o que a categoria 2 exige para fechar. Com dois nomes, a assinatura compartilhada já é
-o achado: reprova exatamente em cima do teto, nunca abaixo dele, sem dispersão de duração, e com tempo
-normal de poucos segundos. Vale aqui o que a seção acima conclui, que o que não resolveu foi uma
-espera, e qual espera continua sendo a pergunta aberta. O terceiro nome que aparecer com essa
-assinatura deve ser lido como medição da família, não como caso novo.
-
-Em 14/10/2026, vinte rodadas dirigidas deste nome sob carga de 46 a 81 de load average não
-reproduziram nada, **0 de 20**. É carga sete vezes maior que a de 11,9 sob a qual o primeiro nome
-reproduziu 5 de 20 no mesmo dia, o que separa os dois nomes em vez de uni-los: para este, a hipótese
-ambiental não se sustentou na medição que a sustentou para o outro. As duas medições não tiveram
-carga equalizada, então a comparação entre os dois nomes é mais fraca que cada um contra si mesmo.
-
-### A família, medida sobre 126 logs de portão (2026-10-06)
-
-A contagem por nome documentado estava subestimando o tamanho disto. Varrendo todos os logs de
-portão guardados, por reprovação cuja duração cai entre 60 e 70 segundos:
-
-- 19 ocorrências, com **14 nomes distintos**, não três. Só um nome aparece três vezes
-  (`TestNewAssetFormDoesNotHideFindingFormOverBrowser`), três aparecem duas vezes, e os dez restantes
-  uma só.
-- as 19 estão em **10 logs de 126**, e três desses logs concentram 12 delas, com cinco, quatro e três
-  ocorrências cada.
-- dentro de um mesmo log, as ocorrências ficam espalhadas pela rodada inteira, não vizinhas: no log
-  de cinco, entre as linhas 1879 e 4692.
-- os três logs concentradores são de 18 e 19 de setembro, e dois deles são rodadas nomeadas de
-  experimento (`baseline-webtest`, `after-webtest`), com condição própria. Fora desses três, sobram
-  sete ocorrências isoladas, uma por log, espalhadas por semanas.
-
-Três consequências para quem for atacar isto. A unidade de investigação é a rodada, não o teste: com
-14 nomes em arquivos diferentes, dois nomes no mesmo arquivo é o que se espera por acaso num arquivo
-com muitos testes, e perseguir o setup compartilhado dele é caçar coincidência. As ocorrências
-espalhadas dentro da rodada afastam a explicação de janela ruim de poucos segundos. E as duas
-populações, as rodadas de experimento de setembro e as ocorrências isoladas recentes, podem não ser o
-mesmo fenômeno; separá-las vem antes de explicá-las.
-
-### Três hipóteses mortas por taxa de base (2026-10-15, sobre 150 logs de portão)
-
-Estas foram testadas contra a população inteira e caem. Estão aqui para ninguém as reabrir sem dado
-novo.
-
-**A rodada estava lenta: não.** Nos 9 logs com falha de teto e pelo menos 50 testes de browser, os
+*A rodada estava lenta: não.* Nos 9 logs com falha de teto e pelo menos 50 testes de browser, os
 demais testes de browser da mesma rodada rodaram no tempo normal: mediana das medianas 2,63s contra
 2,54s nos 120 logs sem falha de teto, e p95 de 4,22s contra 4,13s. O teste de browser mais lento que
 já passou em qualquer um dos 150 logs levou 14,61s: não existe população entre 15s e 60s, que é o que
 um teto mais alto resgataria.
 
-**É o `chromedp.Poll` com intervalo de quadro: não.** Cinco dos 15 nomes da família contêm um
+*É o `chromedp.Poll` com intervalo de quadro: não.* Cinco dos 15 nomes da família contêm um
 `chromedp.Poll` no corpo (33,3%), contra 152 de 474 testes de browser no total (32,1%). Sem
 enriquecimento nenhum.
 
-**São os testes mais lentos, que estão mais perto do teto: não.** Entre testes de browser, a família
+*São os testes mais lentos, que estão mais perto do teto: não.* Entre testes de browser, a família
 ocupa do percentil 6 ao 99 de duração nominal, com mediana 2,74s contra 2,54s do universo, e 427
 testes de browser mais lentos que o mais rápido da família nunca estouraram o teto, quatro deles
 entre 12s e 14,6s.
 
-**O browser estava vivo.** `NewWatcher` roda antes das ações do teste e executa
-`chromedp.Run(ctx, log.Enable(), runtime.Enable())`, ida e volta real que falharia o teste nomeando o
-que o browser disse. Nenhuma das ocorrências falhou ali.
+*O browser estava vivo.* `NewWatcher` roda antes das ações do teste e executa um `log.Enable()` mais
+`runtime.Enable()`, ida e volta real que falharia o teste nomeando o que o browser disse. Nenhuma das
+ocorrências falhou ali.
 
-O que falta, depois disto, é **o dado de qual ação estava em voo**, não uma hipótese nova. Desde
-15/10/2026 todo bloco de teste das três suítes passa por `browserrun.Run`
-(task THE-ACTION-IN-FLIGHT-NAMES-ITSELF-AT-THE-DEADLINE), que embrulha o erro nomeando a posição da
-ação, o total, o tipo Go dela, quanto tempo estava em voo e o que as anteriores custaram. A próxima
-ocorrência responde a pergunta em vez de repeti-la.
+**A causalidade por commit, descartada por medição** (`TestNewAssetFormDoesNotHideFindingForm`). Duas
+ocorrências, `1cb4c74` em 30/09 às 61,56s e `4b96dfa` em 05/10 às 61,50s, as duas na mesma linha
+(`finding_create_test.go:183`) com `chromedp.Run: context deadline exceeded` contra o teto de 60s, e
+tempo normal de 2,3s; a segunda rodada de portão no mesmo commit passou em 2,32s. A segunda ocorrência
+caiu num commit que acrescentou um controle ao cabeçalho do painel que esse teste exercita, com o
+botão renderizando no viewport padrão da suíte (1280px, acima do breakpoint), então o layout não
+descartava a suspeita. O que descartou foi a primeira ocorrência, cinco dias antes daquela mudança, na
+mesma linha com o mesmo erro e a mesma duração, mais 24 rodadas dirigidas sob carga deliberada, 12 com
+e 12 sem a mudança, sem uma única reprodução em nenhum dos dois braços.
+
+**A contenção reproduz, para um nome e não para o outro** (14/10/2026). Para
+`TestNewAssetFormDoesNotHideFindingForm`, vinte rodadas dirigidas com carga deliberada de doze laços
+`yes` reproduziram **5 de 20**, todas por volta de 62s na mesma linha com o mesmo erro, contra **0 de
+20** sem carga, com load average de 11,9 no início do braço com carga. Isso corrigiu a afirmação
+anterior de que a contenção tinha sido reproduzida sem nenhuma falha, que vale para as 24 rodadas de
+setembro e outubro e não vale em geral. Para
+`TestPainelResumeCardShrinksBesideActionsColumnOverBrowser`, no mesmo dia, vinte rodadas sob carga de
+46 a 81 de load average não reproduziram nada, **0 de 20**: carga sete vezes maior que a de 11,9 sob a
+qual o primeiro reproduziu. Isso separa os dois nomes em vez de uni-los, com a ressalva de que as duas
+medições não tiveram carga equalizada, então a comparação entre nomes é mais fraca que cada um contra
+si mesmo.
+
+**O que cercou o segundo nome** (`TestPainelResumeCardShrinksBesideActionsColumn`, 05/10). Uma
+ocorrência em cima de `769030a`, às 61,56s em `engagement_panel_resume_test.go:163`; a segunda rodada
+do portão no mesmo commit passou em 2,27s. 115 logs de portão no histórico de então, com 95 PASS deste
+teste e um único FAIL, o daquela rodada; dez rodadas isoladas verdes, 10,3s somados; vinte rodadas sob
+carga deliberada de oito laços `yes` verdes, 26,8s somados, com a média de um minuto chegando a 26,68;
+e nenhuma sobreposição com o commit, que toca a rota de conteúdo de evidência e uma linha de
+`storeErrorProblem`, enquanto o arquivo do teste não menciona evidência.
+
+**A forma da população** (06/10/2026, sobre 126 logs, quando o censo dava 19 ocorrências e 14 nomes).
+As 19 estavam em 10 logs de 126, e três desses logs concentravam 12 delas, com cinco, quatro e três
+cada. Dentro de um mesmo log as ocorrências ficam espalhadas pela rodada inteira, não vizinhas: no log
+de cinco, entre as linhas 1879 e 4692. Os três logs concentradores são de 18 e 19 de setembro, e dois
+deles são rodadas nomeadas de experimento (`baseline-webtest`, `after-webtest`), com condição própria;
+fora desses três sobravam sete ocorrências isoladas, uma por log, espalhadas por semanas. Daí três
+consequências que seguem valendo: a unidade de investigação é a rodada e não o teste, porque com
+tantos nomes em arquivos diferentes perseguir setup compartilhado é caçar coincidência; as ocorrências
+espalhadas dentro da rodada afastam a explicação de janela ruim de poucos segundos; e as duas
+populações, as rodadas de experimento de setembro e as ocorrências isoladas recentes, podem não ser o
+mesmo fenômeno.
+
+#### O gesto, a primeira propriedade que enriquece de verdade
+
+Medido em 15/10/2026 e reconferido em 16/10. Exatamente **2 testes de browser despacham um
+`KeyboardEvent("keydown")` com `key: "Enter"` e sem modificador** por `chromedp.Evaluate`, e os
+**dois** estão na família: `TestNewAssetFormDoesNotHideFindingFormOverBrowser` e
+`TestNewAssetNameFieldOpensAssetFormOverBrowser`. O universo são 485 testes de browser (421 em
+`internal/webtest` e 64 em `internal/portaltest`, por `grep -rhcE '^func Test'`).
+
+A definição precisa importa, porque uma varredura só por `KeyboardEvent` devolve mais. Outros **três**
+testes despacham `keydown` com `key: "Enter"` **e um modificador** (`ctrlKey` ou `metaKey`), pelo
+helper `dispatchModifierEnter` de `internal/webtest/finding_keyboard_save_test.go`:
+`TestFindingEditorCtrlEnterSavesOverBrowser`, `TestFindingEditorCmdEnterSavesOverBrowser` e
+`TestCreateFindingCtrlEnterFromTextareaOverBrowser`. **Nenhum dos três está na família.** O
+enriquecimento é do Enter sem modificador, que abre um painel, e não do Enter com modificador, que
+dispara um save; quem refizer a contagem sem essa distinção acha cinco e conclui que este parágrafo
+está errado.
+
+A ressalva de tamanho: isso responde por **5 das 22 ocorrências** (quatro do primeiro nome, uma do
+segundo) e por 2 dos 15 nomes. Não explica a família inteira, explica o nome mais repetido, e é a
+subpopulação mais bem caracterizada que existe aqui.
+
+#### A ação em voo, medida em 15/10/2026
+
+Com `browserrun.Run` instalado (task THE-ACTION-IN-FLIGHT-NAMES-ITSELF-AT-THE-DEADLINE), vinte rodadas
+dirigidas de `TestNewAssetFormDoesNotHideFindingFormOverBrowser` sob carga deliberada (load average
+19,56) reproduziram **6 de 20**, todas entre 63s e 67s, e todas nomeando a mesma coisa:
+
+```
+action 8 of 14 (*chromedp.Selector) failed after 58.81s; completed before it (1 earlier omitted):
+2 chromedp.ActionFunc 191ms, 3 chromedp.ActionFunc 99ms, 4 *chromedp.Selector 45ms,
+5 chromedp.ActionFunc 2ms, 6 chromedp.ActionFunc 1ms, 7 chromedp.ActionFunc 2ms:
+context deadline exceeded
+```
+
+Sempre a ação 8, sempre entre 58,81s e 58,97s em voo, com as sete anteriores somando cerca de 300ms.
+**Não é lentidão distribuída, é uma espera parada.** A ação 8 era o
+`chromedp.WaitVisible(".peart-finding-inline-asset #asset-name")`, logo depois do `Evaluate` que
+despacha o Enter sintético.
+
+#### O despejo que separa as três hipóteses que sobraram
+
+Saber qual espera parou deixou três explicações empatadas, e elas pedem estados diferentes da página:
+o Enter não produziu efeito nenhum; o efeito saiu e o campo esperado veio depois; ou o campo nunca
+recebeu o nome, e o gesto foi despachado contra um estado que o handler recusa (ele lê
+`this._assetName`, escrito pelo handler de `input`, e não o valor do campo).
+
+Desde a task THE-GESTURE-SAYS-WHAT-IT-LEFT-BEHIND, a espera dos dois testes é um `WaitFor` cujo `seen`
+carrega, de uma vez: presença do painel, presença e visibilidade do campo que a asserção lê, presença
+e `.value` de `#finding-new-asset-name`, presença do componente, e `_showAssetForm` e `_assetName`
+lidos dele. Campo ausente nunca vira string vazia: cada valor anulável tem o próprio booleano de
+presença ao lado, porque `_assetName` vazio é um estado real e interessante, e confundi-lo com
+componente ausente apagaria justamente a diferença que se quer medir. Os dois testes também passaram a
+despejar `watcher.Violations()` junto do erro, que antes era descartado no `t.Fatalf`.
+
+Os dois estados que as mutações dirigidas produziram, e que mostram o instrumento separando:
+
+```
+handler do Enter neutralizado:  {"panelPresent":false,"fieldPresent":false,...,"showAssetForm":false,"assetName":"files.example.com"}
+painel sem o campo #asset-name: {"panelPresent":true,"fieldPresent":false,...,"showAssetForm":true,"assetName":"files.example.com"}
+```
 
 ## O buraco que deixou o teste quebrado invisível (task CI-HTTPAPI-BROWSER-GAP, 2026-09-08)
 
