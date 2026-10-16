@@ -3,6 +3,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import "./attribution-record.js";
 
 /**
  * Display name for each locale this installation ships a catalogue for, shown in the locale's own
@@ -55,6 +56,7 @@ export class PeartProfile extends BaseElement {
     _localeSaving: { state: true },
     _hasAvatar: { state: true },
     _avatarBust: { state: true },
+    _attribution: { state: true },
   };
 
   constructor() {
@@ -69,6 +71,8 @@ export class PeartProfile extends BaseElement {
     this._localeSaving = false;
     this._hasAvatar = false;
     this._avatarBust = 0;
+    /** @type {import("../api.js").FindingAttribution | null} */
+    this._attribution = null;
   }
 
   async connectedCallback() {
@@ -80,6 +84,13 @@ export class PeartProfile extends BaseElement {
       return;
     }
     await this._refreshAvatar();
+    try {
+      this._attribution = await api.ownFindingStats();
+    } catch {
+      // The record is informational; a page that refused to render its password form because a
+      // statistic could not be fetched would be worse than one that renders without it.
+      this._attribution = null;
+    }
   }
 
   /** Session carries no has_avatar; the caller's own GET /users/{userId}/avatar is Authenticated(),
@@ -161,6 +172,12 @@ export class PeartProfile extends BaseElement {
     if (!this._session) return html``;
     return html`
       <p>${this._session.display_name} — ${this._session.role}</p>
+
+      <h3>${this.t("attribution.ownHeading")}</h3>
+      <p class="peart-attribution-caption">${this.t("attribution.createdByCaption")}</p>
+      ${this._attribution
+        ? html`<peart-attribution-record .counts=${this._attribution.counts}></peart-attribution-record>`
+        : ""}
 
       <h3>${this.t("profile.avatarHeading")}</h3>
       <div class="profile-avatar">

@@ -3,6 +3,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import "./attribution-record.js";
 import "./list-state.js";
 
 /**
@@ -85,6 +86,7 @@ export class PeartUserList extends BaseElement {
     _copied: { state: true },
     _avatarBust: { state: true },
     _rowActionError: { state: true },
+    _attribution: { state: true },
   };
 
   constructor() {
@@ -95,6 +97,10 @@ export class PeartUserList extends BaseElement {
     this._email = "";
     this._displayName = "";
     this._role = "pentester";
+    /** One account's record by id. Built from GET /finding-stats, which omits an account with
+     * nothing counted, so a missing key is an empty record and not an error.
+     * @type {Record<string, import("../api.js").FindingAttributionCount[]>} */
+    this._attribution = {};
     this._inviting = false;
     this._inviteError = "";
     /** @type {{label: string, url: string, note?: string} | null} */
@@ -119,6 +125,26 @@ export class PeartUserList extends BaseElement {
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch {
       this._status = "error";
+      return;
+    }
+    await this._loadAttribution();
+  }
+
+  /** The record is informational and loaded separately: a roster that refused to render because a
+   * statistic failed would be a worse page than one that renders the roster without it. Every
+   * account the roster shows gets a record, deactivated ones included, which is the point of the
+   * whole idea: an account is deactivated and never deleted, and the record does not go with it. */
+  async _loadAttribution() {
+    try {
+      const { accounts } = await api.allFindingStats();
+      /** @type {Record<string, import("../api.js").FindingAttributionCount[]>} */
+      const byUser = {};
+      for (const account of accounts) {
+        byUser[account.user_id] = account.counts;
+      }
+      this._attribution = byUser;
+    } catch {
+      this._attribution = {};
     }
   }
 
@@ -455,6 +481,17 @@ export class PeartUserList extends BaseElement {
                       ${this.t("userList.deleteButton")}
                     </button>
                   </div>
+                </td>
+              </tr>
+              <tr class="peart-user-attribution-row">
+                <td colspan="6">
+                  <span class="peart-attribution-caption">
+                    ${this.t("attribution.createdByCaption")}
+                    ${u.is_active ? "" : html`<em>${this.t("attribution.deactivatedNote")}</em>`}
+                  </span>
+                  <peart-attribution-record
+                    .counts=${this._attribution[u.id] || []}
+                  ></peart-attribution-record>
                 </td>
               </tr>
             `,

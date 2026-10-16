@@ -155,6 +155,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterGeneratedReportSignatureRoutes(apiRouter, st, reportRoot)
 	httpapi.RegisterComplianceRoutes(apiRouter, st)
 	httpapi.RegisterPortfolioRoutes(apiRouter, st)
+	httpapi.RegisterFindingAttributionRoutes(apiRouter, st)
 	httpapi.RegisterReportProfileRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {

@@ -2753,3 +2753,27 @@ export function importReportSignature(reportId, file, metadata) {
 export function listAuditEvents(filters) {
   return paginate("/audit-events", filters);
 }
+
+/**
+ * @typedef {{class: string, severity: string, count: number}} FindingAttributionCount
+ * @typedef {{user_id: string, display_name: string, is_active: boolean,
+ *   counts: FindingAttributionCount[]}} FindingAttribution
+ */
+
+/**
+ * The calling account's own finding attribution record. The account comes from the session, so
+ * this route takes no parameter and cannot be pointed at anyone else.
+ * @returns {Promise<FindingAttribution>}
+ */
+export function ownFindingStats() {
+  return request("GET", "/auth/finding-stats");
+}
+
+/**
+ * Requires the admin role. One record per internal account that has one; an account with nothing
+ * counted is absent rather than listed as zero.
+ * @returns {Promise<{accounts: FindingAttribution[]}>}
+ */
+export function allFindingStats() {
+  return request("GET", "/finding-stats");
+}
