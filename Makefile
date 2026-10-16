@@ -273,6 +273,16 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 # It does not replace the full gate on the merged tree before accepting a merge: interaction at the
 # test level does not show up in check-go.
 #
+# The inner check-go gets a golangci-lint cache of its own, inside the scratch directory the trap
+# already removes, and that is not tidiness: without it this target poisons the cache of whoever ran
+# it. golangci-lint keys results by package content, and the worktree's content is byte-identical to
+# the real tree for every package a branch does not touch, so a later run in the real tree is served
+# the cached diagnostics of the worktree, carrying absolute paths into a directory that no longer
+# exists. The nolint processor then cannot open those files to read the //nolint directives, and the
+# suppressed findings come back. Observed on 2026-10-16: `make lint` in the working tree reporting six
+# G204 the source had silenced for months, each one positioned in a deleted /var/folders/.../tree
+# path, and green again after `golangci-lint cache clean`.
+#
 # Three exit statuses, because the target has three results and two statuses would hide one of them
 # (task THE-TRIAL-MERGE-RUNS-THE-GUARDS, addendum): 0 when every branch outside main was screened and
 # passed, 1 when at least one was screened and failed a check, 2 when nothing screened failed but at
@@ -319,7 +329,8 @@ merge-screen: ## Trial-merge every branch not yet in main and run check-go on ea
 		fi; \
 		log="$$scratch/$$n.log"; \
 		start=$$(date +%s); \
-		( cd "$$wt" && MAKEFLAGS= MAKELEVEL= make --no-print-directory check-go ) > "$$log" 2>&1; \
+		( cd "$$wt" && MAKEFLAGS= MAKELEVEL= GOLANGCI_LINT_CACHE="$$scratch/lintcache" \
+			make --no-print-directory check-go ) > "$$log" 2>&1; \
 		status=$$?; \
 		wall=$$(( $$(date +%s) - start )); \
 		if [ $$status -eq 0 ]; then \
