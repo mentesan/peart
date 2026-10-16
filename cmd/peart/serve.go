@@ -414,4 +414,5 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterLibraryRoutes(apiRouter, deps.st)
 	httpapi.RegisterAttackChainRoutes(apiRouter, deps.st)
 	httpapi.RegisterAuditRoutes(apiRouter, deps.st)
+	httpapi.RegisterFindingAttributionRoutes(apiRouter, deps.st)
 }

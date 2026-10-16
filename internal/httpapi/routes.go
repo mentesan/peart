@@ -60,5 +60,6 @@ func AllRoutePatterns() []string {
 	RegisterLibraryRoutes(r, (*store.Store)(nil))
 	RegisterAttackChainRoutes(r, (*store.Store)(nil))
 	RegisterAuditRoutes(r, (*store.Store)(nil))
+	RegisterFindingAttributionRoutes(r, (*store.Store)(nil))
 	return r.Patterns()
 }

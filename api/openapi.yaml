@@ -1100,6 +1100,62 @@ paths:
 
   # ------------------------------------------------------------------ portfolio
 
+  /auth/finding-stats:
+    get:
+      tags: [auth]
+      summary: The calling account's own finding attribution record
+      description: |
+        How many findings this account created that reached a client, counted by class and by
+        effective severity. The account is taken from the session and never from the request, so
+        this route carries no parameter and answers only about whoever is asking.
+
+        Derived at read time, never stored (task THE-FINDING-COUNT-FOLLOWS-THE-FINDING). A finding
+        counts when all three hold at once: it is published, its engagement has a report whose
+        released_at is set, and its disposition is neither false_positive nor out_of_scope. The
+        third condition is what turns the number from "how much I reported" into "how much of what
+        I reported held up", and withdrawing a report (clearing released_at) lowers the count with
+        no further logic.
+
+        The severity is the effective one, severity_adjusted when set and severity otherwise, so a
+        severity lowered next year lowers last year's number. This is a current-state statistic and
+        not a historical record; the immutable snapshot of what was delivered lives in
+        finding_revision.
+
+        created_by is who created the row, which is not always who found the issue: a finding
+        pasted from evidence or imported during a retest carries the creator of the row.
+      responses:
+        "200":
+          description: The calling account's record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FindingAttribution"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /finding-stats:
+    get:
+      tags: [admin]
+      summary: Finding attribution for every internal account
+      description: |
+        Requires the admin role. The same record as GET /auth/finding-stats, for every internal
+        account that has one; an account with nothing counted is absent rather than listed as zero.
+
+        Deactivated accounts are included on purpose, and carry is_active so the caller can say so:
+        keeping the record of someone who left is the reason this exists.
+
+        No ranking, no total and no comparison between people. A single number is what invites
+        splitting one finding into three; a profile across classes and severities describes instead
+        of scoring.
+      responses:
+        "200":
+          description: One record per internal account that has one
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FindingAttributionList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /portfolio/dashboard:
     get:
       tags: [portfolio]
@@ -4223,6 +4279,43 @@ components:
         subject: { type: string }
         occurred_at: { type: string, format: date-time }
 
+    FindingAttribution:
+      type: object
+      description: One internal account's finding attribution record.
+      required: [user_id, display_name, is_active, counts]
+      properties:
+        user_id: { type: string }
+        display_name: { type: string }
+        is_active:
+          type: boolean
+          description: False for a deactivated account, which keeps its record.
+        counts:
+          type: array
+          description: |
+            One entry per class and effective severity that has at least one finding. Empty for an
+            account with nothing counted yet.
+          items:
+            $ref: "#/components/schemas/FindingAttributionCount"
+    FindingAttributionCount:
+      type: object
+      required: [class, severity, count]
+      properties:
+        class:
+          type: string
+          enum: [vulnerability, observation, defect]
+        severity:
+          type: string
+          description: The effective severity, severity_adjusted when set and severity otherwise.
+          enum: [critical, high, medium, low, info]
+        count: { type: integer }
+    FindingAttributionList:
+      type: object
+      required: [accounts]
+      properties:
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FindingAttribution"
     PortfolioDashboard:
       type: object
       required: [resume, kpis, engagements, attention, activity]
