@@ -405,12 +405,28 @@ página aparece em 96 logs de portão, é ruído ambiente.
 Destino: consertar a espera para ser pelo sinal que a asserção lê. Não é quarentena e não é
 não-determinismo de produção.
 
-### A família de teto (seção única, retrato de 2026-10-15)
+### A família de teto (seção única)
 
-Reprovação de teste de browser com duração entre 60 e 70 segundos, contra o `BrowserTestTimeout` de
-60s, com `context deadline exceeded`. A assinatura é sempre a mesma: reprova em cima do teto, nunca
-abaixo dele, sem dispersão de duração, e com tempo nominal de poucos segundos. Isso diz que uma
-espera não resolveu, não que o ambiente estava lento.
+**A família é definida pelo mecanismo, não pela duração: uma espera que não termina enquanto o resto
+da rodada corre no tempo normal.** O teste reprova por prazo estourado, o tempo nominal dele é de
+poucos segundos, e os demais testes de browser da mesma rodada não ficaram mais lentos. Isso diz que
+uma espera não resolveu, não que o ambiente estava devagar.
+
+A definição era por duração, entre 60 e 70 segundos, e isso parou de servir em 16/10/2026, por obra
+da nossa própria instrumentação. **São duas assinaturas de duração hoje, e as duas são a mesma
+família:**
+
+- **cerca de 60 a 70 segundos**, onde a espera é crua e quem corta é o `BrowserTestTimeout` de 60s;
+- **cerca de `waitHelperLimit` mais o tempo nominal**, uns 25 a 30 segundos, onde a espera passou por
+  `WaitFor` ou por `PressKeyUntil`, que desistem em 20s e muito antes do teto.
+
+Definir por duração fazia a segunda assinatura entrar como caso novo, ou não entrar. Definir por
+mecanismo é o que faz o próximo nome entrar pela porta certa mesmo com duração diferente.
+
+Esta seção substitui as entradas por nome que existiam aqui (`TestNewAssetFormDoesNotHideFindingForm`
+e `TestPainelResumeCardShrinksBesideActionsColumn`). Cada uma concluía "sem categoria fechada",
+exigia manutenção a cada ocorrência nova e ficou desatualizada duas vezes. Toda medição datada delas
+está preservada abaixo; o que saiu foi a estrutura por nome.
 
 Esta seção substitui as entradas por nome que existiam aqui (`TestNewAssetFormDoesNotHideFindingForm`
 e `TestPainelResumeCardShrinksBesideActionsColumn`). Cada uma concluía "sem categoria fechada",
@@ -429,6 +445,19 @@ grep -hE '^[[:space:]]*--- FAIL: ' "$CHECK_LOG_DIR"/*.log | sed -E 's/.*--- FAIL
 O `grep -v /` descarta subteste, que este censo conta junto com o pai. Sem ele a mesma varredura
 devolve 24 ocorrências e 17 nomes, porque dois subtestes de
 `TestFindingsCardImportEntryPointGatedByRoleOverBrowser` aparecem em separado.
+
+**O comando alcança uma das duas assinaturas, a de 60 a 70 segundos, e é por isso que ele filtra essa
+faixa.** A segunda assinatura, a de uns 25 a 30 segundos, não é separável por duração: aquela faixa é
+povoada por teste que simplesmente demora, e alargar o filtro até lá devolveria ruído em vez de
+família. Para alcançá-la, procure pela mensagem do helper em vez do tempo, que é o que distingue a
+espera que desistiu de um teste lento:
+
+```
+grep -hE 'gave up after|the effect never came within' "$CHECK_LOG_DIR"/*.log
+```
+
+Quem for refazer o censo inteiro soma as duas buscas. A primeira dá contagem por nome, a segunda dá a
+ocorrência com o estado que ela viu, que é mais do que uma contagem.
 
 No retrato de 15/10 um nome aparece quatro vezes
 (`TestNewAssetFormDoesNotHideFindingFormOverBrowser`), quatro aparecem duas vezes
@@ -544,6 +573,34 @@ Sempre a ação 8, sempre entre 58,81s e 58,97s em voo, com as sete anteriores s
 **Não é lentidão distribuída, é uma espera parada.** A ação 8 era o
 `chromedp.WaitVisible(".peart-finding-inline-asset #asset-name")`, logo depois do `Evaluate` que
 despacha o Enter sintético.
+
+#### O estado, medido em 16/10/2026, e a hipótese que sobrou
+
+Vinte rodadas dirigidas do mesmo nome sob carga deliberada, que subiu de 26,68 aos dois minutos para
+166,42 ao fim das corridas (não foi carga estável, e por isso a taxa não se compara à do braço
+anterior). **4 de 20**, todas em cerca de 27s, que é a segunda assinatura de duração acima, e as
+quatro com o `seen` byte a byte idêntico:
+
+```
+{"panelPresent":false,"fieldPresent":false,"fieldVisible":false,"typedFieldPresent":true,
+ "typedValue":"files.example.com","componentPresent":true,"showAssetForm":false,
+ "assetName":"files.example.com"}
+```
+
+Isso fecha duas das três hipóteses. A hipótese 3 morre porque `typedValue` e `assetName` trazem os
+dois o nome digitado: o gesto não foi despachado contra estado vazio. A hipótese 2 morre porque
+`panelPresent` ficou falso pelos 20 segundos inteiros: não é o painel chegando e o campo demorando. A
+hipótese 1 fica, e pelo caminho positivo: o componente montado, o `_assetName` preenchido, a guarda do
+handler teria passado, e `_showAssetForm` nunca escrito. **O `keydown` sintético não produziu efeito.**
+O `Watcher` não tinha nada a dizer nas quatro, o que exclui exceção e violação de CSP.
+
+Desde a task THE-KEYBOARD-GESTURE-VERIFIES-ITS-OWN-EFFECT o gesto desses dois testes passa por
+`PressKeyUntil`, que espera o efeito e redespacha enquanto espera. Ele não decide entre os dois
+mecanismos que sobraram, e sim faz a próxima ocorrência decidir: o erro dele diz quantos despachos
+houve e quantos chegaram ao elemento. Despacho que chega e não produz efeito acusa o produto; despacho
+que não chega acusa o arnês mirando um elemento que não é o vivo. Repetição que resolva fica visível
+num `t.Logf`, porque a crença de que só a sequência sintética perde a corrida é argumento e não
+medição.
 
 #### O despejo que separa as três hipóteses que sobraram
 

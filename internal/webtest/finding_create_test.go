@@ -101,24 +101,24 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// assetPanelWait is the wait that follows the synthetic Enter, in the two tests that dispatch one.
-// They are the only two in the suite that do, and both are in the ceiling family (task
-// THE-GESTURE-SAYS-WHAT-IT-LEFT-BEHIND). done is exactly what the chromedp.WaitVisible it replaces
-// asked: the field the assertion goes on to read is rendered.
+// assetPanelEffect is what the synthetic Enter is supposed to produce, in the two tests that dispatch
+// one, and the only two in the suite that do. done is exactly what the chromedp.WaitVisible this
+// descends from asked: the field the assertion goes on to read is rendered. PressKeyUntil takes it
+// (task THE-KEYBOARD-GESTURE-VERIFIES-ITS-OWN-EFFECT); before that it was a WaitFor of its own, and
+// before that a WaitVisible with nothing to say.
 //
-// seen is the reason this stopped being a WaitVisible. The 2026-10-15 measurement put the stall on
-// this one action, about 59s in flight with the seven before it summing some 300ms, and left three
-// hypotheses that need different states to tell apart: the Enter produced nothing (no panel,
-// _showAssetForm false), the panel came but the field had not rendered yet (panel, no field), or the
-// field never received the name (typedValue and _assetName empty, so the gesture was dispatched
-// against a state the handler refuses, since it reads this._assetName and not the field).
+// seen is the reason this stopped being a WaitVisible, and it has already paid for itself. The
+// 2026-10-15 measurement put the stall on this one action, and the 2026-10-16 load arm read the state
+// four times identically: panel absent, _showAssetForm false, and _assetName holding the typed name.
+// That killed two of the three hypotheses, leaving the one where the gesture produces no effect at
+// all, which is what PressKeyUntil now both survives and reports on.
 //
 // Absent is never reported as empty. The handler reading _assetName makes an empty _assetName a real
 // and interesting state, so a missing component collapsing to "" would hide the very difference being
 // measured: every nullable field carries its own presence boolean, and undefined becomes null rather
 // than disappearing from the JSON.
-func assetPanelWait(what, fieldSelector string) chromedp.Action {
-	return WaitFor(what, fmt.Sprintf(`(() => {
+func assetPanelEffect(fieldSelector string) string {
+	return fmt.Sprintf(`(() => {
 		const visible = (el) => !!el && el.getClientRects().length > 0;
 		const orNull = (v) => (v === undefined ? null : v);
 		const host = document.querySelector("peart-finding-create");
@@ -138,7 +138,7 @@ func assetPanelWait(what, fieldSelector string) chromedp.Action {
 				assetName: host ? orNull(host._assetName) : null,
 			},
 		};
-	})()`, fieldSelector))
+	})()`, fieldSelector)
 }
 
 // browserSays renders what the Watcher collected, for a failure that aborts before watcher.Assert
@@ -176,9 +176,8 @@ func TestNewAssetNameFieldOpensAssetFormOverBrowser(t *testing.T) {
 		OpenFindingCreate(),
 		chromedp.WaitVisible(`#finding-new-asset-name`, chromedp.ByQuery),
 		setInputValue(`#finding-new-asset-name`, assetName),
-		chromedp.Evaluate(`document.querySelector('#finding-new-asset-name')
-			.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`, nil),
-		assetPanelWait("the asset form to open after the synthetic Enter", "#asset-name"),
+		PressKeyUntil(t, "the asset form opening after the synthetic Enter",
+			"#finding-new-asset-name", "Enter", assetPanelEffect("#asset-name")),
 		chromedp.Value(`#asset-name`, &carriedName, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("browserrun.Run: %v\n%s", err, browserSays(watcher))
@@ -217,10 +216,8 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 		setInputValue(`#finding-title`, findingTitle),
 
 		setInputValue(`#finding-new-asset-name`, assetName),
-		chromedp.Evaluate(`document.querySelector('#finding-new-asset-name')
-			.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`, nil),
-		assetPanelWait("the inline asset panel to open after the synthetic Enter",
-			".peart-finding-inline-asset #asset-name"),
+		PressKeyUntil(t, "the inline asset panel opening after the synthetic Enter",
+			"#finding-new-asset-name", "Enter", assetPanelEffect(".peart-finding-inline-asset #asset-name")),
 
 		// The finding form -- title included, still carrying what was typed above -- must still be on
 		// the page, not replaced by the asset panel the way it used to be.
