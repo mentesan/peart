@@ -30,6 +30,15 @@ func RegisterHealthRoute(r *Router) {
 // has: whoever wires the real HTTP server (a later task) should build its Router the same way this
 // function does, so the two can never drift apart on which routes exist.
 func AllRoutePatterns() []string {
+	return allRoutesRouter().Patterns()
+}
+
+// allRoutesRouter is that assembly, split out so the one list of route families has one definition.
+// AllRoutePatterns needs the patterns; TestEveryDeclaredAuthorizationIsEnforced needs the
+// declarations beside them, and a second hand-maintained list in a test is precisely the drift that
+// task EVERY-DECLARED-AUTHORIZATION-IS-PROVEN-ENFORCED exists to close: a route added here would
+// otherwise be born outside the proof.
+func allRoutesRouter() *Router {
 	r := NewRouter()
 	RegisterHealthRoute(r)
 	RegisterPortfolioRoutes(r, (*store.Store)(nil))
@@ -61,5 +70,5 @@ func AllRoutePatterns() []string {
 	RegisterAttackChainRoutes(r, (*store.Store)(nil))
 	RegisterAuditRoutes(r, (*store.Store)(nil))
 	RegisterFindingAttributionRoutes(r, (*store.Store)(nil))
-	return r.Patterns()
+	return r
 }
