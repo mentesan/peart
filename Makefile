@@ -31,10 +31,25 @@ help: ## Show this help
 # ----------------------------------------------------------------- build
 
 .PHONY: build
-build: ## Build both binaries with -trimpath
+# Compiled under the pin, not under whatever the environment offers (task
+# THE-BUILD-COMPILES-UNDER-THE-PIN-IT-DECLARES). lint and vuln already forced GOTOOLCHAIN to go.mod's
+# own toolchain line; build did not, so a GOTOOLCHAIN=local in the environment produced a binary from
+# the local go and said nothing, diverging in silence from the version the gate measures two targets
+# away. It is the same asymmetry the sidecar's interpreter had: the dependency pinned and whoever
+# executes it not.
+#
+# The consequence is deliberate and worth knowing before it bites: on a machine without the pinned
+# toolchain cached and without network to fetch it, build now refuses instead of compiling with
+# something else. toolchain-pin-check says the one command that caches it.
+#
+# This does not make the build reproducible byte for byte. -trimpath removes the one obvious source
+# of difference and the pin removes another; full reproducibility needs more than both and is not
+# claimed here.
+build: toolchain-pin-check ## Build both binaries with -trimpath, under go.mod's pinned toolchain
 	@mkdir -p $(BIN)
-	$(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/peart        ./cmd/peart
-	$(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/peart-portal ./cmd/peart-portal
+	@echo "build: compiling with GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN)"
+	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/peart        ./cmd/peart
+	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/peart-portal ./cmd/peart-portal
 
 .PHONY: clean
 clean: ## Remove build output
