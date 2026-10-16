@@ -369,6 +369,15 @@ continua extraível mecanicamente de qualquer forma.
   EVERY-GROUP-DECLARES-THE-TOOL-IT-USES dar preflight ao `spec` e ao `secrets`, e nota em linha verde
   é a forma pela qual o defeito de `ca9701c` sobreviveu um mês. Verde aqui não prevê CI verde: ele
   compara o que o job provê com o que os preflights do grupo pedem, e não roda nada da CI.
+- `python-series-guard`: a série do interpretador do sidecar concorda entre as três declarações, a
+  linha `FROM` de `render/Dockerfile`, todo `python-version:` sob `.github/workflows/` e, quando está
+  na máquina, o binário que o `check-render` de fato roda. O Dockerfile decide, por ser o único dos
+  três com digest e o único que é produção; os workflows guardavam quatro cópias literais do número e
+  nada as comparava com coisa alguma, porque a `ci-parity-guard` afere qual ferramenta um job provê e
+  nunca qual versão. A terceira comparação é pulada, e não reprovada, quando o interpretador não está
+  na máquina: isso já reprova o portão em voz alta no `render-python-check`, e exigi-lo aqui poria uma
+  dependência de Python dentro do `check-go`, cuja definição inteira é precisar só do toolchain Go,
+  do `golangci-lint` e do `gitleaks`.
 - `guard-list-guard`: toda guarda que o `check-go` executa está nomeada nesta seção, e todo nome
   citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`: `fmt-check`,
   `vet`, `lint`, `secrets` e `i18n-check` são ferramenta ou checagem de outra natureza e não entram.

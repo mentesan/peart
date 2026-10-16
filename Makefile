@@ -58,7 +58,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1479,18 +1479,52 @@ PYTHON_ID := $(shell command -v python3 >/dev/null 2>&1 && python3 -c 'import sy
 # One definition for both environments on purpose. Repairing one and leaving the other would leave
 # the trap armed for whoever touches the documentation next, which is how .venv-docs came to be found
 # already stale, at 3.14.7, while .venv-render had been repaired by hand.
+# The expected id is the second argument and no longer PYTHON_ID for everyone, because the two
+# environments stopped having the same interpreter: check-render pins its series to what production
+# declares, while the handbook venv still follows python3. Comparing the render venv against the
+# python3 on PATH would read a correctly pinned render venv as drift on every parse of this file and
+# rebuild on every gate, which is the exact failure the "do not rebuild when nothing changed" half of
+# this exists to prevent. The logic is unchanged: same comparison, same "an absent measurement
+# concludes nothing", same stamp as the only thing ever deleted.
 venv-drift = $(shell \
 	cfg="$(1)/pyvenv.cfg"; \
 	[ -f "$$cfg" ] || exit 0; \
-	[ -n "$(PYTHON_ID)" ] || exit 0; \
+	[ -n "$(2)" ] || exit 0; \
 	had=$$(awk -F' *= *' '/^version[ ]*=/ { v = $$2 } /^executable[ ]*=/ { e = $$2 } END { print v, e }' "$$cfg"); \
-	[ "$$had" = "$(PYTHON_ID)" ] && exit 0; \
+	[ "$$had" = "$(2)" ] && exit 0; \
 	rm -f "$(1)/.requirements-stamp"; \
-	printf 'built by python %s, and python %s is on PATH now' "$$had" "$(PYTHON_ID)")
+	printf 'built by python %s, and python %s is the pinned one now' "$$had" "$(2)")
+
+# The sidecar's interpreter series, read from where production declares it and never copied here
+# (task THE-INTERPRETER-IS-PINNED-WHERE-THE-DEPENDENCIES-ALREADY-ARE). render/Dockerfile's FROM line
+# is the only one of the three declarations that carries a digest, so it is the one that decides;
+# python-series-guard is what keeps the workflows agreeing with it.
+#
+# The asymmetry this closes: render/requirements.txt and requirements-test.txt pin every dependency
+# by version and by hash, and the Dockerfile installs with --require-hashes, while the interpreter
+# that runs them was whatever the PATH offered. Measured on 2026-10-15, a real gate run rebuilt the
+# venv because a brew upgrade moved python3 from 3.14.8 to 3.15.0 and the sidecar's 37 tests passed
+# on 3.15, three minors above production, with nobody declaring it. Dependencies locked by hash on
+# top of an interpreter chosen by accident is not a pin.
+RENDER_PYTHON_SERIES := $(shell sed -nE 's/^FROM python:([0-9]+\.[0-9]+)-slim@sha256:[0-9a-f]+$$/\1/p' render/Dockerfile 2>/dev/null | head -1)
+RENDER_PYTHON := python$(RENDER_PYTHON_SERIES)
+
+# Measured from the pinned interpreter, the same pair venv-drift compares, so a patch-level move
+# still rebuilds. Empty when that interpreter is not on this machine, and empty concludes nothing:
+# render-python-check is what refuses in that case, loudly and with instructions.
+#
+# realpath, which the python3 measurement above does not need and this one does: the pinned
+# interpreter's own `-m venv` writes the fully resolved path into pyvenv.cfg, while
+# sys._base_executable stops at the first symlink. On Homebrew those are two different strings for
+# the same interpreter, /opt/homebrew/opt/python@<series>/bin/... against the Cellar path underneath
+# it, and comparing them reads a correctly built venv as drift on every parse: measured here
+# rebuilding the venv and reinstalling the wheels on every single invocation of check-render. The
+# two sides of a comparison have to be measured the same way.
+RENDER_PYTHON_ID := $(shell command -v $(RENDER_PYTHON) >/dev/null 2>&1 && $(RENDER_PYTHON) -c 'import os, sys; print(sys.version.split()[0], os.path.realpath(getattr(sys, "_base_executable", sys.executable)))' 2>/dev/null)
 
 RENDER_VENV := .venv-render
 RENDER_STAMP := $(RENDER_VENV)/.requirements-stamp
-RENDER_VENV_DRIFT := $(call venv-drift,$(RENDER_VENV))
+RENDER_VENV_DRIFT := $(call venv-drift,$(RENDER_VENV),$(RENDER_PYTHON_ID))
 
 $(RENDER_STAMP): render/requirements-test.txt
 	@command -v python3 >/dev/null 2>&1 || { \
@@ -1506,18 +1540,99 @@ $(RENDER_STAMP): render/requirements-test.txt
 ifneq ($(RENDER_VENV_DRIFT),)
 	@echo "check-render: rebuilding $(RENDER_VENV): $(RENDER_VENV_DRIFT)"
 endif
-	@echo "check-render: creating $(RENDER_VENV) from render/requirements-test.txt (pinned; this runs once)"
-	@python3 -m venv --clear $(RENDER_VENV)
+	@echo "check-render: creating $(RENDER_VENV) from render/requirements-test.txt with $(RENDER_PYTHON) (pinned; this runs once)"
+	@$(RENDER_PYTHON) -m venv --clear $(RENDER_VENV)
 	@$(RENDER_VENV)/bin/pip install --quiet --disable-pip-version-check -r render/requirements-test.txt
 	@touch $@
 
+.PHONY: render-python-check
+# Refuses rather than falling back to the python3 on PATH, and runs before the stamp so that no venv
+# is built with the wrong interpreter, and before pytest so that a venv built earlier by the wrong
+# one cannot be used in silence either. That second path is the one a preflight on the stamp alone
+# would miss: an up-to-date stamp skips the stamp's recipe entirely.
+#
+# The probe is `$(RENDER_PYTHON) -c` and deliberately not `command -v`, which is the only form
+# ci-parity-guard reads as a tool requirement: actions/setup-python is recorded there as providing
+# `python3` and not the series-named binary, so a command -v on that name would fail the guard
+# against a render job that does provide the right interpreter. The boundary is the documented one,
+# a tool a target merely runs stays invisible to that guard.
+render-python-check:
+	@$(RENDER_PYTHON) -c 'import sys' >/dev/null 2>&1 || { \
+		echo "make check-render needs $(RENDER_PYTHON), and this machine has none on PATH."; \
+		echo; \
+		echo "The series $(RENDER_PYTHON_SERIES) is not a choice made here: it is read from"; \
+		echo "render/Dockerfile's own FROM line, which is what production runs, digest and all."; \
+		echo "The sidecar's dependencies are pinned by version and by hash, and running them on"; \
+		echo "whatever interpreter the PATH happens to offer would leave the one layer under those"; \
+		echo "hashes unpinned, so this refuses instead of falling back."; \
+		echo; \
+		echo "Install it (macOS: brew install python@$(RENDER_PYTHON_SERIES); Debian/Ubuntu:"; \
+		echo "apt install python$(RENDER_PYTHON_SERIES) python$(RENDER_PYTHON_SERIES)-venv) and run"; \
+		echo "it again. To move the series instead, change render/Dockerfile and the workflows"; \
+		echo "together; python-series-guard refuses them disagreeing."; \
+		exit 1; \
+	}
+
 .PHONY: render-tests
-render-tests: $(RENDER_STAMP) ## The sidecar's url fetcher and version floor, under pytest
+render-tests: render-python-check $(RENDER_STAMP) ## The sidecar's url fetcher and version floor, under pytest
 	@$(RENDER_VENV)/bin/pytest render -q
+
+.PHONY: python-series-guard
+# The interpreter series agrees across the three places that declare it: render/Dockerfile's FROM
+# line, every python-version: in .github/workflows/, and, when it is on this machine, the binary
+# check-render would actually run.
+#
+# render/Dockerfile decides, because it is the only one of the three carrying a digest and the only
+# one that is production. The workflows hold four literal copies of the number and nothing compared
+# them to anything until this guard; ci-parity-guard reads which tool a job provides, never which
+# version.
+#
+# The third comparison is skipped, not failed, when the interpreter is absent, and that is not the
+# "not screened is not green" mistake: an absent interpreter already fails the gate, loudly, in
+# render-python-check, which is where the refusal belongs. Failing here too would put a Python
+# requirement inside check-go, the group whose whole definition is that it needs only the Go
+# toolchain, golangci-lint and gitleaks.
+python-series-guard: ## The sidecar interpreter series agrees between the Dockerfile, the workflows and the venv
+	@series='$(RENDER_PYTHON_SERIES)'; \
+	if [ -z "$$series" ]; then \
+		echo "python-series-guard: no series could be read from render/Dockerfile's FROM line."; \
+		echo "That line is where the series is declared, and a guard that cannot read its own input"; \
+		echo "cannot pass. Expected a line like: FROM python:<series>-slim@sha256:<digest>"; \
+		exit 1; \
+	fi; \
+	declared=$$(grep -rn "python-version:" .github/workflows/ \
+		| sed -E "s/^([^:]+):([0-9]+):.*python-version:[[:space:]]*['\"]?([0-9]+\.[0-9]+)['\"]?.*/\1:\2 \3/"); \
+	if [ -z "$$declared" ]; then \
+		echo "python-series-guard: no python-version: found under .github/workflows/, and the"; \
+		echo "workflows are one of the three declarations this compares. Either they stopped"; \
+		echo "setting up Python, in which case this guard needs rewriting, or the search broke."; \
+		exit 1; \
+	fi; \
+	bad=$$(printf '%s\n' "$$declared" | awk -v want="$$series" '$$2 != want { print "  " $$1 " declares " $$2 }'); \
+	if [ -n "$$bad" ]; then \
+		echo "python-series-guard: a workflow declares a python series other than $$series, which is"; \
+		echo "what render/Dockerfile's FROM line declares and therefore what production runs:"; \
+		printf '%s\n' "$$bad"; \
+		echo "Change them together, or change the Dockerfile if the move is deliberate; the digest"; \
+		echo "on that FROM line has to be re-resolved when the series moves."; \
+		exit 1; \
+	fi; \
+	if $(RENDER_PYTHON) -c 'import sys' >/dev/null 2>&1; then \
+		got=$$($(RENDER_PYTHON) -c 'import sys; print("%d.%d" % sys.version_info[:2])'); \
+		if [ "$$got" != "$$series" ]; then \
+			echo "python-series-guard: $(RENDER_PYTHON) reports series $$got, and render/Dockerfile"; \
+			echo "declares $$series. The binary check-render runs is not the series it is named for,"; \
+			echo "so the venv would be built on an interpreter nobody declared."; \
+			exit 1; \
+		fi; \
+		echo "python-series-check: series $$series agrees across render/Dockerfile, $$(printf '%s\n' "$$declared" | wc -l | tr -d ' ') workflow declaration(s) and $(RENDER_PYTHON)"; \
+	else \
+		echo "python-series-check: series $$series agrees across render/Dockerfile and $$(printf '%s\n' "$$declared" | wc -l | tr -d ' ') workflow declaration(s); $(RENDER_PYTHON) is not on this machine, so it was not compared, and check-render refuses on it"; \
+	fi
 
 DOCS_VENV := .venv-docs
 DOCS_STAMP := $(DOCS_VENV)/.requirements-stamp
-DOCS_VENV_DRIFT := $(call venv-drift,$(DOCS_VENV))
+DOCS_VENV_DRIFT := $(call venv-drift,$(DOCS_VENV),$(PYTHON_ID))
 
 $(DOCS_STAMP): requirements-docs.txt
 	@command -v python3 >/dev/null 2>&1 || { \

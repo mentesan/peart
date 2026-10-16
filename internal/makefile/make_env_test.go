@@ -24,7 +24,7 @@ import (
 // start measuring someone's shell.
 var (
 	checkLogEnv  = []string{"CHECK_LOG_", "TEST_VERBOSE"}
-	venvDriftEnv = []string{"RENDER_VENV", "RENDER_STAMP", "PYTHON_ID"}
+	venvDriftEnv = []string{"RENDER_VENV", "RENDER_STAMP", "RENDER_PYTHON", "PYTHON_ID"}
 )
 
 // makeEnv is the environment a make subprocess gets: this process's own, minus every variable whose

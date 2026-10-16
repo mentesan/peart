@@ -52,8 +52,14 @@ func fakeVenv(t *testing.T, version, executable string) (dir, stamp string) {
 // A wrapper rather than a target added to the Makefile itself: the sentence is an internal variable
 // and the repository does not owe the outside world a way to print it. RENDER_VENV is overridden on
 // the command line, which is also what makes the whole scenario possible without touching the real
-// .venv-render, and PYTHON_ID is overridable the same way, which is what lets the empty case be
-// reached on a machine that does have python3.
+// .venv-render, and RENDER_PYTHON_ID is overridable the same way, which is what lets the empty case
+// be reached on a machine that does have the pinned interpreter.
+//
+// RENDER_PYTHON_ID and not PYTHON_ID since task
+// THE-INTERPRETER-IS-PINNED-WHERE-THE-DEPENDENCIES-ALREADY-ARE: the render venv is compared against
+// the interpreter render/Dockerfile pins, and the handbook venv against the python3 on PATH, so the
+// expected id is now per venv. These cases pin both sides explicitly, which also makes them
+// independent of which series is pinned.
 func askVenvDrift(t *testing.T, dir string, extra ...string) string {
 	t.Helper()
 	if _, err := exec.LookPath("make"); err != nil {
@@ -113,7 +119,7 @@ func TestVenvDriftConcludesNothingWithoutAnInterpreter(t *testing.T) {
 
 	t.Run("no measurement concludes nothing", func(t *testing.T) {
 		dir, stamp := fakeVenv(t, version, executable)
-		if got := askVenvDrift(t, dir, "PYTHON_ID="); got != "" {
+		if got := askVenvDrift(t, dir, "RENDER_PYTHON_ID="); got != "" {
 			t.Errorf("venv-drift said %q with no interpreter to compare against, want silence", got)
 		}
 		if !stampExists(t, stamp) {
@@ -124,10 +130,10 @@ func TestVenvDriftConcludesNothingWithoutAnInterpreter(t *testing.T) {
 
 	t.Run("a real difference is still detected", func(t *testing.T) {
 		dir, stamp := fakeVenv(t, version, "/opt/somewhere-else/bin/python3.9")
-		got := askVenvDrift(t, dir)
+		got := askVenvDrift(t, dir, "RENDER_PYTHON_ID="+id)
 		if !strings.Contains(got, "/opt/somewhere-else/bin/python3.9") || !strings.Contains(got, executable) {
 			t.Errorf("venv-drift said %q, want it to name both the interpreter the venv records and the"+
-				" one on PATH", got)
+				" expected one", got)
 		}
 		if stampExists(t, stamp) {
 			t.Error("the stamp survived a venv built by another interpreter, so the rebuild will not happen")
@@ -136,8 +142,8 @@ func TestVenvDriftConcludesNothingWithoutAnInterpreter(t *testing.T) {
 
 	t.Run("agreement concludes nothing either", func(t *testing.T) {
 		dir, stamp := fakeVenv(t, version, executable)
-		if got := askVenvDrift(t, dir); got != "" {
-			t.Errorf("venv-drift said %q about a venv that matches the interpreter on PATH", got)
+		if got := askVenvDrift(t, dir, "RENDER_PYTHON_ID="+id); got != "" {
+			t.Errorf("venv-drift said %q about a venv that matches the expected interpreter", got)
 		}
 		if !stampExists(t, stamp) {
 			t.Error("the stamp was deleted although the venv matches: the gate would pay a pip install" +
