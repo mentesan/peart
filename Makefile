@@ -1448,13 +1448,27 @@ vendor-guard: ## Byte-integrity check for web/vendor and web/portal/vendor again
 # "No such file or directory", and what failed was not the test. It happened on 2026-10-02, when
 # Homebrew moved python@3.14 to 3.14.8 and dropped the previous revision from the Cellar.
 #
-# PYTHON_ID is the pair a venv built right now would record in its own pyvenv.cfg: the version and
-# the base executable. That pair is measured and not assumed -- `python3 -m venv` writes
-# sys._base_executable there, not sys.executable, and the two genuinely differ whenever the python3
-# on PATH is itself inside a venv, which is the case on at least one machine here. Comparing
-# sys.executable would read every run as a drift and reinstall on every gate, which is exactly the
-# failure the "do not rebuild when nothing changed" half of this guards against.
-PYTHON_ID := $(shell command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; print(sys.version.split()[0], getattr(sys, "_base_executable", sys.executable))' 2>/dev/null)
+# python-id is the pair a venv built by $(1) would record in its own pyvenv.cfg: the version and the
+# base executable, with the path resolved. One definition for every interpreter this Makefile
+# compares, because the two it compares were two nearly identical expressions and the difference
+# between them was a defect that sat latent for a release (task
+# THE-DRIFT-MEASURES-BOTH-SIDES-THE-SAME-WAY).
+#
+# The pair is measured and not assumed: `-m venv` writes sys._base_executable there, not
+# sys.executable, and the two genuinely differ whenever the interpreter is itself inside a venv.
+#
+# realpath, for every interpreter and not for some of them. What decides whether it is needed is not
+# which measurement this is, it is whether that machine's interpreter sits behind a symlink: `-m venv`
+# writes the fully resolved path into pyvenv.cfg while sys._base_executable stops at the first link,
+# so on a Homebrew python3 the same binary is /opt/homebrew/opt/python@<series>/bin/... on one side
+# and the Cellar path underneath it on the other. Comparing those two reads a correctly built venv as
+# drift on every parse of this file and reinstalls on every invocation, which is the exact failure the
+# "do not rebuild when nothing changed" half of this guards against. Measured both ways: on the render
+# venv it happened for real, and on the handbook venv it was reproduced with a python3 symlink ahead of
+# the PATH, which is all it takes. The two sides of a comparison have to be measured the same way.
+python-id = $(shell command -v $(1) >/dev/null 2>&1 && $(1) -c 'import os, sys; print(sys.version.split()[0], os.path.realpath(getattr(sys, "_base_executable", sys.executable)))' 2>/dev/null)
+
+PYTHON_ID := $(call python-id,python3)
 
 # venv-drift drops $(1)'s requirements stamp when $(1) exists and records an interpreter other than
 # PYTHON_ID, and expands to a sentence naming both sides; it expands to nothing otherwise, which is
@@ -1493,7 +1507,7 @@ venv-drift = $(shell \
 	had=$$(awk -F' *= *' '/^version[ ]*=/ { v = $$2 } /^executable[ ]*=/ { e = $$2 } END { print v, e }' "$$cfg"); \
 	[ "$$had" = "$(2)" ] && exit 0; \
 	rm -f "$(1)/.requirements-stamp"; \
-	printf 'built by python %s, and python %s is the pinned one now' "$$had" "$(2)")
+	printf 'built by python %s, and python %s is the expected one now' "$$had" "$(2)")
 
 # The sidecar's interpreter series, read from where production declares it and never copied here
 # (task THE-INTERPRETER-IS-PINNED-WHERE-THE-DEPENDENCIES-ALREADY-ARE). render/Dockerfile's FROM line
@@ -1509,18 +1523,11 @@ venv-drift = $(shell \
 RENDER_PYTHON_SERIES := $(shell sed -nE 's/^FROM python:([0-9]+\.[0-9]+)-slim@sha256:[0-9a-f]+$$/\1/p' render/Dockerfile 2>/dev/null | head -1)
 RENDER_PYTHON := python$(RENDER_PYTHON_SERIES)
 
-# Measured from the pinned interpreter, the same pair venv-drift compares, so a patch-level move
-# still rebuilds. Empty when that interpreter is not on this machine, and empty concludes nothing:
-# render-python-check is what refuses in that case, loudly and with instructions.
-#
-# realpath, which the python3 measurement above does not need and this one does: the pinned
-# interpreter's own `-m venv` writes the fully resolved path into pyvenv.cfg, while
-# sys._base_executable stops at the first symlink. On Homebrew those are two different strings for
-# the same interpreter, /opt/homebrew/opt/python@<series>/bin/... against the Cellar path underneath
-# it, and comparing them reads a correctly built venv as drift on every parse: measured here
-# rebuilding the venv and reinstalling the wheels on every single invocation of check-render. The
-# two sides of a comparison have to be measured the same way.
-RENDER_PYTHON_ID := $(shell command -v $(RENDER_PYTHON) >/dev/null 2>&1 && $(RENDER_PYTHON) -c 'import os, sys; print(sys.version.split()[0], os.path.realpath(getattr(sys, "_base_executable", sys.executable)))' 2>/dev/null)
+# Measured from the pinned interpreter, by the same python-id every other interpreter here goes
+# through, so a patch-level move still rebuilds. Empty when that interpreter is not on this machine,
+# and empty concludes nothing: render-python-check is what refuses in that case, loudly and with
+# instructions.
+RENDER_PYTHON_ID := $(call python-id,$(RENDER_PYTHON))
 
 RENDER_VENV := .venv-render
 RENDER_STAMP := $(RENDER_VENV)/.requirements-stamp

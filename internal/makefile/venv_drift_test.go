@@ -16,13 +16,20 @@ import (
 //
 // Read from python3 rather than written here, because a literal would make these cases assert that
 // the comparison agrees with this file instead of with the machine.
+//
+// os.path.realpath, because the Makefile's python-id resolves the path and this sentence claims to
+// measure the same way (task THE-DRIFT-MEASURES-BOTH-SIDES-THE-SAME-WAY). Both sides of every case
+// here come from this function, so today the resolution changes no outcome; it is kept identical so
+// that the third copy of this expression cannot be the one that drifts, which is the whole reason
+// that task exists.
 func currentPythonID(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is not on PATH, and these cases are about comparing against it")
 	}
-	out, err := exec.Command("python3", "-c",
-		`import sys; print(sys.version.split()[0], getattr(sys, "_base_executable", sys.executable))`).Output()
+	const identity = `import os, sys; print(sys.version.split()[0],` +
+		` os.path.realpath(getattr(sys, "_base_executable", sys.executable)))`
+	out, err := exec.Command("python3", "-c", identity).Output()
 	if err != nil {
 		t.Fatalf("read the interpreter identity: %v", err)
 	}
