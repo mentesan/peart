@@ -177,15 +177,43 @@ func TestARenditionNeverRenderedKeepsTheOldWord(t *testing.T) {
 // before this task or after the one that changed it by accident. Annotating needs the real image to
 // read its dimensions from, so a file that is not there is not a 404 about the evidence: the
 // evidence is right where it was, and the installation cannot do what it was asked.
+// annotationFixtureBody is the one body both annotation cases send: a rectangle with the geometry
+// evidence.Shape actually declares. Shared so that the success case and the failure case cannot
+// drift into sending different shapes, which is how the fixture below came to send w and h for as
+// long as it did.
+func annotationFixtureBody() map[string]any {
+	return map[string]any{"shapes": []map[string]any{
+		{"type": "rect", "x": 1, "y": 1, "width": 4, "height": 4, "color": "#ff0000"},
+	}}
+}
+
+// TestAnnotatingEvidenceWhoseFileIsPresentSucceeds is the control for the case below, and it is
+// what says where that 500 comes from. Without it, a fixture whose body the route refused for any
+// other reason would still produce a non-200 and the failure case would read as proved.
+//
+// It exists because the fixture used to send w and h, which evidence.Shape does not declare: they
+// were dropped, the rectangle arrived with zero geometry, and the 500 came from the missing file
+// regardless. Task THE-BODY-IS-REFUSED-WHEN-IT-CARRIES-WHAT-NOBODY-DECLARED turned that silent drop
+// into a refusal and made the mistake visible.
+func TestAnnotatingEvidenceWhoseFileIsPresentSucceeds(t *testing.T) {
+	scene := newStoredFileScene(t)
+
+	rec := doRequest(t, scene.mux, http.MethodPut,
+		"/evidence/"+scene.evidenceID+"/annotation", &scene.admin, annotationFixtureBody())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("annotating evidence whose file is right there answered %d, want 200: body = %s."+
+			" The failure case below only means what its name says if this one succeeds",
+			rec.Code, rec.Body.String())
+	}
+}
+
 func TestAnnotatingEvidenceWhoseFileIsGoneIsAServerError(t *testing.T) {
 	scene := newStoredFileScene(t)
 	if err := os.Remove(scene.evidencePath); err != nil {
 		t.Fatalf("remove the evidence file: %v", err)
 	}
 
-	body := map[string]any{"shapes": []map[string]any{
-		{"type": "rect", "x": 1, "y": 1, "w": 4, "h": 4, "color": "#ff0000"},
-	}}
+	body := annotationFixtureBody()
 	problem := scene.problemFor(t, http.MethodPut,
 		"/evidence/"+scene.evidenceID+"/annotation", body, http.StatusInternalServerError)
 	if problem.Type != problemTypeInternal {

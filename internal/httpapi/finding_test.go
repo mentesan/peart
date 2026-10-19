@@ -273,39 +273,77 @@ func TestUpdateFindingRemediationDueDaysAndRejectsNegative(t *testing.T) {
 	}
 }
 
-// TestFindingBodyCannotSetRemediationDueOnDirectly proves task 16.7's own point: remediation_due_on
-// is derived, and there is no field on findingBody or findingPatch that could set it, even if a
-// caller's raw JSON names it directly (findingBody/findingPatch simply have no matching field to
-// decode it into, so json.Decode silently drops it, the same way any unknown field is dropped).
+// TestFindingBodyCannotSetRemediationDueOnDirectly proves task 16.7's own point by its cause:
+// remediation_due_on is derived from remediation_due_days and the publication date, and no request
+// body can reach it.
+//
+// The comment that used to sit here said the guarantee was that "json.Decode silently drops it, the
+// same way any unknown field is dropped". That stopped being true with task
+// THE-BODY-IS-REFUSED-WHEN-IT-CARRIES-WHAT-NOBODY-DECLARED, and it was never the guarantee: the
+// silent drop was a consequence of no field declaring that name, which is the thing worth asserting.
+// A test that only asserted the new 422 would pass with the field declared and written.
 func TestFindingBodyCannotSetRemediationDueOnDirectly(t *testing.T) {
-	st := newTestStore(t)
-	mux := newTestMux(t, st)
-	e := mustCreateTestEngagement(t, st)
-	a := mustCreateTestAsset(t, st, e.ID)
-	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	const protected = "remediation_due_on"
 
-	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, map[string]any{
-		"asset_id": a.ID, "title": "Attempted direct date", "severity": string(domain.SeverityLow),
-		"remediation_due_on": "2020-01-01",
-	})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST finding status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	created := decodeBody[findingResponse](t, rec)
-	if created.RemediationDueOn != nil {
-		t.Errorf("RemediationDueOn = %v after a create body that tried to set it directly, want nil", created.RemediationDueOn)
-	}
+	t.Run("every route refuses a body carrying it", func(t *testing.T) {
+		st := newTestStore(t)
+		mux := newTestMux(t, st)
+		e := mustCreateTestEngagement(t, st)
+		a := mustCreateTestAsset(t, st, e.ID)
+		admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
-	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{
-		"remediation_due_on": "2020-01-01",
+		assertSmuggledFieldIsRefused(t, doRequest(t, mux, http.MethodPost,
+			"/engagements/"+e.ID+"/findings", &admin, map[string]any{
+				"asset_id": a.ID, "title": "Attempted direct date",
+				"severity": string(domain.SeverityLow), protected: "2020-01-01",
+			}), "POST /engagements/{id}/findings", protected)
+
+		created := mustCreateFindingForRetest(t, mux, e.ID, a.ID, admin)
+		assertSmuggledFieldIsRefused(t, doRequest(t, mux, http.MethodPatch,
+			"/findings/"+created.ID, &admin, map[string]any{protected: "2020-01-01"}),
+			"PATCH /findings/{id}", protected)
 	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	updated := decodeBody[findingResponse](t, rec)
-	if updated.RemediationDueOn != nil {
-		t.Errorf("RemediationDueOn = %v after a patch that tried to set it directly, want nil", updated.RemediationDueOn)
-	}
+
+	t.Run("no request type declares it", func(t *testing.T) {
+		assertNoJSONTagNamed(t, protected, map[string]reflect.Type{
+			"findingBody (POST /engagements/{id}/findings)": reflect.TypeOf(findingBody{}),
+			"findingPatch (PATCH /findings/{id})":           reflect.TypeOf(findingPatch{}),
+		})
+	})
+
+	t.Run("the date comes from the legitimate route and from nowhere else", func(t *testing.T) {
+		st := newTestStore(t)
+		mux := newTestMux(t, st)
+		e := mustCreateTestEngagement(t, st)
+		a := mustCreateTestAsset(t, st, e.ID)
+		admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+		created := mustCreateFindingForRetest(t, mux, e.ID, a.ID, admin)
+		if created.RemediationDueOn != nil {
+			t.Fatalf("a finding created from a clean body carries a due date %v, want none",
+				created.RemediationDueOn)
+		}
+
+		rec := doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin,
+			map[string]any{"title": "Renamed by a clean patch"})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		if patched := decodeBody[findingResponse](t, rec); patched.RemediationDueOn != nil {
+			t.Errorf("a clean patch left a due date %v, want none", patched.RemediationDueOn)
+		}
+
+		// The legitimate input, which is the window in days: the date is derived from it, and this
+		// is what makes the assertions above mean "nothing wrote it" rather than "nothing can".
+		rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin,
+			map[string]any{"remediation_due_days": 30})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH with remediation_due_days status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		if got := decodeBody[findingResponse](t, rec); got.RemediationDueDays == nil {
+			t.Errorf("remediation_due_days did not take effect, so this arm proves nothing: %+v", got)
+		}
+	})
 }
 
 func TestCreateFindingRejectsMissingRequiredFields(t *testing.T) {

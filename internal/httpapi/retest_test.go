@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -189,87 +190,116 @@ func TestSetDispositionWithReasonSucceeds(t *testing.T) {
 // The property this task names directly: verification_status is never client-writable
 // ---------------------------------------------------------------------------------------------
 
-// TestVerificationStatusIsNeverClientWritable is the test the task asks for explicitly: try to
-// write finding.verification_status through every plausible route, including a finding PATCH that
-// smuggles the field into its body, and confirm none of them work. The one route that legitimately
-// changes verification_status -- recording a retest -- is included too, proving the value that
-// results is the real derivation from the retest actually recorded, not whatever the request body
-// also happened to claim.
+// TestVerificationStatusIsNeverClientWritable proves CLAUDE.md invariant 9 by its cause and not by
+// its old symptom. verification_status is derived, written only by the retest service, and no
+// request body may reach it.
+//
+// It used to prove that by smuggling the field into four bodies and asserting the value came back
+// unchanged, which worked because an undeclared field was dropped in silence. Since task
+// THE-BODY-IS-REFUSED-WHEN-IT-CARRIES-WHAT-NOBODY-DECLARED such a body is refused, and rewriting the
+// test to assert the 422 would have been a worse test: it would pass with verification_status
+// declared on the struct and written to the database, as long as some other field were unknown.
+//
+// So there are three arms. The first says what a caller now experiences. The second is the
+// invariant, read off the declarations by reflection, and it fails the day somebody adds the field
+// to a request type, with the strictness on or off. The third keeps the property the old decoy step
+// proved -- that the value comes from the retest recorded, not from anything a caller said -- now by
+// the legitimate route, because smuggling is no longer expressible over HTTP.
 func TestVerificationStatusIsNeverClientWritable(t *testing.T) {
-	st := newTestStore(t)
-	mux := newTestMux(t, st)
-	e := mustCreateTestEngagement(t, st)
-	a := mustCreateTestAsset(t, st, e.ID)
-	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	const protected = "verification_status"
 
-	// 1. Create, with verification_status smuggled into the body alongside the real fields.
-	createBody := map[string]any{
-		"asset_id": a.ID, "title": "T", "severity": string(domain.SeverityHigh),
-		"executive_summary": "s", "technical_description": "t", "recommendation": "r",
-		"verification_status": string(domain.VerificationFixed),
-	}
-	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, createBody)
+	t.Run("every route refuses a body carrying it", func(t *testing.T) {
+		st := newTestStore(t)
+		mux := newTestMux(t, st)
+		e := mustCreateTestEngagement(t, st)
+		a := mustCreateTestAsset(t, st, e.ID)
+		admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+		f := mustCreateFindingForRetest(t, mux, e.ID, a.ID, admin)
+
+		assertSmuggledFieldIsRefused(t, doRequest(t, mux, http.MethodPost,
+			"/engagements/"+e.ID+"/findings", &admin, map[string]any{
+				"asset_id": a.ID, "title": "T", "severity": string(domain.SeverityHigh),
+				protected: string(domain.VerificationFixed),
+			}), "POST /engagements/{id}/findings", protected)
+
+		assertSmuggledFieldIsRefused(t, doRequest(t, mux, http.MethodPatch,
+			"/findings/"+f.ID, &admin, map[string]any{
+				"title": "T renamed", protected: string(domain.VerificationFixed),
+			}), "PATCH /findings/{id}", protected)
+
+		assertSmuggledFieldIsRefused(t, doRequest(t, mux, http.MethodPut,
+			"/findings/"+f.ID+"/disposition", &admin, map[string]any{
+				"disposition": string(domain.DispositionNone), protected: string(domain.VerificationFixed),
+			}), "PUT /findings/{id}/disposition", protected)
+
+		assertSmuggledFieldIsRefused(t, doRequest(t, mux, http.MethodPost,
+			"/findings/"+f.ID+"/retests", &admin, map[string]any{
+				"performed_on": "2026-06-01", "result": string(domain.RetestEffective),
+				protected: string(domain.VerificationOpen),
+			}), "POST /findings/{id}/retests", protected)
+	})
+
+	t.Run("no request type declares it", func(t *testing.T) {
+		assertNoJSONTagNamed(t, protected, map[string]reflect.Type{
+			"findingBody (POST /engagements/{id}/findings)":   reflect.TypeOf(findingBody{}),
+			"findingPatch (PATCH /findings/{id})":             reflect.TypeOf(findingPatch{}),
+			"dispositionBody (PUT .../disposition)":           reflect.TypeOf(dispositionBody{}),
+			"retestBody (POST .../retests, PATCH /retests/x)": reflect.TypeOf(retestBody{}),
+		})
+	})
+
+	t.Run("the value derives from the retest recorded", func(t *testing.T) {
+		st := newTestStore(t)
+		mux := newTestMux(t, st)
+		e := mustCreateTestEngagement(t, st)
+		a := mustCreateTestAsset(t, st, e.ID)
+		admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+		f := mustCreateFindingForRetest(t, mux, e.ID, a.ID, admin)
+		if f.VerificationStatus != string(domain.VerificationOpen) {
+			t.Fatalf("a fresh finding reads %q, want open", f.VerificationStatus)
+		}
+
+		rec := doRequest(t, mux, http.MethodPost, "/findings/"+f.ID+"/retests", &admin, map[string]any{
+			"performed_on": "2026-06-01", "result": string(domain.RetestEffective),
+		})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create retest status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		effective := decodeBody[retestActionResponse](t, rec)
+		if effective.VerificationStatus != string(domain.VerificationFixed) {
+			t.Fatalf("an effective retest derived %q, want fixed", effective.VerificationStatus)
+		}
+
+		// Correcting the only retest to ineffective leaves no effective retest in the history, so
+		// the derivation has to walk back to open. A status copied from anywhere but the recorded
+		// retests would stay at fixed here.
+		rec = doRequest(t, mux, http.MethodPatch, "/retests/"+effective.Retest.ID, &admin, map[string]any{
+			"performed_on": "2026-06-01", "result": string(domain.RetestIneffective),
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("update retest status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		corrected := decodeBody[retestActionResponse](t, rec)
+		if corrected.VerificationStatus != string(domain.VerificationOpen) {
+			t.Errorf("after correcting the only retest to ineffective the status is %q, want open:"+
+				" the value has to be recomputed from the retests on record", corrected.VerificationStatus)
+		}
+	})
+}
+
+// mustCreateFindingForRetest creates one finding with a clean body, for the arms that need a
+// subject rather than a refusal.
+func mustCreateFindingForRetest(
+	t *testing.T, mux *http.ServeMux, engagementID, assetID string, admin Actor,
+) findingResponse {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+engagementID+"/findings", &admin,
+		map[string]any{
+			"asset_id": assetID, "title": "T", "severity": string(domain.SeverityHigh),
+			"executive_summary": "s", "technical_description": "t", "recommendation": "r",
+		})
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("create status = %d, body = %s", rec.Code, rec.Body.String())
+		t.Fatalf("create finding status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	created := decodeBody[findingResponse](t, rec)
-	if created.VerificationStatus != string(domain.VerificationOpen) {
-		t.Fatalf("VerificationStatus after create with a smuggled field = %q, want open", created.VerificationStatus)
-	}
-
-	// 2. PATCH the finding working copy, smuggling the field again -- the exact case the task
-	// names by name.
-	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{
-		"title": "T renamed", "verification_status": string(domain.VerificationFixed),
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	afterPatch := decodeBody[findingResponse](t, rec)
-	if afterPatch.VerificationStatus != string(domain.VerificationOpen) {
-		t.Fatalf("VerificationStatus after a PATCH smuggling the field = %q, want it still open", afterPatch.VerificationStatus)
-	}
-
-	// 3. PUT disposition, smuggling the field.
-	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/disposition", &admin, map[string]any{
-		"disposition": string(domain.DispositionNone), "verification_status": string(domain.VerificationFixed),
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("disposition status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	afterDisposition := decodeBody[findingResponse](t, rec)
-	if afterDisposition.VerificationStatus != string(domain.VerificationOpen) {
-		t.Fatalf("VerificationStatus after a disposition PUT smuggling the field = %q, want it still open", afterDisposition.VerificationStatus)
-	}
-
-	// 4. POST a retest, smuggling a *decoy* value opposite of what the real result must derive to:
-	// result is effective (derives to fixed), but the body also claims verification_status: open.
-	// If the smuggled field had any effect, this would read back open; the real derivation wins.
-	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/retests", &admin, map[string]any{
-		"performed_on": "2026-06-01", "result": string(domain.RetestEffective),
-		"verification_status": string(domain.VerificationOpen),
-	})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create retest status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	afterRetest := decodeBody[retestActionResponse](t, rec)
-	if afterRetest.VerificationStatus != string(domain.VerificationFixed) {
-		t.Fatalf("VerificationStatus after an effective retest (with a contradicting smuggled field) = %q, want fixed", afterRetest.VerificationStatus)
-	}
-
-	// 5. PATCH the retest (correct it), smuggling a decoy value again: changing result to
-	// ineffective, with no earlier effective retest in the (now cleared) history, must derive to
-	// open, regardless of the smuggled "partially_fixed" claim.
-	rec = doRequest(t, mux, http.MethodPatch, "/retests/"+afterRetest.Retest.ID, &admin, map[string]any{
-		"performed_on": "2026-06-01", "result": string(domain.RetestIneffective),
-		"verification_status": string(domain.VerificationPartiallyFixed),
-	})
-	if rec.Code != http.StatusOK {
-		t.Fatalf("update retest status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	afterCorrection := decodeBody[retestActionResponse](t, rec)
-	if afterCorrection.VerificationStatus != string(domain.VerificationOpen) {
-		t.Fatalf("VerificationStatus after correcting the only retest to ineffective (with a contradicting smuggled field) = %q, want open",
-			afterCorrection.VerificationStatus)
-	}
+	return decodeBody[findingResponse](t, rec)
 }

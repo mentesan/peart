@@ -159,7 +159,6 @@ internal/httpapi/finding.go			errs = append(errs, FieldError{Field: "remediation
 internal/httpapi/finding_test.go			if _, err := st.CreateFinding(ctx, e.ID, store.FindingInput{AssetID: a.ID, Title: title, Severity: sev}, nil); err != nil {
 internal/httpapi/finding_test.go			t.Errorf("Disposition = %q, want it preserved across a patch this route cannot express a disposition change through", updated.Disposition)
 internal/httpapi/finding_test.go			t.Errorf("RemediationDueDays = %v, want a pointer to 3 (the caller's own override, not severity's default)", created.RemediationDueDays)
-internal/httpapi/finding_test.go			t.Errorf("RemediationDueOn = %v after a create body that tried to set it directly, want nil", created.RemediationDueOn)
 internal/httpapi/finding_test.go			t.Fatalf("response bodies differ:\ncross-engagement finding: %s\nnonexistent finding: %s", rec.Body.String(), recFake.Body.String())
 internal/httpapi/finding_test.go			t.Fatalf("status = %d, want 404: a pentester with no membership must not learn the engagement exists either", rec.Code)
 internal/httpapi/finding_test.go		rec := doRequest(t, mux, http.MethodPatch, "/findings/"+findingInB.ID, &memberOfAOnly, map[string]any{"title": "hijacked"})
@@ -203,10 +202,6 @@ internal/httpapi/retest.go			return "", []FieldError{{Field: "reason", Code: "re
 internal/httpapi/retest.go		return store.RetestInput{PerformedOn: b.PerformedOn, Result: domain.RetestResult(b.Result), Notes: b.Notes, PerformedBy: performedBy}
 internal/httpapi/retest.go	func requireRetestScope(ctx context.Context, st *store.Store, actor Actor, retestID string) (findingID, engagementID string, err error) {
 internal/httpapi/retest_test.go			t.Errorf("VerificationStatus after correcting the only retest to ineffective = %q, want open", updatedRetest.VerificationStatus)
-internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after a PATCH smuggling the field = %q, want it still open", afterPatch.VerificationStatus)
-internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after a disposition PUT smuggling the field = %q, want it still open", afterDisposition.VerificationStatus)
-internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after an effective retest (with a contradicting smuggled field) = %q, want fixed", afterRetest.VerificationStatus)
-internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after correcting the only retest to ineffective (with a contradicting smuggled field) = %q, want open",
 internal/httpapi/retest_test.go		if rec := doRequest(t, mux, http.MethodDelete, "/retests/"+retest.ID, &nonMember, nil); rec.Code != http.StatusNotFound {
 internal/httpapi/retest_test.go		if rec := doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/retests", &nonMember, nil); rec.Code != http.StatusNotFound {
 internal/httpapi/user_avatar.go	func setAccountAvatarFromMultipart(w http.ResponseWriter, r *http.Request, st *store.Store, root string, limits evidence.Limits, userID string) {
