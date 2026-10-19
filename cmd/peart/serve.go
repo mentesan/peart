@@ -378,41 +378,23 @@ func newWebhookDispatcher(cfg config.Config) (webhook.Dispatcher, error) {
 // serveDeps, the same way AllRoutePatterns calls every Register* with a nil or zero-valued dependency
 // of its own; the coverage test does exactly that.
 func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
-	httpapi.RegisterHealthRoute(apiRouter)
-	httpapi.RegisterPortfolioRoutes(apiRouter, deps.st)
-	httpapi.RegisterAuthRoutes(apiRouter, deps.authSvc, locales.FS)
-	httpapi.RegisterEngagementRoutes(apiRouter, deps.st, deps.evidenceRoot, deps.renditionRoot, deps.reportRoot)
-	httpapi.RegisterFindingRoutes(apiRouter, deps.st, deps.evidenceRoot)
-	httpapi.RegisterFindingTechniqueRoutes(apiRouter, deps.st)
-	httpapi.RegisterFindingLockRoutes(apiRouter, deps.st)
-	httpapi.RegisterPublishRoutes(
-		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot,
-		deps.dispatcher, deps.portalPublicURL, deps.notifySeverities...,
-	)
-	httpapi.RegisterRetestRoutes(apiRouter, deps.st)
-	httpapi.RegisterCoverageRoutes(apiRouter, deps.st)
-	httpapi.RegisterFrameworkRoutes(apiRouter, deps.st, catalogs.FS)
-	httpapi.RegisterTechniqueRoutes(apiRouter, deps.st)
-	httpapi.RegisterMethodologyRoutes(apiRouter, deps.st)
-	httpapi.RegisterExecutionCoverageRoutes(apiRouter, deps.st)
-	httpapi.RegisterFindingFromTechniqueRoutes(apiRouter, deps.st)
-	httpapi.RegisterEvidenceRoutes(
-		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot, evidence.DefaultLimits,
-	)
-	httpapi.RegisterUserRoutes(apiRouter, deps.st, deps.internalPublicURL, deps.portalPublicURL)
-	httpapi.RegisterPortalAccountRoutes(apiRouter, deps.st, deps.portalPublicURL)
-	httpapi.RegisterUserAvatarRoutes(apiRouter, deps.st, deps.avatarRoot, evidence.DefaultLimits)
-	httpapi.RegisterClientLogoRoutes(apiRouter, deps.st, deps.logoRoot, evidence.DefaultLimits)
-	httpapi.RegisterInstallationSettingsRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
-	httpapi.RegisterEngagementImageRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
-	httpapi.RegisterReportRoutes(
-		apiRouter, deps.st, deps.reportQueue, deps.reportRoot, deps.dispatcher, deps.portalPublicURL,
-	)
-	httpapi.RegisterGeneratedReportSignatureRoutes(apiRouter, deps.st, deps.reportRoot)
-	httpapi.RegisterComplianceRoutes(apiRouter, deps.st)
-	httpapi.RegisterReportProfileRoutes(apiRouter, deps.st)
-	httpapi.RegisterLibraryRoutes(apiRouter, deps.st)
-	httpapi.RegisterAttackChainRoutes(apiRouter, deps.st)
-	httpapi.RegisterAuditRoutes(apiRouter, deps.st)
-	httpapi.RegisterFindingAttributionRoutes(apiRouter, deps.st)
+	httpapi.RegisterAllRoutes(apiRouter, httpapi.RouteDependencies{
+		Store:             deps.st,
+		Auth:              deps.authSvc,
+		Locales:           locales.FS,
+		Catalogues:        catalogs.FS,
+		Master:            deps.master,
+		ReportQueue:       deps.reportQueue,
+		Dispatcher:        deps.dispatcher,
+		EvidenceRoot:      deps.evidenceRoot,
+		RenditionRoot:     deps.renditionRoot,
+		ReportRoot:        deps.reportRoot,
+		AvatarRoot:        deps.avatarRoot,
+		LogoRoot:          deps.logoRoot,
+		InstallationRoot:  deps.installationRoot,
+		EvidenceLimits:    evidence.DefaultLimits,
+		InternalPublicURL: deps.internalPublicURL,
+		PortalPublicURL:   deps.portalPublicURL,
+		NotifySeverities:  deps.notifySeverities,
+	})
 }

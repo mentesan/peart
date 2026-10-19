@@ -378,6 +378,16 @@ continua extraível mecanicamente de qualquer forma.
   na máquina: isso já reprova o portão em voz alta no `render-python-check`, e exigi-lo aqui poria uma
   dependência de Python dentro do `check-go`, cuja definição inteira é precisar só do toolchain Go,
   do `golangci-lint` e do `gitleaks`.
+- `route-assembly-guard`: toda função `Register...Routes` exportada de `internal/httpapi` está na
+  `RegisterAllRoutes`, que é a montagem única das famílias de rota da superfície interna. Antes dela
+  havia quatro listas (o servidor real, o `AllRoutePatterns`, o App da suíte de browser e o
+  `newTestMux`), e rota nova precisava ser lembrada nas quatro: esquecer uma falhava num contexto só
+  e em silêncio, com tela renderizando vazio sobre 404 que ninguém procurava, ou com caso de teste
+  cuja frase "não respondeu 200" é igualmente verdadeira para recusa e para rota inexistente. Dois
+  nomes são pulados, por nome e não por regra: a `RegisterWebUIRoutes`, que serve a árvore estática
+  no outro roteador e poria `/` no conjunto de padrões da API, e a própria `RegisterAllRoutes`, que é
+  a montagem e não uma família. A busca descarta a linha de assinatura, senão a guarda se dava por
+  satisfeita ao se achar nela.
 - `guard-list-guard`: toda guarda que o `check-go` executa está nomeada nesta seção, e todo nome
   citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`: `fmt-check`,
   `vet`, `lint`, `secrets` e `i18n-check` são ferramenta ou checagem de outra natureza e não entram.

@@ -181,30 +181,22 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	master := mustGenerateMaster(t)
 	evidenceRoot, renditionRoot, reportRoot := t.TempDir(), t.TempDir(), t.TempDir()
 	r := NewRouter()
-	RegisterEngagementRoutes(r, st, evidenceRoot, renditionRoot, reportRoot)
-	RegisterFindingRoutes(r, st, evidenceRoot)
-	RegisterFindingLockRoutes(r, st)
-	RegisterPublishRoutes(r, st, master, evidenceRoot, renditionRoot, nil, "")
-	RegisterRetestRoutes(r, st)
-	RegisterCoverageRoutes(r, st)
-	RegisterFrameworkRoutes(r, st, testBundledCatalogueFS)
-	RegisterTechniqueRoutes(r, st)
-	RegisterMethodologyRoutes(r, st)
-	RegisterExecutionCoverageRoutes(r, st)
-	RegisterFindingFromTechniqueRoutes(r, st)
-	RegisterFindingTechniqueRoutes(r, st)
-	RegisterComplianceRoutes(r, st)
-	RegisterPortfolioRoutes(r, st)
-	RegisterEvidenceRoutes(r, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
-	RegisterUserRoutes(r, st, "", "")
-	RegisterUserAvatarRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
-	RegisterClientLogoRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
-	RegisterInstallationSettingsRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
-	RegisterEngagementImageRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
-	RegisterReportProfileRoutes(r, st)
-	RegisterLibraryRoutes(r, st)
-	RegisterAttackChainRoutes(r, st)
-	RegisterAuditRoutes(r, st)
+	// One assembly, the same one the real server and the browser suite use (task
+	// THE-ROUTE-FAMILIES-HAVE-ONE-ASSEMBLY). This harness used to keep its own list and was seven
+	// families behind, which is the worse kind of drift: a case asserting "did not answer 200" is
+	// equally satisfied by a refusal and by a route that was never registered.
+	RegisterAllRoutes(r, RouteDependencies{
+		Store:            st,
+		Catalogues:       testBundledCatalogueFS,
+		Master:           master,
+		EvidenceRoot:     evidenceRoot,
+		RenditionRoot:    renditionRoot,
+		ReportRoot:       reportRoot,
+		AvatarRoot:       t.TempDir(),
+		LogoRoot:         t.TempDir(),
+		InstallationRoot: t.TempDir(),
+		EvidenceLimits:   evidence.DefaultLimits,
+	})
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)

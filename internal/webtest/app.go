@@ -117,32 +117,6 @@ func New(t *testing.T) *App {
 		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
-	apiRouter := httpapi.NewRouter()
-	httpapi.RegisterHealthRoute(apiRouter)
-	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
-	httpapi.RegisterEngagementRoutes(apiRouter, st, evidenceRoot, renditionRoot, reportRoot)
-	httpapi.RegisterFindingRoutes(apiRouter, st, evidenceRoot)
-	httpapi.RegisterFindingTechniqueRoutes(apiRouter, st)
-	httpapi.RegisterFindingLockRoutes(apiRouter, st)
-	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, nil, "")
-	httpapi.RegisterRetestRoutes(apiRouter, st)
-	httpapi.RegisterCoverageRoutes(apiRouter, st)
-	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
-	// The execution plane's own four route families (HTTP-1..4): every one of those tasks proved
-	// itself against internal/httpapi's own package-internal newTestMux, never against this App, so
-	// task UI-1 -- the first browser test to actually reach one of these routes -- is what surfaces
-	// their absence here. Registered the same way every other route family above already is.
-	httpapi.RegisterTechniqueRoutes(apiRouter, st)
-	httpapi.RegisterMethodologyRoutes(apiRouter, st)
-	httpapi.RegisterExecutionCoverageRoutes(apiRouter, st)
-	httpapi.RegisterFindingFromTechniqueRoutes(apiRouter, st)
-	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
-	httpapi.RegisterUserRoutes(apiRouter, st, "", "")
-	httpapi.RegisterPortalAccountRoutes(apiRouter, st, "")
-	httpapi.RegisterUserAvatarRoutes(apiRouter, st, avatarRoot, evidence.DefaultLimits)
-	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
-	httpapi.RegisterInstallationSettingsRoutes(apiRouter, st, installationRoot, evidence.DefaultLimits)
-	httpapi.RegisterLibraryRoutes(apiRouter, st)
 	// The render sidecar is faked (fakeReportSidecar, report.go): no browser test needs a real
 	// WeasyPrint process, only something that answers /healthz and /render the same shape. Close is
 	// deferred, not called here -- a real browser test submits a report and polls it over real wall
@@ -151,12 +125,27 @@ func New(t *testing.T) *App {
 	// its one submitted job to have finished.
 	reportQueue := report.NewQueue(st, fakeReportSidecar(t), renditionRoot, reportRoot, installationRoot, 2, 8)
 	t.Cleanup(reportQueue.Close)
-	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, reportRoot, nil, "")
-	httpapi.RegisterGeneratedReportSignatureRoutes(apiRouter, st, reportRoot)
-	httpapi.RegisterComplianceRoutes(apiRouter, st)
-	httpapi.RegisterPortfolioRoutes(apiRouter, st)
-	httpapi.RegisterFindingAttributionRoutes(apiRouter, st)
-	httpapi.RegisterReportProfileRoutes(apiRouter, st)
+
+	// One assembly, shared with the real server and with internal/httpapi's own harnesses (task
+	// THE-ROUTE-FAMILIES-HAVE-ONE-ASSEMBLY). This App used to keep its own list, and it had drifted
+	// three families behind, which showed up as browser screens rendering empty against a 404
+	// nobody was looking for.
+	apiRouter := httpapi.NewRouter()
+	httpapi.RegisterAllRoutes(apiRouter, httpapi.RouteDependencies{
+		Store:            st,
+		Auth:             authSvc,
+		Locales:          locales.FS,
+		Catalogues:       catalogs.FS,
+		Master:           master,
+		ReportQueue:      reportQueue,
+		EvidenceRoot:     evidenceRoot,
+		RenditionRoot:    renditionRoot,
+		ReportRoot:       reportRoot,
+		AvatarRoot:       avatarRoot,
+		LogoRoot:         logoRoot,
+		InstallationRoot: installationRoot,
+		EvidenceLimits:   evidence.DefaultLimits,
+	})
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build API router: %v", err)

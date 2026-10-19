@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1609,6 +1609,55 @@ render-python-check:
 .PHONY: render-tests
 render-tests: render-python-check $(RENDER_STAMP) ## The sidecar's url fetcher and version floor, under pytest
 	@$(RENDER_VENV)/bin/pytest render -q
+
+.PHONY: route-assembly-guard
+# Every exported Register...Routes of internal/httpapi is in RegisterAllRoutes (task
+# THE-ROUTE-FAMILIES-HAVE-ONE-ASSEMBLY). A family declared and never assembled is a route that
+# exists in the code and reaches no surface at all, which is the half of the old problem that
+# unifying the four lists does not by itself prevent.
+#
+# Two names are skipped, by name and not by pattern. RegisterWebUIRoutes serves the static page
+# tree onto a second Router, and assembling it with the API would put / and /locales/ into the
+# API's own pattern set. RegisterAllRoutes is the assembly itself and not a family; without
+# skipping it the guard found it inside its own signature line and called it assembled, which is
+# the shape of a check that passes by reading itself.
+#
+# The body searched is the assembly's own, signature line dropped, for that same reason.
+route-assembly-guard: ## Every exported Register...Routes of internal/httpapi is in RegisterAllRoutes
+	@assembly=$$(sed -n '/^func RegisterAllRoutes(/,/^}/p' internal/httpapi/route_assembly.go | tail -n +2); \
+	if [ -z "$$assembly" ]; then \
+		echo "route-assembly-guard: RegisterAllRoutes was not found in"; \
+		echo "internal/httpapi/route_assembly.go, and a guard that cannot read its own input cannot"; \
+		echo "pass. If the assembly moved, this target has to move with it."; \
+		exit 1; \
+	fi; \
+	declared=$$(grep -rhoE '^func Register[A-Za-z]*Routes?\(' internal/httpapi --include='*.go' \
+		| grep -v '_test.go' | sed 's/^func //; s/($$//' | sort -u); \
+	if [ -z "$$declared" ]; then \
+		echo "route-assembly-guard: no exported Register...Routes function found in internal/httpapi."; \
+		exit 1; \
+	fi; \
+	missing=""; \
+	for fn in $$declared; do \
+		if [ "$$fn" = "RegisterWebUIRoutes" ] || [ "$$fn" = "RegisterAllRoutes" ]; then continue; fi; \
+		if ! printf '%s\n' "$$assembly" | grep -q "[^A-Za-z]$$fn("; then \
+			missing="$$missing $$fn"; \
+		fi; \
+	done; \
+	if [ -n "$$missing" ]; then \
+		echo "route-assembly-guard: route family declared in internal/httpapi and absent from"; \
+		echo "RegisterAllRoutes:"; \
+		for fn in $$missing; do echo "  $$fn"; done; \
+		echo "Add it to RegisterAllRoutes in internal/httpapi/route_assembly.go, which is the one"; \
+		echo "list: the real server, AllRoutePatterns, internal/webtest's App and newTestMux all read"; \
+		echo "it, so a family added there reaches all four and a family missing from it reaches none."; \
+		exit 1; \
+	fi; \
+	families=$$(printf '%s\n' "$$declared" \
+		| grep -vx -e RegisterWebUIRoutes -e RegisterAllRoutes | wc -l | tr -d ' '); \
+	echo "route-assembly-check: $$families route family function(s) in internal/httpapi, every one" \
+		"of them assembled by RegisterAllRoutes; RegisterWebUIRoutes (the other surface) and" \
+		"RegisterAllRoutes (the assembly itself) are skipped by name"
 
 .PHONY: python-series-guard
 # The interpreter series agrees across the three places that declare it: render/Dockerfile's FROM
