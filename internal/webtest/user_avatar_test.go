@@ -46,7 +46,7 @@ func sampleAvatarPNGFile(t *testing.T) string {
 // until this task built a way to reach it from the interface.
 func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 	avatarFile := sampleAvatarPNGFile(t)
 
 	ctx, cancel := newBrowserContext(context.Background())

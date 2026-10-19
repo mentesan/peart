@@ -88,7 +88,7 @@ const measurePortalAccountRowJS = `(() => {
 // the drawer is 25rem whatever the window does, and 25rem is where this breaks.
 func TestPortalAccountRowDoesNotOverlapItselfOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -189,7 +189,7 @@ func TestPortalAccountRowDoesNotOverlapItselfOverBrowser(t *testing.T) {
 // readable -- a state that fits by losing a fact would satisfy a line count alone.
 func TestPortalAccountStateReadsAsOneLineOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

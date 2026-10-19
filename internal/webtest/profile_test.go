@@ -20,7 +20,7 @@ import (
 // this page's own success message, is logging out and back in with the new password.
 func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -90,7 +90,7 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 // own static English strings in Portuguese, pulled from a fresh GET /locales/pt-BR.json.
 func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -149,7 +149,7 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 // admin managing someone else's avatar from the roster.
 func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 	avatarFile := sampleAvatarPNGFile(t)
 
 	ctx, cancel := newBrowserContext(context.Background())

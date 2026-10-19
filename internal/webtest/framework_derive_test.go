@@ -63,7 +63,7 @@ func clickFrameworkDrawerButton(buttonText string) chromedp.Action {
 // open <dialog>.
 func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	catalogueFile := filepath.Join(UploadFixtureDir(t), "catalogue.yaml")
 	if err := os.WriteFile(catalogueFile, []byte(minimalCatalogueYAML), 0o600); err != nil {

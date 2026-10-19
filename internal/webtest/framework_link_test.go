@@ -52,7 +52,7 @@ func frameworkCheckboxSelector(name, version string) string {
 // task 11.3, even though both routes existed, tested, since tasks 9.1-9.4/9.15.
 func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	catalogueFile := filepath.Join(UploadFixtureDir(t), "catalogue.yaml")
 	if err := os.WriteFile(catalogueFile, []byte(minimalCatalogueYAML), 0o600); err != nil {

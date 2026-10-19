@@ -16,11 +16,11 @@ import (
 // moved to it), toggling again shows the authenticator field back in place of the recovery one
 // (with focus moved to it too), and a real recovery code submitted from recovery mode reaches
 // POST /auth/totp and authenticates exactly the way TestLoginFullFlowOverBrowser's own TOTP code
-// does -- reusing newLoginTestServer, whose account (login_test.go) now also carries one real
+// does -- reusing NewUnseeded, whose account (unseeded_app.go) now also carries one real
 // recovery code for this test to spend.
 func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, account := newLoginTestServer(t)
+	baseURL, account := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

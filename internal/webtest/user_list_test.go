@@ -24,7 +24,7 @@ import (
 // administrator who sent the invite.
 func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -83,7 +83,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 		t.Error(`"Add user" did not open the invite drawer`)
 	}
 	// task PUBLIC-URL: the shown link is exactly baseURL (this fixture's own internal.public_url,
-	// newLoginTestServer's doc comment) plus /enroll.html?token=... -- the cross-surface case
+	// NewUnseeded's doc comment) plus /enroll.html?token=... -- the cross-surface case
 	// (TestCreateUserClientKindDerivesEnrolmentURLFromPortalPublicURL, internal/httpapi) is the
 	// stronger proof that this really comes from the server, not a client-side guess: there,
 	// internal and portal public_url are set to two different fake origins, so a response that read
@@ -182,7 +182,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 // is really gone from the table, not merely marked inactive.
 func TestDeleteUserOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -247,12 +247,12 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 // (TestDeactivateAccountRefusesLastActiveAdmin) and the HTTP level
 // (TestPatchUserRefusesDeactivatingLastActiveAdmin); what only a real browser can prove is that the
 // button PeartUserList now renders is wired to the same PATCH, and that the server's refusal --
-// newLoginTestServer seeds exactly one administrator, so clicking Deactivate on its own row must be
+// NewUnseeded seeds exactly one administrator, so clicking Deactivate on its own row must be
 // refused -- reaches the screen as an error message instead of silently doing nothing or crashing,
 // and that the row stays Active afterward rather than the table lying about what happened.
 func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -315,7 +315,7 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 // this proves the fix reaches the screen, not only the unit-level api.js test.
 func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -380,12 +380,12 @@ type userRowActionsState struct {
 // TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser is task USERS-ACTIONS-DECLUTTER's
 // own required proof: the account-action buttons (reset password, reset second factor, deactivate,
 // delete) live inside .peart-user-row-actions, and .peart-user-row-actions-sep sits before the
-// destructive --danger button within it, not merely present somewhere in the row. newLoginTestServer
+// destructive --danger button within it, not merely present somewhere in the row. NewUnseeded
 // seeds exactly one active administrator, so its own row has all four buttons -- Deactivate included
 // -- to check.
 func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

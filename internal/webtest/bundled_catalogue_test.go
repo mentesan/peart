@@ -21,7 +21,7 @@ import (
 // first.
 func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -92,7 +92,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 // test case from peart-web-baseline-1.0-en.yaml (PWB-RECON-01) actually renders.
 func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

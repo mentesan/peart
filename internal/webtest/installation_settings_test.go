@@ -46,7 +46,7 @@ func sampleBrandingPNGFile(t *testing.T, name string, width, height int) string 
 // PeartNav's own new admin-only "Configurações" item.
 func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 	coverFile := sampleBrandingPNGFile(t, "cover.png", 12, 6)
 	headerFile := sampleBrandingPNGFile(t, "header.png", 8, 4)
 

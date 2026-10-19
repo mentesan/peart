@@ -17,7 +17,7 @@ import (
 // TestEngagementLeadAssignmentOverBrowser is task 11.2's own end-to-end proof for the "responsável"
 // half: EngagementInput.lead_user_id can be assigned and reassigned through the interface, never a
 // direct API call. A second user (invited through users.html, task 10.2, unmodified) is what gives
-// the lead picker something real to choose between -- newLoginTestServer's own seeded admin is the
+// the lead picker something real to choose between -- NewUnseeded's own seeded admin is the
 // only account otherwise.
 //
 // Task PAINEL moved lead assignment from PeartEngagementPanel's own per-row inline <select> (that
@@ -35,7 +35,7 @@ import (
 // path a person walks the first time, not the one form.
 func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

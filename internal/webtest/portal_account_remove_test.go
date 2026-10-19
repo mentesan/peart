@@ -26,7 +26,7 @@ import (
 // clicked would be green with the two operations reading identically.
 func TestRemovePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

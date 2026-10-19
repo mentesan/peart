@@ -38,7 +38,7 @@ func tableContainsTextExpr(want string) string {
 // which. The list itself is now a `.peart-table--card`, asserted below.
 func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -124,7 +124,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	}
 
 	// Task 11.1's own finding-create form: the library picker it left empty should now offer the
-	// item just edited above. loginTestAccount exposes no engagement id to build the URL from
+	// item just edited above. UnseededAccount exposes no engagement id to build the URL from
 	// directly, so this follows the same links a real user would, the same as a real user.
 	//
 	// task BROWSER-SUITE-GREEN: "/" no longer lists a direct Findings link per row (task PAINEL
@@ -188,7 +188,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 // silently not matching (a wrong selector, a typo) left uncaught.
 func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

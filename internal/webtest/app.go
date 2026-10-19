@@ -95,8 +95,8 @@ func New(t *testing.T) *App {
 	avatarRoot := t.TempDir()
 	installationRoot := t.TempDir()
 
-	// AuthService is built the same way newLoginTestServer's own real-login harness builds one
-	// (login_test.go), but here it exists only so RegisterAuthRoutes can wire GET /auth/session:
+	// AuthService is built the same way NewUnseeded's own real-login harness builds one
+	// (unseeded_app.go), but here it exists only so RegisterAuthRoutes can wire GET /auth/session:
 	// LoginAs bypasses POST /auth/login and POST /auth/totp entirely, straight to a session
 	// sessionBridge below already resolves into an Actor. Without this, GET /auth/session 404s (the
 	// route was never registered at all) rather than answering from the Actor sessionBridge already

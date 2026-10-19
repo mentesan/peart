@@ -46,12 +46,12 @@ func selectOptionByText(selector, optionText string) chromedp.Action {
 // "+ Novo engajamento" dialog -- actually reach POST /clients and POST /engagements. Creating an
 // engagement now navigates straight to its own detail page rather than reloading the Painel's own
 // list in place, so this reads the new engagement's own title field there instead of the old
-// inline table. newLoginTestServer (task 9.21) is reused as-is: it already registers
+// inline table. NewUnseeded (task 9.21) is reused as-is: it already registers
 // RegisterEngagementRoutes, the same routes POST /clients and POST /engagements need, and already
 // seeds one active administrator to log in as.
 func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, account := newLoginTestServer(t)
+	baseURL, account := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -99,7 +99,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		setInputValue(`input[name="display_name"]`, clientDisplayName),
 		setInputValue(`input[name="legal_name"]`, "Nova Cliente Ltda ME"),
 		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
-		// newLoginTestServer already seeds one client ("Acme"), so a table is already on screen
+		// NewUnseeded already seeds one client ("Acme"), so a table is already on screen
 		// before this click: waiting on the second row, not the table itself, is what actually
 		// waits for POST /clients and the reload it triggers to have finished.
 		chromedp.WaitVisible("peart-client-list table tbody tr:nth-child(2)", chromedp.ByQuery),

@@ -21,7 +21,7 @@ import (
 // engagement.html.
 func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -125,7 +125,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 // supported locales by name, choosing one saves, and the choice survives a reload from the server.
 func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -264,7 +264,7 @@ func TestEngagementDetailAssetsTableFollowsHeadingDirectly(t *testing.T) {
 // a finding, never its own screen.
 func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

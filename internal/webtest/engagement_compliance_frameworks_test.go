@@ -156,7 +156,7 @@ func waitForCompliancePUT(requests *lockRequestCounter, want int) chromedp.Actio
 // (task SELECTION-1), never mocked.
 func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

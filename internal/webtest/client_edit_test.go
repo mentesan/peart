@@ -28,7 +28,7 @@ import (
 // uses it to reach this exact page.
 func TestEditClientOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -114,7 +114,7 @@ func TestEditClientOverBrowser(t *testing.T) {
 // confirming the row is really gone from the table.
 func TestDeleteClientOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -155,7 +155,7 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (create client): %v", err)
 	}
 
-	// Matched by its own row's text, not a positional selector: newLoginTestServer already seeds
+	// Matched by its own row's text, not a positional selector: NewUnseeded already seeds
 	// one client ("Acme"), so a positional "first button" would be ambiguous the moment row order
 	// is not what the test expects.
 	if err := browserrun.Run(ctx,

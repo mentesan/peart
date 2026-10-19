@@ -18,7 +18,7 @@ import (
 // installation-wide routes this one overrides.
 func TestEngagementReportImagesOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 	coverFile := sampleBrandingPNGFile(t, "engagement-cover.png", 10, 5)
 	headerFile := sampleBrandingPNGFile(t, "engagement-header.png", 6, 3)
 

@@ -77,7 +77,7 @@ func (c complianceList) saveIsDisabled() bool { return c.SaveDisabled != nil && 
 // absence of the opt-in frameworks.
 func TestComplianceChecklistDoesNotClaimCompleteness(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

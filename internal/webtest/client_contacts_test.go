@@ -35,7 +35,7 @@ type clientWire struct {
 // already inlines the same steps rather than factoring a "helpers" file CLAUDE.md forbids. LoginAs
 // is not usable here -- its own doc comment says clients.html specifically loses the race between
 // its GET /auth/session and the CDP-injected cookie -- so this drives the real form instead.
-func loginThroughForm(baseURL string, account loginTestAccount) []chromedp.Action {
+func loginThroughForm(baseURL string, account UnseededAccount) []chromedp.Action {
 	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
 	return []chromedp.Action{
 		chromedp.Navigate(baseURL + "/"),
@@ -138,7 +138,7 @@ func findClientIDByDisplayName(ctx context.Context, t *testing.T, displayName st
 // exactly as entered.
 func TestClientCreateDrawerAddsContactsOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -200,7 +200,7 @@ func TestClientCreateDrawerAddsContactsOverBrowser(t *testing.T) {
 // anything, since a skipped PUT and a PUT-of-an-empty-array are observationally identical here.
 func TestClientCreateDrawerWithoutContactsOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -239,7 +239,7 @@ func TestClientCreateDrawerWithoutContactsOverBrowser(t *testing.T) {
 // is what this test actually exercises.
 func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

@@ -26,7 +26,7 @@ import (
 // looks usable, which is worse than none.
 func TestInvitePortalAccountFromTheClientScreenOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, admin := newLoginTestServer(t)
+	baseURL, admin := NewUnseeded(t)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
