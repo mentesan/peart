@@ -95,6 +95,13 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 
 	// A successful invite closes the drawer: the token banner it produces is on the page behind it,
 	// and a drawer left open would hide the one thing the administrator now has to copy.
+	//
+	// Waiting on the banner above and asserting on the drawer here is deliberate and is not the trap
+	// docs/browser-test-conventions.md describes, because the two are ordered. _submitInvite closes
+	// the drawer with a synchronous <dialog>.close() and only then lets Lit render the banner on the
+	// next microtask, so the banner is the later of the two signals and waiting for it has already
+	// waited for the close. Adding a wait for the drawer to be gone would make this assertion
+	// tautological, which is why it is not here.
 	var drawerOpenAfterInvite bool
 	if err := browserrun.Run(ctx,
 		chromedp.Evaluate(`!!document.querySelector("peart-user-list dialog.peart-drawer[open]")`, &drawerOpenAfterInvite),

@@ -162,8 +162,14 @@ export class PeartUserList extends BaseElement {
       this._setPendingLinkOrToken(
         this.t("userList.enrolmentLinkLabel"), result.enrolment_token, result.enrolment_url,
       );
-      await this._load();
+      // The drawer closes before the roster is reloaded, not after. It used to cover the token
+      // banner for as long as the reload took, which is the one thing the administrator came here
+      // to copy, and the reload grew a second request the day this screen started showing each
+      // account's attribution record. close() on a <dialog> is synchronous and touches no reactive
+      // state, so the banner _setPendingLinkOrToken just registered is unaffected and renders on
+      // the next microtask, after the drawer is already gone.
       this._closeInviteDrawer();
+      await this._load();
       this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._inviteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
