@@ -794,10 +794,13 @@ type engagementPatch struct {
 	Title    *string `json:"title"`
 	Status   *string `json:"status"`
 	// LeadUserID is decoded only to be refused. The field moved to PUT .../members (task
-	// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT), and decodeJSON does not reject unknown fields, so dropping
-	// it from this struct would make a client that still sends one watch it vanish in silence --
-	// exactly the failure the move exists to end. LeadUserIDSet distinguishes a body that carried
-	// the field, null included, from one that did not.
+	// THE-ENGAGEMENT-SAYS-WHO-IS-ON-IT), and a client that still sends one has to be told where it
+	// went. Declared here, the handler answers the "moved" FieldError naming the new route; dropped
+	// from the struct, the refusal would be the generic undeclared-field one, which names no
+	// destination. Until task THE-BODY-IS-REFUSED-WHEN-IT-CARRIES-WHAT-NOBODY-DECLARED the reason
+	// was stronger still, because an undeclared field was dropped in silence and the client saw a
+	// 200. LeadUserIDSet distinguishes a body that carried the field, null included, from one that
+	// did not.
 	LeadUserID      *string  `json:"lead_user_id"`
 	LeadUserIDSet   bool     `json:"-"`
 	StartsOn        *string  `json:"starts_on"`

@@ -1167,9 +1167,12 @@ func TestReplaceEngagementMembersRefusesDroppingTheLead(t *testing.T) {
 	}
 }
 
-// TestUpdateEngagementRefusesTheLeadField is criterion 3. Silence was the alternative, and it is the
-// worse one: decodeJSON ignores unknown fields, so a client that kept sending lead_user_id would
-// watch it do nothing.
+// TestUpdateEngagementRefusesTheLeadField is criterion 3. The alternative was to drop the field from
+// engagementPatch, and it is the worse one: the refusal would then be the generic undeclared-field
+// one, which says the route does not accept lead_user_id and not that the lead is now set by
+// PUT .../members. Before task THE-BODY-IS-REFUSED-WHEN-IT-CARRIES-WHAT-NOBODY-DECLARED it was worse
+// still, because decodeJSON ignored unknown fields and a client that kept sending one watched it do
+// nothing.
 func TestUpdateEngagementRefusesTheLeadField(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
