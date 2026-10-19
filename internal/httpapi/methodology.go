@@ -270,7 +270,7 @@ func bindEngagementMethodologyHandler(st *store.Store) http.HandlerFunc {
 
 		var body bindMethodologyBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if body.MethodologyID == "" {

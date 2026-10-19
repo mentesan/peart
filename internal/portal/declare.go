@@ -159,7 +159,7 @@ func declareFixHandler(declareSvc *DeclareService) http.HandlerFunc {
 		actor, _ := ActorFromContext(r.Context())
 		var body declareFixRequest
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, BadRequest("The request body is not a declaration this route can read."))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 

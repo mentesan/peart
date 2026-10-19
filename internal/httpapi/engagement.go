@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/jsonbody"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -62,8 +64,33 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// decodeJSON reads the request body into v and refuses a body carrying a field v does not declare.
+// invalidBodyProblem below is the one place that turns its error into a Problem; no call site reads
+// the error for anything other than passing it there.
 func decodeJSON(r *http.Request, v any) error {
-	return json.NewDecoder(r.Body).Decode(v)
+	return jsonbody.Decode(r, v)
+}
+
+// invalidBodyProblem is the single translation of a decodeJSON error into this surface's Problem.
+//
+// An undeclared field is named, because the route it reached already answers a legible validation
+// problem and a caller who got here is authenticated. Anything else -- malformed JSON, a value of
+// the wrong type -- keeps the generic detail it has always had: the standard library's message for
+// those names Go types and byte offsets, and a response is no place for either.
+//
+// The eight routes that answer Unauthorized on a bad body do not call this, deliberately. Strictness
+// applies to them, the body is still refused, and the answer stays exactly as opaque as it was:
+// naming a field to an unauthenticated caller would tell them which fields the login payload
+// declares, which is the one thing those routes are shaped to avoid (ADR 0023).
+func invalidBodyProblem(err error) Problem {
+	if field, ok := jsonbody.UnknownField(err); ok {
+		return ValidationFailed("invalid request body", []FieldError{{
+			Field:   field,
+			Code:    "unknown",
+			Message: "this field is not part of the request body for this route",
+		}})
+	}
+	return ValidationFailed("invalid request body", nil)
 }
 
 // storeErrorProblem turns an internal/store error into the Problem a handler returns: ErrNotFound
@@ -299,7 +326,7 @@ func createClientHandler(st *store.Store) http.HandlerFunc {
 
 		var body clientBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if errs := body.validate(); len(errs) > 0 {
@@ -348,7 +375,7 @@ func updateClientHandler(st *store.Store) http.HandlerFunc {
 
 		var patch clientPatch
 		if err := decodeJSON(r, &patch); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in := patch.applyTo(current)
@@ -455,7 +482,7 @@ func replaceClientContactsHandler(st *store.Store) http.HandlerFunc {
 
 		var body []clientContactBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -804,7 +831,12 @@ type engagementPatch struct {
 func (p *engagementPatch) UnmarshalJSON(data []byte) error {
 	type alias engagementPatch
 	var a alias
-	if err := json.Unmarshal(data, &a); err != nil {
+	// Strict here too, and this is the only place it has to be repeated: the decoder handed this
+	// method the bytes and stopped deciding anything, so jsonbody.Decode's own DisallowUnknownFields
+	// never reached inside. The set of known keys is this struct's own tags, read by the standard
+	// library; a list written by hand here would be a second declaration of the same thing and would
+	// fall behind the first field someone adds above.
+	if err := jsonbody.DecodeFrom(bytes.NewReader(data), &a); err != nil {
 		return err
 	}
 	*p = engagementPatch(a)
@@ -966,7 +998,7 @@ func createEngagementHandler(st *store.Store) http.HandlerFunc {
 
 		var body engagementBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if errs := body.validate(); len(errs) > 0 {
@@ -1039,7 +1071,7 @@ func updateEngagementHandler(st *store.Store) http.HandlerFunc {
 
 		var patch engagementPatch
 		if err := decodeJSON(r, &patch); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if patch.LeadUserIDSet {
@@ -1156,7 +1188,7 @@ func replaceEngagementMembersHandler(st *store.Store) http.HandlerFunc {
 			LeadUserID *string  `json:"lead_user_id"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -1211,7 +1243,7 @@ func purgeEngagementHandler(st *store.Store, evidenceRoot, renditionRoot, report
 			ConfirmCode string `json:"confirm_code"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -1260,7 +1292,7 @@ func cloneEngagementHandler(st *store.Store) http.HandlerFunc {
 
 		var body cloneEngagementRequest
 		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		var newTitle *string
@@ -1419,7 +1451,7 @@ func createAssetHandler(st *store.Store) http.HandlerFunc {
 
 		var body assetBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if errs := body.validate(); len(errs) > 0 {
@@ -1458,7 +1490,7 @@ func updateAssetHandler(st *store.Store) http.HandlerFunc {
 
 		var patch assetPatch
 		if err := decodeJSON(r, &patch); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in := patch.applyTo(current)

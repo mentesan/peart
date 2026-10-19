@@ -112,7 +112,7 @@ func updateInstallationSettingsHandler(st *store.Store) http.HandlerFunc {
 
 		var body installationSettingsPatchBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -153,7 +153,7 @@ func setReportNarrativeDefaultsHandler(st *store.Store) http.HandlerFunc {
 
 		var body reportNarrativeDefaultsBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 

@@ -212,7 +212,7 @@ func createReportProfileHandler(st *store.Store) http.HandlerFunc {
 
 		var body reportProfileBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in, errs := body.toInput()
@@ -243,7 +243,7 @@ func updateReportProfileHandler(st *store.Store) http.HandlerFunc {
 
 		var body reportProfileBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in, errs := body.toInput()
@@ -302,7 +302,7 @@ func setReportProfileOverridesHandler(st *store.Store) http.HandlerFunc {
 
 		var overrides map[string]bool
 		if err := decodeJSON(r, &overrides); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		var errs []FieldError

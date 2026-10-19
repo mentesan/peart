@@ -264,7 +264,7 @@ func updateEvidenceHandler(st *store.Store) http.HandlerFunc {
 
 		var body evidencePatchBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -454,7 +454,7 @@ func setEvidenceAnnotationHandler(st *store.Store, master *crypto.MasterIdentity
 
 		var body annotationRequestBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 

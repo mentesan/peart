@@ -4,7 +4,10 @@ package portal
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+
+	"github.com/mentesan/peart/internal/jsonbody"
 )
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -13,8 +16,29 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// decodeJSON reads the request body into v and refuses a body carrying a field v does not declare.
+// invalidBodyProblem below is the one place that turns its error into a Problem.
 func decodeJSON(r *http.Request, v any) error {
-	return json.NewDecoder(r.Body).Decode(v)
+	return jsonbody.Decode(r, v)
+}
+
+// invalidBodyProblem is this surface's single translation of a decodeJSON error into a Problem,
+// keeping the 400 the one route that answers legibly already answered.
+//
+// The five routes of handlers_auth.go do not call this, deliberately: a portal session is
+// established from a link, and telling an unauthenticated caller which fields that payload declares
+// is what their opaque answers exist to prevent. Strictness still applies to them, the body is
+// still refused, and the answer is unchanged (ADR 0023).
+//
+// Anything that is not an undeclared field keeps the generic sentence: the standard library's own
+// message for a malformed body or a wrong type names Go types and byte offsets, which never belong
+// in a response, least of all on the surface a client reads.
+func invalidBodyProblem(err error) Problem {
+	if field, ok := jsonbody.UnknownField(err); ok {
+		return BadRequest(fmt.Sprintf(
+			"The request body carries a field this route does not accept: %q.", field))
+	}
+	return BadRequest("The request body is not a declaration this route can read.")
 }
 
 // RegisterHealthRoute registers /healthz, the one route this surface serves with no security

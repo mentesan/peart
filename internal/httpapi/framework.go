@@ -150,7 +150,7 @@ func replaceEngagementFrameworksHandler(st *store.Store) http.HandlerFunc {
 			FrameworkIDs []string `json:"framework_ids"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -347,7 +347,7 @@ func importBundledCatalogueHandler(st *store.Store, catalogFS fs.FS) http.Handle
 
 		var body importBundledCatalogueBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -422,7 +422,7 @@ func updateFrameworkHandler(st *store.Store) http.HandlerFunc {
 
 		var body updateFrameworkBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if body.Name == "" {
@@ -499,7 +499,7 @@ func deriveFrameworkHandler(st *store.Store) http.HandlerFunc {
 
 		var body deriveFrameworkBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		var errs []FieldError
@@ -673,7 +673,7 @@ func createCategoryHandler(st *store.Store) http.HandlerFunc {
 
 		var body createCategoryBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		var fieldErrors []FieldError
@@ -717,7 +717,7 @@ func createTestCaseHandler(st *store.Store) http.HandlerFunc {
 
 		var body createTestCaseBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		var fieldErrors []FieldError
@@ -767,7 +767,7 @@ func updateTestCaseHandler(st *store.Store) http.HandlerFunc {
 
 		var body updateTestCaseBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if body.Title == "" {
@@ -806,7 +806,7 @@ func updateCategoryHandler(st *store.Store) http.HandlerFunc {
 
 		var body updateCategoryBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if body.Name == "" {

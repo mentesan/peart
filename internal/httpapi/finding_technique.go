@@ -108,7 +108,7 @@ func linkFindingTechniqueHandler(st *store.Store) http.HandlerFunc {
 
 		var body linkFindingTechniqueBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if errs := body.validate(); len(errs) > 0 {

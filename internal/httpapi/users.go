@@ -192,7 +192,7 @@ func createUserHandler(st *store.Store, internalPublicURL, portalPublicURL strin
 
 		var body createUserBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -298,7 +298,7 @@ func patchUserHandler(st *store.Store) http.HandlerFunc {
 
 		var body patchUserBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 

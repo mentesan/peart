@@ -154,7 +154,7 @@ func bulkSetCoverageHandler(st *store.Store) http.HandlerFunc {
 
 		var body bulkCoverageBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if errs := body.validate(); len(errs) > 0 {
@@ -229,7 +229,7 @@ func setCoverageRowHandler(st *store.Store) http.HandlerFunc {
 
 		var body rowCoverageBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if errs := body.validate(); len(errs) > 0 {
@@ -292,7 +292,7 @@ func updateCoverageHandler(st *store.Store) http.HandlerFunc {
 
 		var body coveragePatchBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in := store.CoverageInput{Status: current.Status, Reason: current.Reason}

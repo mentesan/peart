@@ -101,7 +101,7 @@ func publishFindingHandler(
 
 		var body publishRequestBody
 		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 

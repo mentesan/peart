@@ -203,7 +203,7 @@ func submitReportHandler(st *store.Store, q *report.Queue, limiter *RateLimiter)
 
 		var body submitReportRequestBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -349,7 +349,7 @@ func releaseReportHandler(st *store.Store, dispatcher webhook.Dispatcher, portal
 
 		var body releaseReportBody
 		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 

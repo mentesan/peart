@@ -689,7 +689,7 @@ func createFindingHandler(st *store.Store) http.HandlerFunc {
 
 		var body findingBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -773,7 +773,7 @@ func importFindingsHandler(st *store.Store) http.HandlerFunc {
 
 		var body importFindingsBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		var fieldErrs []FieldError
@@ -863,7 +863,7 @@ func updateFindingHandler(st *store.Store) http.HandlerFunc {
 
 		var patch findingPatch
 		if err := decodeJSON(r, &patch); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in := patch.applyTo(current)
@@ -957,7 +957,7 @@ func setSeverityAdjustmentHandler(st *store.Store) http.HandlerFunc {
 
 		var body severityAdjustmentBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		severity, errs := body.validate()
@@ -1047,7 +1047,7 @@ func setFindingMappingsHandler(st *store.Store) http.HandlerFunc {
 
 		var mappings []domain.FindingMapping
 		if err := decodeJSON(r, &mappings); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if errs := validateMappings(mappings); len(errs) > 0 {
@@ -1177,7 +1177,7 @@ func setFindingMappingExclusionsHandler(st *store.Store) http.HandlerFunc {
 
 		var body []mappingKeyResponse
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		keys := make([]store.MappingKey, 0, len(body))

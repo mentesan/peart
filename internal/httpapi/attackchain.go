@@ -190,7 +190,7 @@ func createAttackChainHandler(st *store.Store) http.HandlerFunc {
 
 		var body attackChainBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in, steps, errs := body.toInput()
@@ -226,7 +226,7 @@ func updateAttackChainHandler(st *store.Store) http.HandlerFunc {
 
 		var body attackChainBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		in, steps, errs := body.toInput()

@@ -665,7 +665,7 @@ func changeLocaleHandler(authSvc *AuthService, localesFS fs.FS) http.HandlerFunc
 
 		var body changeLocaleBody
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -876,7 +876,7 @@ func changePasswordHandler(authSvc *AuthService) http.HandlerFunc {
 
 		var body changePasswordRequest
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		var errs []FieldError
@@ -941,7 +941,7 @@ func startBootstrapHandler(authSvc *AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body startBootstrapRequest
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 
@@ -997,7 +997,7 @@ func confirmBootstrapHandler(authSvc *AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body confirmBootstrapRequest
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if body.PendingToken == "" || body.Code == "" {
@@ -1089,7 +1089,7 @@ func confirmEnrollmentHandler(authSvc *AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body confirmEnrollmentRequest
 		if err := decodeJSON(r, &body); err != nil {
-			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			WriteProblem(w, invalidBodyProblem(err))
 			return
 		}
 		if body.Token == "" || body.PendingToken == "" {
