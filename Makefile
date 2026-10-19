@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -313,6 +313,13 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 # branches, no remote ones. Today that is everything, since nothing here is pushed. The day origin
 # carries someone else's branch, screening it needs a `git fetch` run by hand first, by whoever runs
 # this: a triage target does not reach the network on its own.
+#
+# The other limit, in the same spirit: each branch is trial-merged against main and never against
+# another branch, so a conflict between two open branches is invisible here by construction. Two
+# greens say both merge cleanly into main, one at a time, and say nothing about merging both. The
+# answer to that is the order they are rebased in, not this target, and `git log --oneline
+# main..<branch>` for each open branch is what tells a chain (one fast-forward brings all of them)
+# from a fan (rebase from the second onwards).
 .PHONY: merge-screen
 merge-screen: ## Trial-merge every branch not yet in main and run check-go on each result
 	@set -u; \
@@ -1152,6 +1159,14 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 .PHONY: ci-parity-guard
 ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow under .github/workflows
 	@$(GO) run ./cmd/peart ci-parity-check
+
+.PHONY: route-authorization-guard
+route-authorization-guard: ## Every route's declared authorization matches the reviewed baseline
+	@$(GO) run ./cmd/peart route-authz-check
+
+.PHONY: route-authorization-baseline
+route-authorization-baseline: ## Regenerate the route authorization baseline, after reviewing the change
+	@$(GO) run ./cmd/peart route-authz-check -write
 
 .PHONY: store-mode-guard
 store-mode-guard: ## Every file write in internal/store names its mode instead of an octal literal

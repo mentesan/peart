@@ -388,6 +388,18 @@ continua extraível mecanicamente de qualquer forma.
   no outro roteador e poria `/` no conjunto de padrões da API, e a própria `RegisterAllRoutes`, que é
   a montagem e não uma família. A busca descarta a linha de assinatura, senão a guarda se dava por
   satisfeita ao se achar nela.
+- `route-authorization-guard`: a autorização que cada rota declara bate com a linha dela em
+  `api/route-authorization-baseline.txt`, que é a lista revisada por pessoa. Confere nos três
+  sentidos, rota registrada e ausente da baseline, linha da baseline sem rota que a registre, e rota
+  presente nas duas com autorização diferente, e imprime as duas contagens, porque baseline que olha
+  num sentido só é como a do `emdash-guard` deixou de medir em 05/10. É pergunta diferente da que o
+  `TestEveryDeclaredAuthorizationIsEnforced` responde, e as duas são de propósito independentes: o
+  teste prova que a implementação obedece ao que a rota declara, o que é consistência, e não pode
+  provar que o declarado está certo, porque mutar a declaração move a referência dele junto; a
+  baseline prova que o declarado é o que alguém revisou. Encadear as duas recria a circularidade do
+  outro lado. Regenerar é `make route-authorization-baseline`, deliberado: o diff daquele arquivo é
+  o artefato de revisão de segurança, e o risco de alguém regenerar por reflexo não tem mecanismo
+  contra, tem o comentário dizendo o que o arquivo é.
 - `guard-list-guard`: toda guarda que o `check-go` executa está nomeada nesta seção, e todo nome
   citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`: `fmt-check`,
   `vet`, `lint`, `secrets` e `i18n-check` são ferramenta ou checagem de outra natureza e não entram.

@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"io/fs"
+	"sort"
 
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
@@ -131,4 +132,29 @@ func allRoutesRouter() *Router {
 	r := NewRouter()
 	RegisterAllRoutes(r, RouteDependencies{})
 	return r
+}
+
+// RouteAuthorization is one registered route and the authorization it declares, as text.
+type RouteAuthorization struct {
+	Pattern       string
+	Authorization string
+}
+
+// AllRouteAuthorizations returns every route the internal surface registers, each with its declared
+// authorization, sorted by pattern so that two readings of the same tree compare line by line.
+//
+// It exists for the route-authorization baseline, which is a different question from the one
+// TestEveryDeclaredAuthorizationIsEnforced answers and is deliberately not wired to it. That test
+// proves the implementation does what the route declares, which is consistency; the baseline proves
+// the declaration is the one a person reviewed, which is correctness. Each is satisfiable while the
+// other fails, and neither may be the other's oracle: a check whose reference moves with the thing
+// it judges cannot refuse anything.
+func AllRouteAuthorizations() []RouteAuthorization {
+	r := allRoutesRouter()
+	out := make([]RouteAuthorization, 0, len(r.registrations))
+	for _, reg := range r.registrations {
+		out = append(out, RouteAuthorization{Pattern: reg.pattern, Authorization: reg.authz.String()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Pattern < out[j].Pattern })
+	return out
 }

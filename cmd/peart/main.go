@@ -105,6 +105,10 @@ var commands = []command{
 		kindChecking, cmdStoreModeCheck,
 	},
 	{
+		"route-authz-check", "Check every route's declared authorization against the reviewed baseline",
+		kindChecking, cmdRouteAuthzCheck,
+	},
+	{
 		"handbook-modes-check", "Check handbook mode commands against what the install creates",
 		kindChecking, cmdHandbookModesCheck,
 	},
