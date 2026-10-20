@@ -714,10 +714,28 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 # Raised to 30m (task LOCAL-FULL-SUITE-ROUTINE): the browser packages took 1149s against the 1200s
 # ceiling, so a slightly busier machine lost the whole run to a timeout that was not a failure. It
 # hides the suite growing, knowingly; check-log records the wall time of every run to keep that seen.
-test: ## Unit and integration tests
-	$(GO) test -race $(TEST_VERBOSE) -timeout 30m -coverprofile=coverage.out \
+#
+# -count=1 on both, so the gate cannot pass on a result it did not produce (task
+# THE-GATE-CANNOT-PASS-WITHOUT-RUNNING). Measured on 2026-10-20: a make check came back green in 267
+# seconds with internal/webtest and internal/portaltest both "(cached)", and the same tree under
+# GOFLAGS=-count=1 ran 1712 seconds and failed. The cache was not working around the gate, it was
+# obeying go1.26.9's own documented rule: `go help test` lists -coverprofile among the cacheable
+# flags, next to -outputdir and -skip, so neither invocation above had anything disqualifying in it.
+# Older releases did not list it, which is why this reads as a surprise. -count=1 is the idiomatic
+# way to opt out, and the only one that is a property of the target rather than of the caller's
+# environment.
+#
+# test-short keeps the cache deliberately: it is the local loop, and reusing a result there is the
+# whole reason it returns in seconds.
+#
+# The flag sits after $(TEST_VERBOSE) and not before it because check_log_test.go asserts the two
+# invocations by the literal prefix "$(GO) test -race $(TEST_VERBOSE)". Flag order means nothing to
+# go test, so the Makefile yields rather than the test; the brittleness is real and reported, but
+# the property that test is about, the target taking the verbosity the gate passes it, still holds.
+test: ## Unit and integration tests, never served from the test cache
+	$(GO) test -race $(TEST_VERBOSE) -count=1 -timeout 30m -coverprofile=coverage.out \
 		$$($(GO) list ./... | grep -vE '/internal/(webtest|portaltest)$$')
-	$(GO) test -race -p 1 $(TEST_VERBOSE) -timeout 30m -coverprofile=coverage.browser.out \
+	$(GO) test -race -p 1 $(TEST_VERBOSE) -count=1 -timeout 30m -coverprofile=coverage.browser.out \
 		./internal/webtest/... ./internal/portaltest/...
 	@tail -n +2 coverage.browser.out >> coverage.out && rm -f coverage.browser.out
 
