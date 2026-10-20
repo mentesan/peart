@@ -448,6 +448,49 @@ continua extraível mecanicamente de qualquer forma.
 O raciocínio por trás das duas primeiras, e as armadilhas que elas não cobrem, estão em
 `docs/browser-test-conventions.md`.
 
+# Exceção datada no portão de vulnerabilidade
+
+Esta checagem não está na lista acima por uma razão mecânica, e vale dizê-la para quem for procurar:
+aquela seção é o que o `check-go` roda, a `guard-list-guard` afere exatamente isso nos dois sentidos,
+e esta precisa do `govulncheck`, então mora no `check-vuln`. Pôr o nome lá deixaria a lista
+prometendo guarda que o grupo não executa, que é a metade "phantom" daquela aferição.
+
+O alvo `vuln` roda o `govulncheck` com `-format json` e o veredito é do `vuln-exception-check`, não
+do código de saída do scanner. A diferença importa porque o `govulncheck` reporta três
+profundidades, e só a mais funda significa "este código é afetado": achado cujo primeiro passo do
+trace nomeia uma função foi alcançado por caminho de chamada real, enquanto o que para no pacote ou
+no módulo foi apenas importado ou requerido. A checagem fica com o conjunto de nível de símbolo, que
+é o mesmo que o texto do `govulncheck` conta em "Your code is affected by", e compara com
+`.govulncheck-exceptions`.
+
+Esse arquivo é versionado, uma exceção por linha, com identificador, data de expiração e razão. Nada
+de `nolint`, nada de variável de ambiente: a exceção é artefato de revisão de segurança e vive no
+diff, onde alguém a lê.
+
+A checagem reprova em três direções, e são três porque uma só devolveria o problema que ela existe
+para resolver:
+
+- **achado alcançado que ninguém declarou**, que é o comportamento que o alvo sempre teve;
+- **exceção cuja data passou**, nomeando identificador e data. O vermelho na data é o pedido de nova
+  decisão, nunca convite a empurrar a data para a frente. Exceção sem prazo é supressão permanente
+  com outro nome;
+- **exceção para identificador que o `govulncheck` não acusa mais**, para que a lista só encolha. É a
+  simetria que a `.line-length-allow` não tem, e a falta dela lá custou noventa assinaturas que não
+  correspondem a nenhuma linha da árvore.
+
+Fail-closed no que não conseguir ler: stream vazio, truncado, ou sem o objeto `config` que toda
+rodada emite, tudo isso é erro e não resultado vazio, porque "nenhum achado" é exatamente o que um
+portão de vulnerabilidade não pode concluir por acidente. Arquivo de exceções ausente é zero
+exceções, que só torna o portão mais rígido.
+
+A razão escrita na linha é a parte que envelhece mal, e por isso ela é ancorada no valor que nunca
+chega, nunca numa afirmação geral sobre o produto. "O PEART não lê planilha" continuaria lendo como
+verdadeira no dia em que alguém acrescentasse um leitor, e o risco voltaria sem nada para recusá-lo;
+"nenhuma chamada passa `excelize.Options`, então nenhuma senha é definida e nada é decifrado" nomeia
+a condição que alguém teria de quebrar. Isso é convenção escrita e não mecanismo: a frase é prosa, e
+checagem nenhuma afere que ela continua verdadeira. A decisão, as duas alternativas recusadas e a
+condição de retirada estão na ADR 0024.
+
 # Triagem de pré-mesclagem
 
 Dois verdes paralelos não somam a um verde. Em 15/10 dois ramos verdes em separado reprovaram juntos:

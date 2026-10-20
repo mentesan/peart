@@ -675,8 +675,29 @@ secrets: secrets-tool-check ## gitleaks over the current working tree, offline
 	gitleaks dir . --no-banner
 
 .PHONY: vuln
-vuln: vuln-tool-check ## Known vulnerabilities in dependencies. Blocks the merge.
-	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) govulncheck ./...
+# The scan runs with -format json and its verdict is taken by vuln-exception-check, not by
+# govulncheck's own exit code, because the gate now has one escape hatch: a dated exception in
+# .govulncheck-exceptions. The checker is the thing that fails, and it fails three ways -- an
+# unexcused finding, an exception past its date, and an exception for a finding that is gone.
+#
+# No pipe: govulncheck's status is captured into a variable before anything decides on it, and a
+# scanner that did not run is a red of its own rather than an empty result that reads as green.
+# -format json exits 0 even when findings exist, so the only nonzero status here is the scanner
+# genuinely failing, which is exactly the case this branch exists to catch.
+vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated exceptions. Blocks the merge.
+	@out=$$(mktemp); err=$$(mktemp); \
+	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) govulncheck -format json ./... > "$$out" 2> "$$err"; \
+	scan=$$?; \
+	if [ $$scan -ne 0 ]; then \
+		echo "vuln: govulncheck exited $$scan, so there is no scan to judge:"; \
+		sed 's/^/  /' "$$err"; \
+		rm -f "$$out" "$$err"; \
+		exit 1; \
+	fi; \
+	$(GO) run ./cmd/peart vuln-exception-check -json "$$out" -exceptions .govulncheck-exceptions; \
+	verdict=$$?; \
+	rm -f "$$out" "$$err"; \
+	exit $$verdict
 
 .PHONY: test
 # Browser tests (chromedp) each launch a real Chrome. Running internal/webtest and

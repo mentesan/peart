@@ -113,6 +113,10 @@ var commands = []command{
 		kindChecking, cmdHandbookModesCheck,
 	},
 	{
+		"vuln-exception-check", "Judge govulncheck's findings against the dated exceptions file",
+		kindChecking, cmdVulnExceptionCheck,
+	},
+	{
 		"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite",
 		kindChecking, cmdJSSyntax,
 	},
