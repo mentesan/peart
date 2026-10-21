@@ -72,7 +72,18 @@ go 1.26.0
 // vulnerability job did not run govulncheck even once, so no red of its in that window says anything
 // about any advisory. The comparison between the two sides is real only from that split onward, and
 // the first CI run after it is the first one whose colour here means what this paragraph claims.
-toolchain go1.26.9
+//
+// Bumped again to go1.26.10 (task THE-PIN-FOLLOWS-THE-PATCH-AGAIN), the same policy a third time,
+// for GO-2026-6809 / CVE-2026-111943 in crypto/x509. This one is not a parsing defect that code
+// could route around: eight eMudhra intermediates had their keys compromised, and the fix is the
+// verifier distrusting them. A binary built under go1.26.9 keeps trusting certificates issued under
+// those intermediates, and nothing written here compensates, because the trust chain belongs to the
+// toolchain and not to this module. Reachable through the outbound TLS the webhook dispatcher and
+// the render sidecar client both do. That generalises, and the line is in ADR 0024: a crypto/x509
+// advisory is never a candidate for a dated exception in .govulncheck-exceptions, because an
+// exception can only argue that a value never arrives, and here the defect is what the verifier
+// trusts rather than what it is handed.
+toolchain go1.26.10
 
 require (
 	github.com/yuin/goldmark v1.7.17

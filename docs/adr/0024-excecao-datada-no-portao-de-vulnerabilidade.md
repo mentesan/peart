@@ -81,3 +81,19 @@ razão é aferível na própria base: a correção registrada para os dois aviso
 (`2.11.1-0.20260915055537-22f76f9acb94` e `2.11.1-0.20260911060113-ea12859e43c6`), e uma tag futura
 só resolve se contiver aquele commit. Quem decide é a base de dados, não o número da versão, e a
 única forma de perguntar a ela é rodar.
+
+## Adendo de 2026-10-21 (task THE-PIN-FOLLOWS-THE-PATCH-AGAIN)
+
+Acrescentado como adendo datado, e não dentro do texto acima, porque ADR aceito não se revisa: o que
+muda aqui não é a decisão, é uma classe que ela nunca alcançou e que só ficou visível no primeiro
+caso real.
+
+**Advertência de `crypto/x509` nunca é candidata a exceção datada.** Uma exceção só consegue
+argumentar que um valor não chega, e a verificação de certificado não é sobre o valor que chega, é
+sobre em que o verificador confia. O `GO-2026-6809` (`CVE-2026-111943`) é o caso que mostrou isso:
+oito intermediárias da eMudhra tiveram as chaves comprometidas e a correção do Go é passar a
+desconfiar delas. Um binário compilado sob toolchain anterior continua aceitando certificado emitido
+sob aquelas intermediárias, e nenhuma mudança de código neste módulo compensa, porque a cadeia de
+confiança é do toolchain com que o PEART é compilado e não deste repositório. A resposta é sempre
+subir o pino, pela política de `THE-PIN-FOLLOWS-THE-PATCH-THAT-FIXES-IT`, mesmo quando o `govulncheck`
+alcança o símbolo por um caminho que é artefato de devirtualização.
