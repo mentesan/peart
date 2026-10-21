@@ -48,16 +48,25 @@ type headerRollup struct {
 	EmptySentence string   `json:"emptySentence"`
 }
 
+// headerRollupMetricExpr is where the header's own count lives, named once so the wait below and the
+// reads that follow it cannot drift to different elements.
+const headerRollupMetricExpr = `(document.querySelector("#findings-header-filters` +
+	` .peart-rollup-metric-value")?.textContent.trim() ?? "")`
+
 // waitForHeaderRollupExpr waits until the header's own scan has landed, which is a request of its own
 // and finishes after the first page of the list.
-const waitForHeaderRollupExpr = `(async () => {
-	const deadline = Date.now() + 8000;
-	while (Date.now() < deadline) {
-		const metric = document.querySelector("#findings-header-filters .peart-rollup-metric-value");
-		if (metric && metric.textContent.trim() !== "") return metric.textContent.trim();
-		await new Promise((r) => setTimeout(r, 30));
-	}
-	return "";
+//
+// Shaped for WaitFor ({done, seen}) rather than spending a deadline inside the page (task
+// THE-WAIT-OUTLIVES-THE-LOAD-THE-GATE-MAKES). An in-page budget is a number this file chose against
+// a machine nobody measured, and when it runs out the page returns its last reading as though it
+// were the answer, so the caller reports a product failure that did not happen. The budget belongs
+// to the package, waitHelperLimit, and on giving up WaitFor says what it wanted and what it saw.
+const waitForHeaderRollupExpr = `(() => {
+	const text = ` + headerRollupMetricExpr + `;
+	return {
+		done: text !== "",
+		seen: {metric: text, rows: document.querySelectorAll(".peart-findings-overview-row").length},
+	};
 })()`
 
 // newRollupFixture gives an engagement whose findings are a known severity spread, so the bar has
@@ -115,7 +124,6 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var landed string
 	var rollup *headerRollup
 	var paint []sevbarSegmentPaint
 	var layout *rollupMetricLayout
@@ -123,7 +131,7 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
-		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		WaitFor("the header's own count to appear", waitForHeaderRollupExpr),
 		chromedp.Evaluate(headerRollupExpr, &rollup),
 		// The widths arrive through the CSSOM pass, so the bar is only fully on screen once the stamp
 		// updated() leaves is there. Colour does not wait for that, but reading both from the same
@@ -134,9 +142,6 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 		chromedp.Evaluate(rollupMetricLayoutExpr("#findings-header-filters"), &layout),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open the findings screen): %v", err)
-	}
-	if landed == "" {
-		t.Fatal("the header's own count never appeared: the scan behind it produced nothing")
 	}
 	if rollup == nil || !rollup.Present {
 		t.Fatal("no rollup in the findings header at all")
@@ -226,42 +231,47 @@ func TestFindingsHeaderRollupIgnoresTheFilters(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var landed string
 	var before, after headerRollup
-	var rowsAfter int
+	var lowClicked int
 	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
-		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		WaitFor("the header's own count to appear", waitForHeaderRollupExpr),
 		chromedp.Evaluate(headerRollupExpr, &before),
 		// Filter down to Low alone: one of the three findings, and one severity.
 		// With no severity chosen every severity shows, and clicking one narrows to it -- so one click
 		// on Low is the whole filter, not four clicks turning the others off.
-		chromedp.Evaluate(`(async () => {
+		//
+		// The click and the wait are two steps on purpose. low.click() dispatches on the element, so
+		// it cannot land anywhere else and needs no settling; how long the filtered list takes to come
+		// back is contention-dependent, and that is the package's wait to own and not a number spent
+		// inside the page. The five-second budget that used to live here returned its last reading as
+		// though it were the answer, which made the gate report "the filter never took effect" on
+		// runs where the filter had taken effect, just not within five seconds of the load the gate
+		// itself creates (task THE-WAIT-OUTLIVES-THE-LOAD-THE-GATE-MAKES).
+		chromedp.Evaluate(`(() => {
 			const buttons = Array.from(document.querySelectorAll("#findings-header-filters button"));
 			const low = buttons.find(
 				(button) => button.querySelector("peart-severity-badge")?.getAttribute("severity") === "low");
 			if (!low) return -1;
 			low.click();
-			const deadline = Date.now() + 5000;
-			while (Date.now() < deadline) {
-				const rows = document.querySelectorAll(".peart-findings-overview-row").length;
-				if (rows === 1) return rows;
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			return document.querySelectorAll(".peart-findings-overview-row").length;
-		})()`, &rowsAfter, awaitPromise),
+			return 1;
+		})()`, &lowClicked),
+		WaitFor("the list to narrow to the one low finding", `(() => {
+			const rows = document.querySelectorAll(".peart-findings-overview-row").length;
+			const lowOnScreen = Array.from(
+				document.querySelectorAll("#findings-header-filters button"),
+			).some((button) => button.querySelector("peart-severity-badge")?.getAttribute("severity") === "low");
+			return {done: rows === 1, seen: {rows: rows, lowButtonOnScreen: lowOnScreen}};
+		})()`),
 		chromedp.Evaluate(headerRollupExpr, &after),
 	); err != nil {
 		t.Fatalf("chromedp.Run (filter down to one severity): %v", err)
 	}
-	if landed == "" {
-		t.Fatal("the header's own count never appeared")
-	}
-	if rowsAfter != 1 {
-		t.Fatalf("the filtered list shows %d rows, want the 1 low finding: the filter this test depends on "+
-			"never took effect", rowsAfter)
+	if lowClicked != 1 {
+		t.Fatal("no Low button in the findings header to filter with: the filter this test depends on is " +
+			"not on the screen at all")
 	}
 
 	if after.Count != before.Count {
@@ -285,15 +295,16 @@ func TestFindingsHeaderRollupIgnoresTheFilters(t *testing.T) {
 		chromedp.SendKeys(`peart-finding-create input[name="title"]`, "Criado com filtro ativo", chromedp.ByQuery),
 		PickSeverity("peart-finding-create", "critical"),
 		SubmitFinding(),
-		chromedp.Evaluate(`(async () => {
-			const read = () => document.querySelector("#findings-header-filters .peart-rollup-metric-value")
-				?.textContent.trim() ?? "";
-			const deadline = Date.now() + 8000;
-			while (read() === "3" && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			return read();
-		})()`, &afterCreate, awaitPromise),
+		// Waits for the header to stop reading what it read before the create, then reports whatever
+		// it settled on. Not "waits for 4": the assertion below compares it against what the server
+		// actually holds, so a flake in the creation itself is reported as a flake in the creation
+		// rather than blamed on the header. The wait is the package's, for the reason written above
+		// the filter click.
+		WaitFor("the header to rescan after a finding was created under the filter", `(() => {
+			const text = `+headerRollupMetricExpr+`;
+			return {done: text !== "" && text !== "3", seen: {metric: text}};
+		})()`),
+		chromedp.Evaluate(headerRollupMetricExpr, &afterCreate),
 	); err != nil {
 		t.Fatalf("chromedp.Run (create a finding while filtered): %v", err)
 	}
@@ -356,13 +367,12 @@ func TestFindingsHeaderCountsAFindingOnceAcrossTechniques(t *testing.T) {
 
 	watcher := NewWatcher(browserCtx, t)
 
-	var landed string
 	var rollup *headerRollup
 	if err := browserrun.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
-		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		WaitFor("the header's own count to appear", waitForHeaderRollupExpr),
 		chromedp.Evaluate(headerRollupExpr, &rollup),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -402,7 +412,8 @@ func TestFindingsHeaderRollupFollowsTheSetChanging(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
-		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		WaitFor("the header's own count to appear", waitForHeaderRollupExpr),
+		chromedp.Evaluate(headerRollupMetricExpr, &landed),
 		// A marker on the window: if the page reloads, it is gone, and "updated without reloading"
 		// stops being a claim this test is making on faith.
 		chromedp.Evaluate(`(() => { window.__rollupPageMarker = 1; return 1; })()`, &navigations),
