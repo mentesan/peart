@@ -130,6 +130,10 @@ export class PeartFindingsList extends BaseElement {
     this._items = [];
     this._hasMore = false;
     this._loadingMore = false;
+    // _generation is which load the list is showing. _reload bumps it; a page that resolves holding
+    // an older one is an answer to a question nobody is asking any more and is dropped. Not reactive
+    // state: nothing renders from it.
+    this._generation = 0;
     this._errorMessage = "";
     /** @type {AsyncGenerator<{items: import("../api.js").FindingSummary[], hasMore: boolean}, void, void> | null} */
     this._pager = null;
@@ -398,6 +402,14 @@ export class PeartFindingsList extends BaseElement {
     this._status = "loading";
     this._expandedTechniqueIds = new Set();
     this._techniqueLinksByFindingId = new Map();
+    // Everything in flight belongs to the previous generation from here on, and _loadNextPage's own
+    // finally leaves _loadingMore alone once it sees that, so clearing it here is what lets the new
+    // load start at all. Without this line the call below returns at its first line, the new filter
+    // is never requested, and the older response paints its rows into the list just emptied above --
+    // the screen then shows every finding under a filter it draws as pressed, and nothing fetches
+    // again (task THE-FILTER-SURVIVES-THE-LOAD-IN-FLIGHT).
+    this._generation += 1;
+    this._loadingMore = false;
     this._pager = api.listFindings(this.engagementId, this._currentFilters());
     this._loadNextPage();
   }
@@ -419,8 +431,12 @@ export class PeartFindingsList extends BaseElement {
   async _loadNextPage() {
     if (!this._pager || this._loadingMore) return;
     this._loadingMore = true;
+    // Read before the await and compared after it: between the two, a filter change may have
+    // replaced the pager, and every write below would then be the old list overwriting the new one.
+    const generation = this._generation;
     try {
       const { value, done } = await this._pager.next();
+      if (generation !== this._generation) return;
       if (done) {
         this._hasMore = false;
         if (this._items.length === 0) this._status = "empty";
@@ -430,10 +446,13 @@ export class PeartFindingsList extends BaseElement {
       this._hasMore = value.hasMore;
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch (err) {
+      if (generation !== this._generation) return;
       this._status = "error";
       this._errorMessage = api.apiErrorMessage(err, this.t("findingsList.loadError"));
     } finally {
-      this._loadingMore = false;
+      // Only the current generation owns the flag: an overtaken load clearing it would let a stray
+      // scroll start a second page while the load that replaced it is still running.
+      if (generation === this._generation) this._loadingMore = false;
     }
   }
 
