@@ -239,6 +239,20 @@ func TestFindingsHeaderRollupIgnoresTheFilters(t *testing.T) {
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
 		WaitFor("the header's own count to appear", waitForHeaderRollupExpr),
 		chromedp.Evaluate(headerRollupExpr, &before),
+		// The list loads separately from the header, and nothing above waits for it: the header's
+		// own count lands first, from its own request, and the rows arrive after. Clicking a filter
+		// while the unfiltered load is still in flight is therefore something this test could do by
+		// accident, and that is a race between two loads rather than the thing it means to measure.
+		//
+		// Added to find out whether that race is what has been failing here (task
+		// THE-FILTER-SURVIVES-THE-LOAD-IN-FLIGHT, step 1). It is a measurement, not a fix: if the
+		// product discards a stale response correctly, this wait changes nothing, and if it does not,
+		// this wait is the difference between a test that happens to pass and one that tests the
+		// filter.
+		WaitFor("the three unfiltered findings on screen before any filter is applied", `(() => {
+			const rows = document.querySelectorAll(".peart-findings-overview-row").length;
+			return {done: rows === 3, seen: {rows: rows, metric: `+headerRollupMetricExpr+`}};
+		})()`),
 		// Filter down to Low alone: one of the three findings, and one severity.
 		// With no severity chosen every severity shows, and clicking one narrows to it -- so one click
 		// on Low is the whole filter, not four clicks turning the others off.
