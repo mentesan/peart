@@ -124,10 +124,18 @@ export class PeartImportFindings extends BaseElement {
     }
     this._findingsStatus = "loading";
     try {
-      this._findings = await api.collectAllPages(api.listFindings(sourceEngagementId));
-      this._selectedIds = new Set(this._findings.map((f) => f.id));
-      this._findingsStatus = this._findings.length === 0 ? "empty" : "ready";
+      const findings = await api.collectAllPages(api.listFindings(sourceEngagementId));
+      // _sourceEngagementId is this read's own freshness key, written above before the fetch and
+      // moved by every later pick. A list that arrives for a source no longer chosen must not land:
+      // _selectedIds is seeded from it and is exactly what the import button sends, so the late
+      // answer would offer the wrong engagement's findings already ticked
+      // (task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE).
+      if (sourceEngagementId !== this._sourceEngagementId) return;
+      this._findings = findings;
+      this._selectedIds = new Set(findings.map((f) => f.id));
+      this._findingsStatus = findings.length === 0 ? "empty" : "ready";
     } catch (err) {
+      if (sourceEngagementId !== this._sourceEngagementId) return;
       this._findingsStatus = "error";
       this._error = api.apiErrorMessage(err, this.t("importFindings.findingsLoadError"));
     }

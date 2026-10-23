@@ -177,6 +177,12 @@ export class PeartFindingEditor extends BaseElement {
     // loaded this one" that survives independently of the findingId property itself, which by the
     // time willUpdate runs already holds the new value.
     this._loadedFindingId = "";
+    // _loadSeq is which _load is the current one, and it is deliberately NOT _loadedFindingId.
+    // That field is the lock accounting: willUpdate and the two release paths read it to know whose
+    // lock this element may still hold, and it is written before the fetch for exactly that reason.
+    // Overloading it as a freshness key would couple two meanings and put the lock release at the
+    // mercy of a response that arrived late (task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE).
+    this._loadSeq = 0;
     /**
      * The techniques this finding satisfies, in the finding's own order: _links[0] is the primary
      * one, whose tab holds the editable field -- the finding's own content. The rest are references.
@@ -552,13 +558,22 @@ export class PeartFindingEditor extends BaseElement {
       this._errorMessage = this.t("findingEditor.noneSelected");
       return;
     }
+    // Taken before anything is awaited and compared after every one of them: willUpdate changes
+    // findingId and calls this again, so a response that resolves after that switch describes a
+    // finding the element is no longer showing. Writing it would put finding A's content on screen
+    // under finding B's id, and _save sends this.findingId with a body built from _finding, so the
+    // next save would write A's text into B.
+    const seq = ++this._loadSeq;
     this._loadedFindingId = this.findingId;
     this._status = "loading";
     try {
-      this._finding = await api.getFinding(this.findingId);
-      this._curatedMappings = this._finding.mappings ?? [];
+      const finding = await api.getFinding(this.findingId);
+      if (seq !== this._loadSeq) return;
+      this._finding = finding;
+      this._curatedMappings = finding.mappings ?? [];
       this._status = "ready";
     } catch (err) {
+      if (seq !== this._loadSeq) return;
       this._status = "error";
       this._errorMessage = api.apiErrorMessage(err, this.t("findingEditor.loadError"));
       return;
@@ -571,6 +586,9 @@ export class PeartFindingEditor extends BaseElement {
     // depends on its links, and the links are not known yet at this point -- _onLinksChanged is what
     // has them, always fires, and is where this is read. Loading here as well meant reading once
     // against an empty link list and again against the real one.
+    // Checked again here, not only above: _resolveOriginTestCase awaits, and _startEditing acquires
+    // a lock and seeds the form from _finding, which a superseded load must never do.
+    if (seq !== this._loadSeq) return;
     if (this.autoEdit && !this._autoEditDone) {
       this._autoEditDone = true;
       await this._startEditing();
