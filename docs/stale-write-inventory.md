@@ -78,7 +78,7 @@ Estes três não apenas mostram o errado: eles deixam o usuário agir sobre o er
 | # | arquivo | método | estado escrito | chave de atualidade | sequência | alcançável |
 |---|---|---|---|---|---|---|
 | 1 | `finding-editor.js:549` | `_load` | `_finding`, `_curatedMappings`, `_status` | `findingId` | Trocar de achado no drawer enquanto o `getFinding` do primeiro está em voo, e a resposta antiga chega depois. | sim |
-| 2 | `engagement-panel.js:254` | `_toggleFrameworks` | `_expandedFrameworkIds` | `engagementId` (o campo `_expandedEngagementId` já existe) | Expandir os frameworks do engajamento A e expandir os de B antes de A chegar. | sim |
+| 2 | `engagement-panel.js:254` | `_toggleFrameworks` | `_expandedFrameworkIds` | `engagementId` (o campo `_expandedEngagementId` já existe) | Expandir os frameworks do engajamento A e expandir os de B antes de A chegar. | **não: ver a correção abaixo** |
 | 3 | `import-findings.js:115` | `_selectSource` | `_findings`, `_selectedIds`, `_findingsStatus` | `sourceEngagementId` | Trocar o engajamento de origem no `select` duas vezes antes da primeira lista chegar. | sim |
 
 O porquê da integridade em cada um. No 1, `_save` usa `this.findingId` e o formulário é semeado de
@@ -86,6 +86,20 @@ O porquê da integridade em cada um. No 1, `_save` usa `this.findingId` e o form
 conteúdo do achado A dentro do achado B. No 2, `_toggleFrameworkChecked` e `_saveFrameworks` operam
 sobre `_expandedFrameworkIds`, então o conjunto adotado de A seria gravado em B. No 3, `_selectedIds`
 nasce marcando tudo que chegou, e é o que o botão de importar consome.
+
+#### Correção de 23/10/2026: o sítio 2 não é alcançável
+
+Escrito na etapa 2a, ao tentar escrever o teste dele. O defeito existe no código como descrito, mas
+`peart-engagement-panel` está aposentado e montado em página nenhuma: `web/js/pages/index.js:19` diz
+"still in the tree, no longer mounted anywhere", e nenhum `.html` o referencia. A UI de adoção de
+frameworks migrou para `engagement.html`.
+
+O substituto vivo, `engagement-detail.js:291` `_loadEngagementFrameworks`, é chamado uma vez do
+`connectedCallback` e chaveado pelo engajamento da própria página, então continua fora do inventário
+pelo refinamento da condição 3, corretamente.
+
+Consequência: a guarda chegou a ser escrita e foi revertida, porque guarda em código morto não tem
+teste que a prove. O que a situação pede é decidir sobre o elemento aposentado, não guardá-lo.
 
 ### Escrita atrasada que decide uma leitura posterior
 
