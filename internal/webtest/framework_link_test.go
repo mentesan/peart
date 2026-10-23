@@ -8,13 +8,89 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/browserrun"
 )
+
+// frameworkListReads counts the list reads peart-framework-list makes, started and finished, which
+// is one of the two halves the failure below needs in order to say anything. /frameworks/bundled is
+// excluded deliberately: it fills a different table and answering it says nothing about the list.
+//
+// Counted from the Go side rather than asked of the page, because the page cannot report a request
+// that never came back, and "started but never finished" is one of the outcomes to tell apart.
+type frameworkListReads struct {
+	mu       sync.Mutex
+	started  map[network.RequestID]bool
+	finished map[network.RequestID]bool
+}
+
+func watchFrameworkListReads(ctx context.Context) *frameworkListReads {
+	r := &frameworkListReads{started: map[network.RequestID]bool{}, finished: map[network.RequestID]bool{}}
+	isListRead := func(url string) bool {
+		return strings.Contains(url, "/api/v1/frameworks") && !strings.Contains(url, "/frameworks/bundled")
+	}
+	chromedp.ListenTarget(ctx, func(ev any) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		switch e := ev.(type) {
+		case *network.EventRequestWillBeSent:
+			if e.Request.Method == "GET" && isListRead(e.Request.URL) {
+				r.started[e.RequestID] = true
+			}
+		case *network.EventLoadingFinished:
+			if r.started[e.RequestID] {
+				r.finished[e.RequestID] = true
+			}
+		case *network.EventLoadingFailed:
+			if r.started[e.RequestID] {
+				r.finished[e.RequestID] = true
+			}
+		}
+	})
+	return r
+}
+
+func (r *frameworkListReads) counts() (started, finished int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.started), len(r.finished)
+}
+
+// frameworkListStateExpr reads, in one round trip taken beside the assertion's own, what the page
+// held at that moment.
+//
+// inElement and inRows are the pair that decides, and they are the reason this exists: the name
+// present somewhere in the element but absent from the rows means the answer arrived and something
+// replaced it, while absent from both means it never arrived. Those are different defects and the
+// old failure message ("does not contain the imported catalogue", plus the HTML) separated neither,
+// which is why three attempts at a diagnosis went nowhere (task
+// THE-IMPORT-FAILURE-SAYS-WHAT-THE-PAGE-HELD).
+const frameworkListStateExpr = `(() => {
+	const host = document.querySelector("peart-framework-list");
+	const rows = Array.from(document.querySelectorAll(` + "`" + frameworkRowsSel + "`" + `));
+	return {
+		status: host ? host._status : "(no element)",
+		items: host ? host._items.length : -1,
+		rows: rows.length,
+		inElement: !!host && host.textContent.includes("Test Catalogue"),
+		inRows: rows.some((row) => row.textContent.includes("Test Catalogue")),
+	};
+})()`
+
+// frameworkListState is what frameworkListStateExpr returns.
+type frameworkListState struct {
+	Status    string `json:"status"`
+	Items     int    `json:"items"`
+	Rows      int    `json:"rows"`
+	InElement bool   `json:"inElement"`
+	InRows    bool   `json:"inRows"`
+}
 
 // minimalCatalogueYAML is internal/framework's own minimalValidCatalogue (import_test.go): the
 // smallest file the real importer accepts, reused here rather than duplicated so this test proves
@@ -81,7 +157,10 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
 
+	listReads := watchFrameworkListReads(ctx)
+
 	var frameworkListHTML string
+	var listState frameworkListState
 	if err := browserrun.Run(ctx,
 		DesktopViewport(),
 		ClickWhenStill(`a[href="/frameworks.html"]`),
@@ -95,11 +174,24 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		// catalogue's own name is what actually waits for this specific import to land.
 		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Test Catalogue")`, nil),
 		chromedp.OuterHTML("peart-framework-list", &frameworkListHTML, chromedp.ByQuery),
+		// Read beside the assertion's own read and never only on failure: taken later it would
+		// describe a different moment from the one that failed, which is the mistake that makes a
+		// dump reassuring and useless.
+		chromedp.Evaluate(frameworkListStateExpr, &listState),
 	); err != nil {
 		t.Fatalf("chromedp.Run (import catalogue): %v", err)
 	}
 	if !strings.Contains(frameworkListHTML, "Test Catalogue") {
-		t.Fatalf("framework list does not contain the imported catalogue:\n%s", frameworkListHTML)
+		started, finished := listReads.counts()
+		t.Fatalf("framework list does not contain the imported catalogue.\n"+
+			"At that same moment the page held: _status=%q, _items.length=%d, %d row(s) rendered;"+
+			" the name was %t in the element and %t in the rows.\n"+
+			"GET /frameworks (the list read, bundled excluded): %d started, %d finished.\n"+
+			"Reading those two together: in the element but not in the rows means the answer arrived"+
+			" and something replaced it; absent from both means it never arrived; started > finished"+
+			" means one was still in flight.\n%s",
+			listState.Status, listState.Items, listState.Rows, listState.InElement, listState.InRows,
+			started, finished, frameworkListHTML)
 	}
 
 	// Task PAINEL: the framework checklist moved from PeartEngagementPanel's own per-row toggle to
