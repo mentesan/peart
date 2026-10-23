@@ -244,11 +244,15 @@ func TestFindingsHeaderRollupIgnoresTheFilters(t *testing.T) {
 		// while the unfiltered load is still in flight is therefore something this test could do by
 		// accident, and that is a race between two loads rather than the thing it means to measure.
 		//
-		// Added to find out whether that race is what has been failing here (task
-		// THE-FILTER-SURVIVES-THE-LOAD-IN-FLIGHT, step 1). It is a measurement, not a fix: if the
-		// product discards a stale response correctly, this wait changes nothing, and if it does not,
-		// this wait is the difference between a test that happens to pass and one that tests the
-		// filter.
+		// This wait went in as a measurement, and the measurement closed against it (task
+		// THE-FILTER-SURVIVES-THE-LOAD-IN-FLIGHT, step 1 then step 2). With the generation guard
+		// removed from findings-list.js, this test passes and only TestTheFilterSurvivesAListLoadInFlight
+		// fails. So the wait closes the window rather than exposing what is behind it, and this test
+		// no longer detects the defect that revealed it. The guard is proved over there, by a test
+		// that holds the list read open at the network layer instead of hoping to catch it in flight.
+		//
+		// Removing this wait would not give that coverage back. It would give back a test whose
+		// outcome depends on which of two loads lands first, which is what it was.
 		WaitFor("the three unfiltered findings on screen before any filter is applied", `(() => {
 			const rows = document.querySelectorAll(".peart-findings-overview-row").length;
 			return {done: rows === 3, seen: {rows: rows, metric: `+headerRollupMetricExpr+`}};
