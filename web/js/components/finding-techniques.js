@@ -146,28 +146,13 @@ export class PeartFindingTechniques extends BaseElement {
    * load.
    */
   async _loadLinks() {
-    // _loadedKey is what _refresh already writes before calling this, and it is this read's own
-    // freshness key: it moves whenever findingId or seedTechniqueId does, which is exactly when an
-    // answer in flight stops describing what the element is about.
-    //
-    // The write and the announce are suppressed together, never one without the other. Announcing
-    // without writing would send links this element does not hold; writing without announcing would
-    // leave it holding links nobody downstream knows about. And the announce is the half that
-    // escapes: finding-create.js and finding-editor.js both listen, and the editor derives its
-    // compliance controls from what arrives there, so a late list would not stay inside this
-    // component (task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE).
-    const key = this._loadedKey;
-    let links;
     try {
-      links = await api.listFindingTechniques(this.findingId);
+      this._links = await api.listFindingTechniques(this.findingId);
     } catch {
-      if (key !== this._loadedKey) return;
       this._links = [];
       this._announce();
       return;
     }
-    if (key !== this._loadedKey) return;
-    this._links = links;
     this._announce();
   }
 

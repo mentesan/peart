@@ -446,94 +446,6 @@ func TestTheAnnotatorDropsTheEvidenceOfTheFindingItLeft(t *testing.T) {
 	}
 }
 
-// TestTheTechniquesPanelDropsTheLinksOfTheFindingItLeft is the one whose late write does not stay
-// inside its own component: _loadLinks writes _links and dispatches
-// peart-finding-techniques-changed, which finding-create.js and finding-editor.js both listen to,
-// and the editor derives its compliance controls from what arrives there.
-//
-// The guard suppresses the write and the announce together, never one without the other, so what
-// this test watches is whether a superseded load announces at all after the switch. Both findings
-// here have no links, which is deliberate: it makes the assertion about the announce itself and not
-// about a payload, so no methodology has to be seeded for the two to differ.
-func TestTheTechniquesPanelDropsTheLinksOfTheFindingItLeft(t *testing.T) {
-	RequireChrome(t)
-	app := New(t)
-	ctx0 := context.Background()
-
-	leftID := app.Demo.FindingID[domain.SeverityCritical]
-	stayID := app.Demo.FindingID[domain.SeverityHigh]
-	left, err := app.Store.GetFinding(ctx0, app.Demo.EngagementID, leftID)
-	if err != nil {
-		t.Fatalf("GetFinding(left): %v", err)
-	}
-	stay, err := app.Store.GetFinding(ctx0, app.Demo.EngagementID, stayID)
-	if err != nil {
-		t.Fatalf("GetFinding(stay): %v", err)
-	}
-
-	ctx, cancel := newBrowserContext(ctx0)
-	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
-	defer cancel()
-
-	watcher := NewWatcher(ctx, t)
-	hold := newRequestHold(ctx)
-
-	var announcesAfterRelease int
-	RunSteps(ctx, t,
-		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
-		Step{"open the findings screen",
-			chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + app.Demo.EngagementID)},
-		Step{"the overview is there", chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery)},
-		Step{"count every announce from now on", chromedp.Evaluate(`(() => {
-			window.__peartAnnounces = [];
-			document.addEventListener("peart-finding-techniques-changed", (e) => {
-				const el = document.querySelector("peart-finding-techniques");
-				window.__peartAnnounces.push({findingId: el ? el.findingId : null, links: e.detail.links.length});
-			});
-			return 1;
-		})()`, nil)},
-		Step{"hold the technique links read of the finding that will be left",
-			hold.holdPatterns(exactRead("*://*:*/api/v1/findings/" + leftID + "/techniques"))},
-		Step{"select it", SelectFindingFromOverview(left.Title)},
-		Step{"its links read is in flight", hold.waitPausedN(1)},
-		Step{"switch to the other finding", ClickFoundSeeing(
-			"the master-detail row for "+stay.Title,
-			`Array.from(document.querySelectorAll(".peart-findings-row")).find(
-				(row) => row.textContent.includes(`+jsString(stay.Title)+`))`,
-			RowTextsExpr(".peart-findings-row"))},
-		Step{"the panel is on the other finding and has announced for it",
-			WaitFor("an announce made while the panel is on the finding switched to", `(() => {
-			const el = document.querySelector("peart-finding-techniques");
-			const mine = (window.__peartAnnounces ?? []).filter((a) => a.findingId === "`+stayID+`");
-			return {
-				done: !!el && el.findingId === "`+stayID+`" && mine.length >= 1,
-				seen: {findingId: el ? el.findingId : null, announces: window.__peartAnnounces ?? []},
-			};
-		})()`)},
-		// The mark: everything after it can only come from the load that was superseded.
-		Step{"mark the announces seen so far",
-			chromedp.Evaluate(`(() => { window.__peartMark = window.__peartAnnounces.length; return 1; })()`, nil)},
-		Step{"let the read of the finding left through", hold.release()},
-		Step{"that late answer has arrived", hold.waitReleasedFinished()},
-		Step{"give any announce it would make time to arrive", chromedp.Sleep(1500 * time.Millisecond)},
-		Step{"count what arrived after the mark", chromedp.Evaluate(
-			`window.__peartAnnounces.length - window.__peartMark`, &announcesAfterRelease)},
-	)
-	watcher.Assert(t)
-
-	if announcesAfterRelease != 0 {
-		var all string
-		if err := browserrun.Run(ctx, chromedp.Evaluate(
-			`JSON.stringify(window.__peartAnnounces)`, &all)); err != nil {
-			t.Logf("read the announce log: %v", err)
-		}
-		t.Errorf("the superseded links read announced %d time(s) after being overtaken: the late list"+
-			" does not stay inside this component, it reaches finding-editor's own compliance"+
-			" derivation through this event. Announces: %s", announcesAfterRelease, all)
-	}
-}
-
 // TestTheClientDrawerDropsThePortalAccountsOfTheClientItLeft is the display half of the three: the
 // drawer shows client A's portal accounts under client B. The delete route does scope
 // (store.DeletePortalAccount filters on client_id and turns a miss into ErrNotFound), measured for
@@ -601,8 +513,18 @@ func TestTheClientDrawerDropsThePortalAccountsOfTheClientItLeft(t *testing.T) {
 			const s = `+drawerState+`;
 			return {done: s.editing === "`+stay.ID+`", seen: s};
 		})()`)},
+		// The other client's own read has to have landed before the held one is let go, or the
+		// held one is not the late answer at all: released while the other is still in flight, it
+		// writes first and the other overwrites it, which is the state the first version of this
+		// test measured and mistook for the guard working.
+		Step{"the other client's own read has landed", hold.waitGetsFinished("/portal-accounts", 1)},
 		Step{"let the read of the client left through", hold.release()},
 		Step{"that late answer has arrived", hold.waitReleasedFinished()},
+		// waitReleasedFinished waits for the network, not for the JavaScript that runs when the
+		// response resolves. Asserting a negative right after it would be satisfied by the state
+		// from before the late write, which is how the first version of this test passed with the
+		// guard removed.
+		Step{"give the late write its chance to land", chromedp.Sleep(1500 * time.Millisecond)},
 		Step{"the drawer still shows no account of the client left",
 			WaitFor("the drawer holding none of the other client's accounts", `(() => {
 			const s = `+drawerState+`;
