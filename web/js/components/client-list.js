@@ -529,8 +529,18 @@ export class PeartClientList extends BaseElement {
   async _loadPortalAccounts(clientId) {
     try {
       const page = await api.listPortalAccounts(clientId);
+      // _editingId is which client's drawer is open, which is this read's own freshness key: it
+      // moves when another client's drawer is opened and clears when one is closed. Without the
+      // comparison, client A's portal accounts land in client B's drawer, and the actions there
+      // send this._editingId with an account id taken from the list. The delete route does scope
+      // (store.DeletePortalAccount filters on client_id and turns a miss into ErrNotFound), so the
+      // worst case is a confusing refusal rather than the wrong client losing an account, which is
+      // why this site is a display defect and not an integrity one
+      // (task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE).
+      if (clientId !== this._editingId) return;
       this._portalAccounts = page.items;
     } catch (err) {
+      if (clientId !== this._editingId) return;
       this._portalAccounts = [];
       this._portalError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }

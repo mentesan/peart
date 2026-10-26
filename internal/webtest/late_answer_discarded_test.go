@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
@@ -338,4 +340,277 @@ func mustFindingIDs(t *testing.T, app *App, engagementID string) map[string]bool
 		ids[f.ID] = true
 	}
 	return ids
+}
+
+// TestTheAnnotatorDropsTheEvidenceOfTheFindingItLeft is the worst of the eleven the inventory left,
+// because the list it paints is where the actions take their target from: updateEvidence(item.id),
+// deleteEvidence(item.id) and setEvidenceAnnotation(this._selectedId, ...) all read the rendered
+// list. Finding A's evidence landing under finding B meant a click annotated or deleted evidence
+// belonging to a finding nobody was looking at.
+func TestTheAnnotatorDropsTheEvidenceOfTheFindingItLeft(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx0 := context.Background()
+
+	leftID := app.Demo.FindingID[domain.SeverityCritical]
+	stayID := app.Demo.FindingID[domain.SeverityHigh]
+	leftEvidence := []string{
+		app.SeedEvidence(t, leftID, "left-one.png", 8, 8).ID,
+		app.SeedEvidence(t, leftID, "left-two.png", 8, 8).ID,
+	}
+	stayEvidence := app.SeedEvidence(t, stayID, "stay-only.png", 8, 8).ID
+
+	left, err := app.Store.GetFinding(ctx0, app.Demo.EngagementID, leftID)
+	if err != nil {
+		t.Fatalf("GetFinding(left): %v", err)
+	}
+	stay, err := app.Store.GetFinding(ctx0, app.Demo.EngagementID, stayID)
+	if err != nil {
+		t.Fatalf("GetFinding(stay): %v", err)
+	}
+
+	ctx, cancel := newBrowserContext(ctx0)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := newRequestHold(ctx)
+	writes := recordWrites(ctx)
+
+	annotatorOn := func(id string, items int) string {
+		return `(() => {
+			const el = document.querySelector("peart-evidence-annotator");
+			return {
+				done: !!el && el.findingId === "` + id + `" && el._items.length === ` + strconv.Itoa(items) + `,
+				seen: {
+					findingId: el ? el.findingId : null,
+					items: el ? el._items.map((i) => i.id) : null,
+					status: el ? el._status : null,
+				},
+			};
+		})()`
+	}
+
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the findings screen",
+			chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + app.Demo.EngagementID)},
+		Step{"the overview is there", chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery)},
+		Step{"hold the evidence read of the finding that will be left",
+			hold.holdPatterns(exactRead("*://*:*/api/v1/findings/" + leftID + "/evidence"))},
+		Step{"select it", SelectFindingFromOverview(left.Title)},
+		Step{"its evidence read is in flight", hold.waitPausedN(1)},
+		Step{"switch to the other finding", ClickFoundSeeing(
+			"the master-detail row for "+stay.Title,
+			`Array.from(document.querySelectorAll(".peart-findings-row")).find(
+				(row) => row.textContent.includes(`+jsString(stay.Title)+`))`,
+			RowTextsExpr(".peart-findings-row"))},
+		Step{"the annotator is showing the other finding's own evidence",
+			WaitFor("the annotator on the finding switched to", annotatorOn(stayID, 1))},
+		Step{"let the read of the finding left through", hold.release()},
+		Step{"that late answer has arrived", hold.waitReleasedFinished()},
+		Step{"the annotator still shows only the other finding's evidence",
+			WaitFor("the annotator still on the finding switched to, after the late answer landed",
+				annotatorOn(stayID, 1))},
+		// Past the screen and into the action, which is what makes this site the worst of the eleven.
+		Step{"enter edit mode", ClickWhenStill(".peart-finding-edit")},
+		// The annotator is mounted collapsed by findings-list, so the per-item actions are not in
+		// the DOM until its own disclosure is opened.
+		Step{"open the evidence section", ClickWhenStill(evidenceHeadingToggle)},
+		Step{"its items are listed", chromedp.WaitVisible(".peart-evidence-delete", chromedp.ByQuery)},
+		Step{"accept the delete confirmation without a dialog",
+			chromedp.Evaluate(`window.confirm = () => true; 1`, nil)},
+		Step{"delete the evidence the screen offers", ClickWhenStill(".peart-evidence-delete")},
+		Step{"the delete landed", WaitFor("the annotator to hold no evidence", `(() => {
+			const el = document.querySelector("peart-evidence-annotator");
+			return {done: !!el && el._items.length === 0, seen: {items: el ? el._items.map((i) => i.id) : null}};
+		})()`)},
+	)
+	watcher.Assert(t)
+
+	deletes := writes.matching("DELETE", "/api/v1/evidence/")
+	if len(deletes) != 1 {
+		t.Fatalf("the page sent %d DELETE(s) to /evidence/, want exactly 1: %+v", len(deletes), deletes)
+	}
+	target := deletes[0].URL
+	for _, id := range leftEvidence {
+		if strings.HasSuffix(target, "/evidence/"+id) {
+			t.Errorf("the delete went to %s, which is evidence of the finding that was left: the"+
+				" annotator was offering one finding's evidence under another one's id", target)
+		}
+	}
+	if !strings.HasSuffix(target, "/evidence/"+stayEvidence) {
+		t.Errorf("the delete went to %s, want the one piece of evidence belonging to the finding on"+
+			" screen, /evidence/%s", target, stayEvidence)
+	}
+}
+
+// TestTheTechniquesPanelDropsTheLinksOfTheFindingItLeft is the one whose late write does not stay
+// inside its own component: _loadLinks writes _links and dispatches
+// peart-finding-techniques-changed, which finding-create.js and finding-editor.js both listen to,
+// and the editor derives its compliance controls from what arrives there.
+//
+// The guard suppresses the write and the announce together, never one without the other, so what
+// this test watches is whether a superseded load announces at all after the switch. Both findings
+// here have no links, which is deliberate: it makes the assertion about the announce itself and not
+// about a payload, so no methodology has to be seeded for the two to differ.
+func TestTheTechniquesPanelDropsTheLinksOfTheFindingItLeft(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx0 := context.Background()
+
+	leftID := app.Demo.FindingID[domain.SeverityCritical]
+	stayID := app.Demo.FindingID[domain.SeverityHigh]
+	left, err := app.Store.GetFinding(ctx0, app.Demo.EngagementID, leftID)
+	if err != nil {
+		t.Fatalf("GetFinding(left): %v", err)
+	}
+	stay, err := app.Store.GetFinding(ctx0, app.Demo.EngagementID, stayID)
+	if err != nil {
+		t.Fatalf("GetFinding(stay): %v", err)
+	}
+
+	ctx, cancel := newBrowserContext(ctx0)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := newRequestHold(ctx)
+
+	var announcesAfterRelease int
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the findings screen",
+			chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + app.Demo.EngagementID)},
+		Step{"the overview is there", chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery)},
+		Step{"count every announce from now on", chromedp.Evaluate(`(() => {
+			window.__peartAnnounces = [];
+			document.addEventListener("peart-finding-techniques-changed", (e) => {
+				const el = document.querySelector("peart-finding-techniques");
+				window.__peartAnnounces.push({findingId: el ? el.findingId : null, links: e.detail.links.length});
+			});
+			return 1;
+		})()`, nil)},
+		Step{"hold the technique links read of the finding that will be left",
+			hold.holdPatterns(exactRead("*://*:*/api/v1/findings/" + leftID + "/techniques"))},
+		Step{"select it", SelectFindingFromOverview(left.Title)},
+		Step{"its links read is in flight", hold.waitPausedN(1)},
+		Step{"switch to the other finding", ClickFoundSeeing(
+			"the master-detail row for "+stay.Title,
+			`Array.from(document.querySelectorAll(".peart-findings-row")).find(
+				(row) => row.textContent.includes(`+jsString(stay.Title)+`))`,
+			RowTextsExpr(".peart-findings-row"))},
+		Step{"the panel is on the other finding and has announced for it",
+			WaitFor("an announce made while the panel is on the finding switched to", `(() => {
+			const el = document.querySelector("peart-finding-techniques");
+			const mine = (window.__peartAnnounces ?? []).filter((a) => a.findingId === "`+stayID+`");
+			return {
+				done: !!el && el.findingId === "`+stayID+`" && mine.length >= 1,
+				seen: {findingId: el ? el.findingId : null, announces: window.__peartAnnounces ?? []},
+			};
+		})()`)},
+		// The mark: everything after it can only come from the load that was superseded.
+		Step{"mark the announces seen so far",
+			chromedp.Evaluate(`(() => { window.__peartMark = window.__peartAnnounces.length; return 1; })()`, nil)},
+		Step{"let the read of the finding left through", hold.release()},
+		Step{"that late answer has arrived", hold.waitReleasedFinished()},
+		Step{"give any announce it would make time to arrive", chromedp.Sleep(1500 * time.Millisecond)},
+		Step{"count what arrived after the mark", chromedp.Evaluate(
+			`window.__peartAnnounces.length - window.__peartMark`, &announcesAfterRelease)},
+	)
+	watcher.Assert(t)
+
+	if announcesAfterRelease != 0 {
+		var all string
+		if err := browserrun.Run(ctx, chromedp.Evaluate(
+			`JSON.stringify(window.__peartAnnounces)`, &all)); err != nil {
+			t.Logf("read the announce log: %v", err)
+		}
+		t.Errorf("the superseded links read announced %d time(s) after being overtaken: the late list"+
+			" does not stay inside this component, it reaches finding-editor's own compliance"+
+			" derivation through this event. Announces: %s", announcesAfterRelease, all)
+	}
+}
+
+// TestTheClientDrawerDropsThePortalAccountsOfTheClientItLeft is the display half of the three: the
+// drawer shows client A's portal accounts under client B. The delete route does scope
+// (store.DeletePortalAccount filters on client_id and turns a miss into ErrNotFound), measured for
+// this task, so the worst case is a refusal the operator cannot explain rather than the wrong
+// client losing an account.
+func TestTheClientDrawerDropsThePortalAccountsOfTheClientItLeft(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx0 := context.Background()
+
+	left, err := app.Store.CreateClient(ctx0, store.ClientInput{
+		LegalName: "Cliente Deixado S.A.", DisplayName: "Cliente Deixado",
+	})
+	if err != nil {
+		t.Fatalf("CreateClient(left): %v", err)
+	}
+	stay, err := app.Store.CreateClient(ctx0, store.ClientInput{
+		LegalName: "Cliente Escolhido S.A.", DisplayName: "Cliente Escolhido",
+	})
+	if err != nil {
+		t.Fatalf("CreateClient(stay): %v", err)
+	}
+	leftAccount, err := app.Store.CreatePortalAccount(ctx0, store.AdminActor(app.Demo.Admin.UserID),
+		"deixado@example.com", "Conta Do Deixado", left.ID, "placeholder-hash", "token-hash",
+		time.Now().UTC().Add(48*time.Hour))
+	if err != nil {
+		t.Fatalf("CreatePortalAccount(left): %v", err)
+	}
+
+	ctx, cancel := newBrowserContext(ctx0)
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := newRequestHold(ctx)
+
+	openEdit := func(name string) chromedp.Action {
+		return ClickFoundSeeing("the edit button of the client row for "+name,
+			`Array.from(document.querySelectorAll("peart-client-list tbody tr")).find(
+				(row) => row.textContent.includes(`+jsString(name)+`))
+				?.querySelector(".peart-user-row-actions button")`,
+			RowTextsExpr("peart-client-list tbody tr"))
+	}
+	drawerState := `(() => {
+		const el = document.querySelector("peart-client-list");
+		return {editing: el ? el._editingId : null, accounts: el ? el._portalAccounts.map((a) => a.id) : null};
+	})()`
+
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the clients screen", chromedp.Navigate(app.BaseURL() + "/clients.html")},
+		Step{"the client table is there", chromedp.WaitVisible("peart-client-list tbody tr", chromedp.ByQuery)},
+		Step{"hold the portal-accounts read of the client that will be left",
+			hold.holdPatterns(exactRead("*://*:*/api/v1/clients/" + left.ID + "/portal-accounts"))},
+		// Not "open then close": _openEditDrawer awaits this very read before calling showModal, so
+		// holding it keeps that drawer shut. The supersession a user really produces is simpler --
+		// the row buttons stay live while nothing is open, so pressing the second client's Edit
+		// before the first one's read comes back is one ordinary double click apart.
+		Step{"press Edit on the client that will be left", openEdit("Cliente Deixado")},
+		Step{"its portal-accounts read is in flight", hold.waitPausedN(1)},
+		Step{"press Edit on the other client", openEdit("Cliente Escolhido")},
+		Step{"the drawer is on the other client",
+			WaitFor("the drawer editing the client switched to", `(() => {
+			const s = `+drawerState+`;
+			return {done: s.editing === "`+stay.ID+`", seen: s};
+		})()`)},
+		Step{"let the read of the client left through", hold.release()},
+		Step{"that late answer has arrived", hold.waitReleasedFinished()},
+		Step{"the drawer still shows no account of the client left",
+			WaitFor("the drawer holding none of the other client's accounts", `(() => {
+			const s = `+drawerState+`;
+			return {
+				done: s.editing === "`+stay.ID+`" && !(s.accounts ?? []).includes("`+leftAccount+`"),
+				seen: s,
+			};
+		})()`)},
+	)
+	watcher.Assert(t)
 }

@@ -261,12 +261,25 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this._errorMessage = this.t("findingEditor.noneSelected");
       return;
     }
+    // _loadedFindingId, read back after the await, is this read's own freshness key. It is written
+    // just above for the reason that comment gives, and it carries nothing else: _followFindingId is
+    // its only other reader and uses it for the same question, which finding this element loaded.
+    //
+    // Without the comparison, the list of the finding just left lands under the finding now shown,
+    // and the actions here take their target from that list: updateEvidence(item.id),
+    // deleteEvidence(item.id), and setEvidenceAnnotation(this._selectedId, ...). A click would then
+    // annotate or delete evidence belonging to a finding nobody is looking at
+    // (task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE).
+    const loading = this._loadedFindingId;
     this._status = "loading";
     try {
-      this._items = await api.listEvidence(this.findingId);
+      const items = await api.listEvidence(this.findingId);
+      if (loading !== this._loadedFindingId) return;
+      this._items = items;
       this._status = "ready";
       this._announceItems();
     } catch (err) {
+      if (loading !== this._loadedFindingId) return;
       this._status = "error";
       this._errorMessage = api.apiErrorMessage(err, this.t("evidenceAnnotator.loadError"));
     }
