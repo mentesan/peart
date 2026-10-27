@@ -38,8 +38,8 @@ func TestActingOnANotificationMarksItSeen(t *testing.T) {
 	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
-		chromedp.Evaluate(notificationsLoadedExpr(2), &loaded, awaitPromise),
-		chromedp.Evaluate(badgePresentExpr(true), &badgeBefore, awaitPromise),
+		notificationsLoaded(2, &loaded),
+		badgePresent(true, &badgeBefore),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
@@ -79,8 +79,8 @@ func TestActingOnANotificationMarksItSeen(t *testing.T) {
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		// The same two rows come back from the server, so "no badge" only means the watermark
 		// survived once they are back: read before that, it is the empty list talking.
-		chromedp.Evaluate(notificationsLoadedExpr(2), &loadedAgain, awaitPromise),
-		chromedp.Evaluate(badgePresentExpr(false), &badgeAfter, awaitPromise),
+		notificationsLoaded(2, &loadedAgain),
+		badgePresent(false, &badgeAfter),
 	); err != nil {
 		t.Fatalf("chromedp.Run (back to the portal): %v", err)
 	}
@@ -115,7 +115,7 @@ func TestClickingOutsideTheNotificationPanelStillMarksSeen(t *testing.T) {
 	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
-		chromedp.Evaluate(notificationsLoadedExpr(1), &loaded, awaitPromise),
+		notificationsLoaded(1, &loaded),
 		webtest.ClickWhenStill(".peart-notifications-bell"),
 		chromedp.WaitVisible(".peart-notifications-panel", chromedp.ByQuery),
 		// Somewhere that is not the component: the page heading.
@@ -126,8 +126,8 @@ func TestClickingOutsideTheNotificationPanelStillMarksSeen(t *testing.T) {
 		}))()`),
 		chromedp.Reload(),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
-		chromedp.Evaluate(notificationsLoadedExpr(1), &loaded, awaitPromise),
-		chromedp.Evaluate(badgePresentExpr(false), &badgeAfter, awaitPromise),
+		notificationsLoaded(1, &loaded),
+		badgePresent(false, &badgeAfter),
 	); err != nil {
 		t.Fatalf("chromedp.Run (click outside the panel): %v", err)
 	}

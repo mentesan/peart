@@ -35,27 +35,42 @@ func pasteSizedScreenshotExpr(width, height int) string {
   const zone = document.querySelector(".peart-evidence-paste-zone");
   zone.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 
-  const deadline = Date.now() + 5000;
-  while (!document.querySelector(".peart-evidence-item") && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 20));
-  }
 })()`, width, height)
+}
+
+// pasteSizedScreenshot is pasteScreenshot for an image of a given size: the dispatch, then the
+// package's own wait for the item it should produce.
+func pasteSizedScreenshot(width, height int) chromedp.Action {
+	return chromedp.Tasks{
+		chromedp.Evaluate(pasteSizedScreenshotExpr(width, height), nil, awaitPromise),
+		anEvidenceItemAppeared(),
+	}
 }
 
 // setZoomExpr clicks the zoom buttons until the level reads want, rather than reaching into _zoom:
 // the buttons are the only way a pentester changes it, and going through them also exercises
 // _stepZoom's own centre anchoring on every step the way real use does.
+// The loop is bounded by how many clicks the control could possibly need, never by a clock. This is
+// the one site in the sweep that was not a wait at all: it drives the buttons, and a wall-clock
+// budget there means a loaded machine stops clicking halfway and reports the level it got to. The
+// step count is a property of the component (far more than the number of zoom stops between the
+// extremes), and each step waits for the element's own render rather than for a fixed pause, so
+// neither half of it scales with load (task THE-WAITS-OUTLIVE-THE-LOAD-EVERYWHERE).
 func setZoomExpr(want int) string {
 	return fmt.Sprintf(`(async () => {
 		const level = () => parseInt(document.querySelector(".peart-evidence-zoom-level").textContent, 10);
-		const deadline = Date.now() + 5000;
-		while (level() !== %d && Date.now() < deadline) {
+		const host = document.querySelector("peart-evidence-annotator");
+		for (let step = 0; step < 32 && level() !== %d; step++) {
 			const button = level() < %d
 				? document.querySelector(".peart-evidence-zoom-in")
 				: document.querySelector(".peart-evidence-zoom-out");
 			if (!button || button.disabled) break;
 			button.click();
-			await new Promise((r) => setTimeout(r, 30));
+			if (host && host.updateComplete) {
+				await host.updateComplete;
+			} else {
+				await new Promise((r) => requestAnimationFrame(r));
+			}
 		}
 		return level();
 	})()`, want, want)
@@ -114,7 +129,7 @@ func openAnnotateCanvasWith(baseURL, findingID string, admin DemoUser, width, he
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteSizedScreenshotExpr(width, height), nil, awaitPromise),
+		pasteSizedScreenshot(width, height),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-evidence-canvas").width === `+fmt.Sprint(width), nil),
 	}
@@ -416,7 +431,7 @@ func TestAnnotateCanvasSwitchingEvidenceResetsZoomAndScroll(t *testing.T) {
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 600, 500),
 		// A second screenshot, pasted into the same finding: pasting auto-selects it, so the first one
 		// is reached again through the picker below.
-		chromedp.Evaluate(pasteSizedScreenshotExpr(500, 400), nil, awaitPromise),
+		pasteSizedScreenshot(500, 400),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-picker-item").length === 2`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (two screenshots of different sizes): %v", err)
@@ -755,7 +770,7 @@ func TestAnnotatePickerScrollsOnItsOwnWithManyCaptures(t *testing.T) {
 	}
 	for i := 0; i < 11; i++ {
 		tasks = append(tasks,
-			chromedp.Evaluate(pasteSizedScreenshotExpr(400, 400), nil, awaitPromise),
+			pasteSizedScreenshot(400, 400),
 			chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 			ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 			chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),

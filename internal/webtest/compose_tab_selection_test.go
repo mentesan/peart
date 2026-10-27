@@ -163,11 +163,11 @@ func TestComposeTabSurvivesAnAnnounceAndANewLink(t *testing.T) {
 			return true;
 		})()`, nil),
 		chromedp.Evaluate(`document.querySelector("peart-finding-techniques")._loadLinks()`, nil),
+		WaitFor("the techniques element to announce again", `({
+			done: window.__composeAnnounces > 0,
+			seen: {announces: window.__composeAnnounces},
+		})`),
 		chromedp.Evaluate(`(async () => {
-			const deadline = Date.now() + 5000;
-			while (window.__composeAnnounces === 0 && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 20));
-			}
 			await document.querySelector("peart-finding-editor").updateComplete;
 			return window.__composeAnnounces > 0;
 		})()`, &announced, awaitPromise),

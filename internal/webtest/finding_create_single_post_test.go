@@ -256,7 +256,7 @@ func TestCreateFindingWithNoTitleSendsExactlyOnePost(t *testing.T) {
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
 		OpenFindingCreate(),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteSizedScreenshotExpr(200, 150), nil, awaitPromise),
+		pasteSizedScreenshot(200, 150),
 		// The draft exists once the cancel control appears -- the same signal
 		// finding_create_from_evidence_test.go waits on for exactly this.
 		chromedp.WaitVisible(".peart-findings-detail-actions .peart-finding-cancel-draft", chromedp.ByQuery),
@@ -440,20 +440,21 @@ func TestCreateFindingKeepsTheFormWhenCreationFails(t *testing.T) {
 		chromedp.SendKeys(`peart-finding-create input[name="title"]`, title, chromedp.ByQuery),
 		PickSeverity("peart-finding-create", "medium"),
 		SubmitFinding(),
-		chromedp.Evaluate(`(async () => {
-			const deadline = Date.now() + 8000;
-			while (Date.now() < deadline) {
-				const error = document.querySelector("peart-finding-create .peart-setup-error");
-				if (error && error.textContent.trim() !== "") break;
-				await new Promise((r) => setTimeout(r, 30));
-			}
+		WaitFor("the refused creation to put its error on the form", `(() => {
+			const error = document.querySelector("peart-finding-create .peart-setup-error");
+			return {
+				done: !!error && error.textContent.trim() !== "",
+				seen: {error: error ? error.textContent.trim() : null},
+			};
+		})()`),
+		chromedp.Evaluate(`(() => {
 			const error = document.querySelector("peart-finding-create .peart-setup-error");
 			return {
 				error: error ? error.textContent.trim() : "",
 				titleValue: document.querySelector('peart-finding-create input[name="title"]')?.value ?? "",
 				createdEvent: window.__createdEvents ?? -1,
 			};
-		})()`, &state, awaitPromise),
+		})()`, &state),
 	); err != nil {
 		t.Fatalf("chromedp.Run (a creation that fails): %v", err)
 	}
@@ -512,19 +513,18 @@ func TestCreateFindingDisablesSubmitWhileCreating(t *testing.T) {
 			element._creating = true;
 			return true;
 		})()`, nil),
-		// A bounded wait of its own rather than chromedp.Poll: a button that never disables would
+		// Named rather than polled to the context's deadline: a button that never disables would
 		// otherwise expire the whole browser context and report a deadline instead of the fact.
-		chromedp.Evaluate(`(async () => {
-			const find = () => document.querySelector('.peart-findings-detail-actions button[type="submit"], '+
+		WaitFor("the create button to refuse a second click while one creation is in flight", `(() => {
+			const button = document.querySelector('.peart-findings-detail-actions button[type="submit"], '+
 				'.peart-drawer-foot button[type="submit"]');
-			const deadline = Date.now() + 3000;
-			while (Date.now() < deadline) {
-				const button = find();
-				if (button && button.disabled) return true;
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			return false;
-		})()`, &disabledWhileCreating, awaitPromise),
+			return {done: !!button && button.disabled, seen: {button: !!button, disabled: button ? button.disabled : null}};
+		})()`),
+		chromedp.Evaluate(`(() => {
+			const button = document.querySelector('.peart-findings-detail-actions button[type="submit"], '+
+				'.peart-drawer-foot button[type="submit"]');
+			return !!button && button.disabled;
+		})()`, &disabledWhileCreating),
 	); err != nil {
 		t.Fatalf("chromedp.Run (submit disabled while creating): %v", err)
 	}

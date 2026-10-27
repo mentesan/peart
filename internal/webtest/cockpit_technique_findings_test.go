@@ -313,14 +313,13 @@ func TestCockpitBadgeFollowsAReloadOfCoverageAlone(t *testing.T) {
 		})},
 		Step{"reload coverage and the rollup, and nothing else", chromedp.Evaluate(
 			`document.querySelector("peart-cockpit")._reloadCoverageAndRollup()`, nil, awaitPromise)},
-		Step{"the badge follows the reload", chromedp.Evaluate(fmt.Sprintf(`(async () => {
-			const gone = () => !document.querySelector(%q);
-			const deadline = Date.now() + 5000;
-			while (!gone() && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 50));
-			}
-			return gone();
-		})()`, targetRow+" .peart-cockpit-finding-badge"), &badgeGone, awaitPromise)},
+		Step{"the badge follows the reload", WaitFor("the finding badge to go with the finding",
+			fmt.Sprintf(`(() => {
+			const badge = document.querySelector(%q);
+			return {done: !badge, seen: {badge: badge ? badge.textContent.trim() : null}};
+		})()`, targetRow+" .peart-cockpit-finding-badge"))},
+		Step{"read the badge back", chromedp.Evaluate(
+			fmt.Sprintf(`!document.querySelector(%q)`, targetRow+" .peart-cockpit-finding-badge"), &badgeGone)},
 	)
 	watcher.Assert(t)
 

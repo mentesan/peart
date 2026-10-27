@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/store"
@@ -39,9 +38,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		// pasteScreenshotExpr's own wait is satisfied by the first .peart-evidence-item anywhere on
 		// the page; this element's own "Cancel and delete everything" button only ever renders once
 		// _draftFindingId is actually set, so waiting for it too closes the gap between "an item
@@ -156,8 +153,7 @@ func TestCreateFindingFromHTMLClipboardPasteOverBrowser(t *testing.T) {
 		Step{"open the creation pane", OpenFindingCreate()},
 		Step{"the paste zone is there", chromedp.WaitVisible(
 			"peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery)},
-		Step{"paste a screenshot as HTML", chromedp.Evaluate(pasteHTMLImageExpr, nil,
-			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })},
+		Step{"paste a screenshot as HTML", pasteHTMLImage()},
 		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
 		// peart-finding-create, not a descendant of it.
 		Step{"the draft exists, so its Cancel appears", chromedp.WaitVisible(
@@ -211,7 +207,7 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 		Step{"the paste zone is there",
 			chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery)},
 		Step{"paste a screenshot, which is what creates the draft",
-			chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise)},
+			pasteScreenshot()},
 		Step{"the draft exists", chromedp.Poll(
 			`document.querySelector("peart-finding-create")?._draftFindingId !== ""`, nil)},
 		Step{"read the draft's own id", chromedp.Evaluate(

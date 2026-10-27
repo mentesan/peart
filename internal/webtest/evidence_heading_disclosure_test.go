@@ -17,22 +17,29 @@ import (
 // the one place that shows whether the section is open and changes it.
 const evidenceHeadingToggle = "peart-evidence-annotator .peart-evidence-heading-toggle"
 
-// rerenderEditorExpr makes the editor render once more, after any paste still uploading has settled,
+// rerenderEditor makes the editor render once more, after any paste still uploading has settled,
 // and waits for the annotator to finish rendering too. A host that pushed its own idea of the
 // section's state down on every render -- as the editor did before this task -- would close the
 // section again during exactly this render, so a reading taken without it cannot tell a reveal that
 // holds from one about to be undone.
-const rerenderEditorExpr = `(async () => {
-	const editor = document.querySelector("peart-finding-editor");
-	const deadline = Date.now() + 5000;
-	while (editor._evidencePasteUploading && Date.now() < deadline) {
-		await new Promise((r) => setTimeout(r, 20));
+func rerenderEditor() chromedp.Action {
+	return chromedp.Tasks{
+		WaitFor("any paste still uploading to settle", `(() => {
+			const editor = document.querySelector("peart-finding-editor");
+			return {
+				done: !!editor && !editor._evidencePasteUploading,
+				seen: {editor: !!editor, uploading: editor ? editor._evidencePasteUploading : null},
+			};
+		})()`),
+		chromedp.Evaluate(`(async () => {
+			const editor = document.querySelector("peart-finding-editor");
+			editor.requestUpdate();
+			await editor.updateComplete;
+			await document.querySelector("peart-evidence-annotator").updateComplete;
+			return true;
+		})()`, nil, awaitPromise),
 	}
-	editor.requestUpdate();
-	await editor.updateComplete;
-	await document.querySelector("peart-evidence-annotator").updateComplete;
-	return true;
-})()`
+}
 
 // evidenceSectionExpr reads the section as the pentester sees it: the heading's own state, whether
 // the item list is there, how many evidence headings the page draws outside the rail's cards, and
@@ -66,17 +73,19 @@ func (s evidenceSection) expanded() string {
 	return *s.Expanded
 }
 
-// headingExpandedWithin reads the heading's aria-expanded, waiting a bounded while for want first. A
-// state that never arrives is reported by what the heading says instead of as the run's deadline.
-func headingExpandedWithin(want string) string {
-	return fmt.Sprintf(`(async () => {
-		const deadline = Date.now() + 3000;
-		const read = () => document.querySelector(%q)?.getAttribute("aria-expanded") ?? "<no heading control>";
-		while (read() !== %q && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 20));
-		}
-		return read();
-	})()`, evidenceHeadingToggle, want)
+// headingExpanded waits for the heading's aria-expanded to read want and then reads it back into
+// out. A state that never arrives is reported by what the heading says, which is why the read stays
+// a read: the assertions compare the attribute's text, and a wait alone would take it with it.
+func headingExpanded(want string, out *string) chromedp.Action {
+	read := fmt.Sprintf(`(document.querySelector(%q)?.getAttribute("aria-expanded") ?? "<no heading control>")`,
+		evidenceHeadingToggle)
+	return chromedp.Tasks{
+		WaitFor(fmt.Sprintf("the evidence heading to read aria-expanded=%q", want), `(() => {
+			const expanded = `+read+`;
+			return {done: expanded === `+fmt.Sprintf("%q", want)+`, seen: {expanded: expanded}};
+		})()`),
+		chromedp.Evaluate(read, out),
+	}
 }
 
 // evidenceSectionSettled waits for the one reading the assertions judge: the heading's own state and
@@ -237,9 +246,9 @@ func TestEvidenceHeadingWorksFromTheKeyboard(t *testing.T) {
 		// never reached the heading" into a mute timeout.
 		chromedp.Evaluate(headingHasFocusExpr, &focusedByTab),
 		chromedp.KeyEvent(kb.Enter),
-		chromedp.Evaluate(headingExpandedWithin("true"), &afterEnter, awaitPromise),
+		headingExpanded("true", &afterEnter),
 		chromedp.KeyEvent(" "),
-		chromedp.Evaluate(headingExpandedWithin("false"), &afterSpace, awaitPromise),
+		headingExpanded("false", &afterSpace),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -299,8 +308,8 @@ func TestRailShortcutTakesThePentesterToTheSection(t *testing.T) {
 		chromedp.Evaluate(railShortcutExpr, &before),
 		chromedp.AttributeValue(evidenceHeadingToggle, "aria-expanded", &expandedBefore, nil),
 		ClickWhenStill("peart-finding-editor .peart-evidence-go-to"),
-		chromedp.Evaluate(headingExpandedWithin("true"), &expandedAfter, awaitPromise),
-		chromedp.Evaluate(rerenderEditorExpr, nil, awaitPromise),
+		headingExpanded("true", &expandedAfter),
+		rerenderEditor(),
 		chromedp.Evaluate(headingHasFocusExpr, &headingFocused),
 		chromedp.Evaluate(railShortcutExpr, &after),
 	); err != nil {
@@ -353,9 +362,9 @@ func TestPastingAScreenshotRevealsAClosedSection(t *testing.T) {
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.AttributeValue(evidenceHeadingToggle, "aria-expanded", &expandedBefore, nil),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Evaluate(rerenderEditorExpr, nil, awaitPromise),
+		rerenderEditor(),
 		chromedp.Evaluate(evidenceSectionExpr, &after),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

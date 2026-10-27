@@ -325,16 +325,19 @@ func TestEditingTheFindingArrivedAtWorksAfterEditingTheOneLeft(t *testing.T) {
 		openAndEdit(t, app, left),
 		clickFindingRow(t, app, next),
 		chromedp.Poll(`document.querySelector("peart-finding-editor")?.findingId === "`+next+`"`, nil),
-		// Read rather than waited on: a refusal that outlasts the switch leaves this button disabled
-		// forever, and a wait for it to become clickable would report that as the run's own deadline.
-		chromedp.Evaluate(`(async () => {
-			const deadline = Date.now() + 3000;
-			const read = () => document.querySelector(".peart-finding-edit")?.disabled ?? "no button";
-			while (read() !== false && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 20));
-			}
-			return String(read());
-		})()`, &editDisabledAfterSwitch, awaitPromise),
+		// Waited for by name and then read back, rather than polled against a deadline of its own: a
+		// refusal that outlasts the switch leaves this button disabled forever, and what has to come
+		// out of that is the button's state, not that some function never became true. WaitFor gives
+		// up saying exactly that, and the read below keeps the assertion that follows unchanged.
+		WaitFor("the Editar button of the finding arrived at to stop refusing", `(() => {
+			const button = document.querySelector(".peart-finding-edit");
+			return {
+				done: !!button && button.disabled === false,
+				seen: {disabled: button ? button.disabled : "no button"},
+			};
+		})()`),
+		chromedp.Evaluate(`String(document.querySelector(".peart-finding-edit")?.disabled ?? "no button")`,
+			&editDisabledAfterSwitch),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit, switch, read the button): %v", err)
 	}

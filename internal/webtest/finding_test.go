@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,6 +24,24 @@ import (
 // this first does a safe GET to receive the peart_csrf cookie the server sets on any request, then
 // echoes its value back as the X-CSRF-Token header the CSRF middleware requires on the POST -- the
 // same double-submit exchange web/js/api.js performs for a real page.
+// findingDirtyIndicator waits until the editor's own dirty indicator reads want, then reads it back
+// into out, which may be nil when the caller only needs the wait. The indicator's own text and not
+// the save button's disabled state as a timing proxy for it: both change in the same synchronous
+// continuation once the PATCH resolves, but only this is the condition these tests are about.
+func findingDirtyIndicator(want string, out *string) chromedp.Action {
+	const read = `(document.querySelector(".peart-finding-dirty-indicator")?.textContent ?? "<no indicator>")`
+	tasks := chromedp.Tasks{
+		WaitFor(fmt.Sprintf("the editor's dirty indicator to read %q", want), `(() => {
+			const text = `+read+`;
+			return {done: text === `+strconv.Quote(want)+`, seen: {indicator: text}};
+		})()`),
+	}
+	if out != nil {
+		tasks = append(tasks, chromedp.Evaluate(read, out))
+	}
+	return tasks
+}
+
 func acquireLockOverHTTP(t *testing.T, app *App, user DemoUser, findingID string) {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
@@ -159,16 +178,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 		// Poll the dirty indicator's own text directly, not the save button's disabled state as a
 		// timing proxy for it: both properties change in the same synchronous continuation once the
 		// PATCH resolves, but only this is the actual condition the test cares about.
-		chromedp.Evaluate(`(async () => {
-			const el = document.querySelector(".peart-finding-dirty-indicator");
-			const deadline = Date.now() + 5000;
-			while (el.textContent !== "All saved" && Date.now() < deadline) {
-				await new Promise((resolve) => setTimeout(resolve, 20));
-			}
-			return el.textContent;
-		})()`, &afterSave, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		findingDirtyIndicator("All saved", &afterSave),
 		ClickWhenStill(".peart-finding-stop-editing"),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
@@ -236,16 +246,7 @@ func TestFindingEditorRiskFieldSavesAndAppearsInPreview(t *testing.T) {
 			el.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, riskText), nil),
 		ClickWhenStill(".peart-finding-save"),
-		chromedp.Evaluate(`(async () => {
-			const el = document.querySelector(".peart-finding-dirty-indicator");
-			const deadline = Date.now() + 5000;
-			while (el.textContent !== "All saved" && Date.now() < deadline) {
-				await new Promise((resolve) => setTimeout(resolve, 20));
-			}
-			return el.textContent;
-		})()`, &afterSave, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		findingDirtyIndicator("All saved", &afterSave),
 		ClickWhenStill(".peart-finding-stop-editing"),
 		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-preview", &afterStopEditing, chromedp.ByQuery),
@@ -584,14 +585,7 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, nil),
 		ClickWhenStill(".peart-finding-save"),
-		chromedp.Evaluate(`(async () => {
-			const el = document.querySelector(".peart-finding-dirty-indicator");
-			const deadline = Date.now() + 5000;
-			while (el.textContent !== "All saved" && Date.now() < deadline) {
-				await new Promise((resolve) => setTimeout(resolve, 20));
-			}
-			return el.textContent;
-		})()`, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+		findingDirtyIndicator("All saved", nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit and save): %v", err)
 	}

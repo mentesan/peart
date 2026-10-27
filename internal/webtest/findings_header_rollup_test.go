@@ -442,19 +442,17 @@ func TestFindingsHeaderRollupFollowsTheSetChanging(t *testing.T) {
 		// button[type=submit] on the page -- see SubmitFinding's own doc comment for that history.
 		PickSeverity("peart-finding-create", "medium"),
 		SubmitFinding(),
-		// Waits for the header to stop reading what it read before the create, then reports whatever it
+		// Waits for the header to stop reading what it read before the create, then reads whatever it
 		// settled on. Not "waits for 4": the assertion below compares it against what the server
-		// actually holds, so a flake in the creation itself is reported as a flake in the creation
-		// rather than blamed on the header.
-		chromedp.Evaluate(`(async () => {
-			const read = () => document.querySelector("#findings-header-filters .peart-rollup-metric-value")
+		// actually holds, so the double submit this form is known to produce is reported as the count
+		// it really is rather than as a header that overcounted.
+		WaitFor("the header to stop reading the count it had before the create", `(() => {
+			const metric = document.querySelector("#findings-header-filters .peart-rollup-metric-value")
 				?.textContent.trim() ?? "";
-			const deadline = Date.now() + 8000;
-			while (read() === "3" && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			return read();
-		})()`, &afterCreate, awaitPromise),
+			return {done: metric !== "3", seen: {metric: metric}};
+		})()`),
+		chromedp.Evaluate(`document.querySelector("#findings-header-filters .peart-rollup-metric-value")
+			?.textContent.trim() ?? ""`, &afterCreate),
 		chromedp.Evaluate(`window.__rollupPageMarker ?? 0`, &navigations),
 	); err != nil {
 		t.Fatalf("chromedp.Run (create a finding and watch the header): %v", err)

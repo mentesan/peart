@@ -50,18 +50,32 @@ func addMappingExpr(taxonomy, code, label string) string {
 		labelInput.dispatchEvent(new Event("input", { bubbles: true }));
 		form.querySelector("button[type=submit]").click();
 
-		// Waits for a chip that is marked curated, not merely for one carrying this code: when the code
-		// being added is one a linked technique already maps, an inherited chip with that code is
-		// already on screen and would satisfy the weaker wait before the request had even landed.
-		const deadline = Date.now() + 5000;
-		while (Date.now() < deadline) {
-			const curated = Array.from(document.querySelectorAll(".peart-finding-mapping-chip--curated b"))
-				.map((b) => b.textContent.trim());
-			if (curated.includes(` + jsString(code) + `)) return "added";
-			await new Promise((r) => setTimeout(r, 20));
-		}
-		return "timed out waiting for a curated chip with this code to appear";
+		return true;
 	})()`
+}
+
+// curatedChipAppeared waits for a chip that is marked curated, not merely for one carrying this
+// code: when the code being added is one a linked technique already maps, an inherited chip with
+// that code is already on screen and would satisfy the weaker wait before the request had even
+// landed.
+func curatedChipAppeared(code string) chromedp.Action {
+	return WaitFor("a curated chip carrying "+code, `(() => {
+		const curated = Array.from(document.querySelectorAll(".peart-finding-mapping-chip--curated b"))
+			.map((b) => b.textContent.trim());
+		const all = Array.from(document.querySelectorAll(".peart-finding-mapping-chip b"))
+			.map((b) => b.textContent.trim());
+		return {done: curated.includes(`+jsString(code)+`), seen: {curated: curated, all: all}};
+	})()`)
+}
+
+// addMapping fills the curation row, submits it and waits for the curated chip it should produce,
+// writing "added" into out so the assertion that names the code stays as it was.
+func addMapping(taxonomy, code, label string, out *string) chromedp.Action {
+	return chromedp.Tasks{
+		chromedp.Evaluate(addMappingExpr(taxonomy, code, label), nil, awaitPromise),
+		curatedChipAppeared(code),
+		chromedp.Evaluate(`"added"`, out),
+	}
 }
 
 // jsString quotes s as a JavaScript string literal. strconv.Quote produces Go syntax, which is a
@@ -201,7 +215,7 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 
 	var added string
 	if err := browserrun.Run(ctx,
-		chromedp.Evaluate(addMappingExpr("cwe", "CWE-20", "Improper Input Validation"), &added, awaitPromise),
+		addMapping("cwe", "CWE-20", "Improper Input Validation", &added),
 		chromedp.Evaluate(mappingChipsExpr, &chips),
 	); err != nil {
 		t.Fatalf("chromedp.Run (add CWE-20): %v", err)
@@ -244,7 +258,7 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 
 	// A second one, then remove the first: removal must take away exactly what was named.
 	if err := browserrun.Run(ctx,
-		chromedp.Evaluate(addMappingExpr("cwe", "CWE-116", "Improper Encoding or Escaping of Output"), &added, awaitPromise),
+		addMapping("cwe", "CWE-116", "Improper Encoding or Escaping of Output", &added),
 	); err != nil {
 		t.Fatalf("chromedp.Run (add CWE-116): %v", err)
 	}
@@ -254,19 +268,18 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 
 	var removed string
 	if err := browserrun.Run(ctx,
-		chromedp.Evaluate(`(async () => {
+		chromedp.Evaluate(`(() => {
 			const chip = Array.from(document.querySelectorAll(".peart-finding-mapping-chip"))
 				.find((c) => c.querySelector("b").textContent.trim() === "CWE-20");
 			chip.querySelector(".peart-finding-mapping-remove").click();
-			const deadline = Date.now() + 5000;
-			while (Date.now() < deadline) {
-				const codes = Array.from(document.querySelectorAll(".peart-finding-mapping-chip b"))
-					.map((b) => b.textContent.trim());
-				if (!codes.includes("CWE-20")) return "removed";
-				await new Promise((r) => setTimeout(r, 20));
-			}
-			return "timed out waiting for the chip to disappear";
-		})()`, &removed, awaitPromise),
+			return true;
+		})()`, nil),
+		WaitFor("the CWE-20 chip to go", `(() => {
+			const codes = Array.from(document.querySelectorAll(".peart-finding-mapping-chip b"))
+				.map((b) => b.textContent.trim());
+			return {done: !codes.includes("CWE-20"), seen: {codes: codes}};
+		})()`),
+		chromedp.Evaluate(`"removed"`, &removed),
 		chromedp.Evaluate(mappingChipsExpr, &chips),
 	); err != nil {
 		t.Fatalf("chromedp.Run (remove CWE-20): %v", err)
@@ -312,17 +325,18 @@ func TestMappingCardRefusesAnEmptyCodeBeforeCalling(t *testing.T) {
 	mappingRequests := countMappingRequests(ctx)
 	if err := browserrun.Run(ctx,
 		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
-		chromedp.Evaluate(`(async () => {
+		chromedp.Evaluate(`(() => {
 			const form = document.querySelector(".peart-finding-mapping-form");
 			form.querySelector("button[type=submit]").click();
-			const deadline = Date.now() + 3000;
-			while (Date.now() < deadline) {
-				const err = form.parentElement.querySelector(".peart-field-error");
-				if (err) return err.textContent.trim();
-				await new Promise((r) => setTimeout(r, 20));
-			}
-			return "";
-		})()`, &errorText, awaitPromise),
+			return true;
+		})()`, nil),
+		WaitFor("the empty submit to put a field error beside the curation row", `(() => {
+			const form = document.querySelector(".peart-finding-mapping-form");
+			const err = form?.parentElement.querySelector(".peart-field-error");
+			return {done: !!err, seen: {error: err ? err.textContent.trim() : null, form: !!form}};
+		})()`),
+		chromedp.Evaluate(`(document.querySelector(".peart-finding-mapping-form")
+			?.parentElement.querySelector(".peart-field-error")?.textContent.trim() ?? "")`, &errorText),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-mapping-chip").length`, &chipCount),
 	); err != nil {
 		t.Fatalf("chromedp.Run (submit an empty code): %v", err)
@@ -516,7 +530,7 @@ func TestMappingCardShowsOneChipWhenCuratedMatchesInherited(t *testing.T) {
 	var chips []mappingChip
 	if err := browserrun.Run(ctx,
 		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
-		chromedp.Evaluate(addMappingExpr("cwe", "CWE-79", "XSS refletido no campo de busca"), &added, awaitPromise),
+		addMapping("cwe", "CWE-79", "XSS refletido no campo de busca", &added),
 		chromedp.Evaluate(mappingChipsExpr, &chips),
 	); err != nil {
 		t.Fatalf("chromedp.Run (curate a code the technique already maps): %v", err)

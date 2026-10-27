@@ -108,24 +108,22 @@ func TestTitleBlurWaitsForTheAssetListBeforeCreatingTheDraft(t *testing.T) {
 		// Bounded and thrown back with the state rather than polled mute, the shape task
 		// DRAFT-HELPER-NAMES-ITS-STEPS settled on: this is the step a regression trips first, and
 		// "waiting for function failed" would say nothing about which way the pane went wrong.
-		Step{"the pane is waiting on the creation", chromedp.Evaluate(`(async () => {
-			const pane = () => document.querySelector("peart-finding-create");
-			const deadline = Date.now() + 10000;
-			while (!(pane()?._draftCreating === true) && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 50));
-			}
-			if (pane()?._draftCreating === true) return "";
-			const el = pane();
-			throw new Error(JSON.stringify({
-				paneMounted: !!el,
-				draftCreating: el ? el._draftCreating : null,
-				draftFindingId: el ? el._draftFindingId : null,
-				assetId: el ? el._assetId : null,
-				elementTitle: el ? el._title : null,
-				formError: el ? el._error : null,
-				pasteError: el ? el._pasteError : null,
-			}));
-		})()`, nil, awaitPromise)},
+		Step{"the pane is waiting on the creation",
+			WaitFor("the creation pane to be waiting on its draft", `(() => {
+			const el = document.querySelector("peart-finding-create");
+			return {
+				done: el?._draftCreating === true,
+				seen: {
+					paneMounted: !!el,
+					draftCreating: el ? el._draftCreating : null,
+					draftFindingId: el ? el._draftFindingId : null,
+					assetId: el ? el._assetId : null,
+					elementTitle: el ? el._title : null,
+					formError: el ? el._error : null,
+					pasteError: el ? el._pasteError : null,
+				},
+			};
+		})()`)},
 		Step{"count the creations made while the list was held", chromedp.ActionFunc(
 			func(context.Context) error { createsWhileHeld = requests.creates(); return nil })},
 		Step{"nothing is on screen as an error", chromedp.Evaluate(
@@ -200,18 +198,7 @@ func TestDraftCreationFailureIsNotAPasteError(t *testing.T) {
 		// Both slots are read, and the wait is for either of them to say something -- never for the
 		// form's own slot alone. A wait on the right slot would turn "the message went to the wrong
 		// place" into a mute timeout, which is exactly the answer this test exists to give.
-		Step{"one of the two error slots speaks", chromedp.Evaluate(`(async () => {
-			const form = () => document.querySelector(
-				"peart-finding-create .peart-setup-error")?.textContent?.trim() ?? "";
-			const paste = () => document.querySelector(
-				"peart-finding-create .peart-finding-evidence-card .peart-field-error")
-					?.textContent?.trim() ?? "";
-			const deadline = Date.now() + 10000;
-			while (form() === "" && paste() === "" && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 50));
-			}
-			return JSON.stringify({form: form(), paste: paste()});
-		})()`, &errorSlots, awaitPromise)},
+		Step{"one of the two error slots speaks", oneOfTheErrorSlotsSpoke(&errorSlots)},
 	)
 	RunSteps(ctx, t, steps...)
 	watcher.Assert(t)
@@ -300,6 +287,20 @@ const readBothErrorSlotsExpr = `(() => JSON.stringify({
 		"peart-finding-create .peart-finding-evidence-card .peart-field-error")?.textContent?.trim() ?? "",
 }))()`
 
+// oneOfTheErrorSlotsSpoke waits until either slot carries a message and then reads both back. Either
+// slot, never the one a given test hopes for: a wait on the general error alone would turn "the
+// message went to the paste card" into a timeout that names nothing, and the pair is what
+// errorSlotsOf unpacks for the assertions.
+func oneOfTheErrorSlotsSpoke(out *string) chromedp.Action {
+	return chromedp.Tasks{
+		WaitFor("one of the creation pane's two error slots to speak", `(() => {
+			const slots = JSON.parse(`+readBothErrorSlotsExpr+`);
+			return {done: slots.form !== "" || slots.paste !== "", seen: slots};
+		})()`),
+		chromedp.Evaluate(readBothErrorSlotsExpr, out),
+	}
+}
+
 // errorSlotsOf unpacks what readBothErrorSlotsExpr returned.
 func errorSlotsOf(t *testing.T, raw string) (form, paste string) {
 	t.Helper()
@@ -340,18 +341,7 @@ func TestAssetListFailureIsSaid(t *testing.T) {
 		Step{"open the creation pane", ClickWhenStill(".peart-findings-new")},
 		Step{"the form asked for its assets", hold.waitPausedN(1)},
 		Step{"answer the asset list with a network failure", hold.fail()},
-		// Either slot, never the one this test hopes for: a wait on the general error alone would
-		// turn "the message went to the paste card" into a timeout that names nothing.
-		Step{"one of the two error slots speaks", chromedp.Evaluate(`(async () => {
-			const read = () => `+readBothErrorSlotsExpr+`;
-			const deadline = Date.now() + 10000;
-			while (Date.now() < deadline) {
-				const slots = JSON.parse(read());
-				if (slots.form !== "" || slots.paste !== "") return read();
-				await new Promise((r) => setTimeout(r, 50));
-			}
-			return read();
-		})()`, &slotsAfterFailure, awaitPromise)},
+		Step{"one of the two error slots speaks", oneOfTheErrorSlotsSpoke(&slotsAfterFailure)},
 		Step{"is the first-asset form on screen?", chromedp.Evaluate(
 			`!!document.querySelector("peart-finding-create form.peart-finding-form #asset-name")`,
 			&bootstrapFormPresent)},
@@ -415,16 +405,7 @@ func TestTitleBlurInTheFailedStateKeepsTheMessage(t *testing.T) {
 		Step{"open the creation pane", ClickWhenStill(".peart-findings-new")},
 		Step{"the form asked for its assets", hold.waitPausedN(1)},
 		Step{"answer the asset list with a network failure", hold.fail()},
-		Step{"one of the two error slots speaks", chromedp.Evaluate(`(async () => {
-			const read = () => `+readBothErrorSlotsExpr+`;
-			const deadline = Date.now() + 10000;
-			while (Date.now() < deadline) {
-				const slots = JSON.parse(read());
-				if (slots.form !== "" || slots.paste !== "") return read();
-				await new Promise((r) => setTimeout(r, 50));
-			}
-			return read();
-		})()`, &slotsBefore, awaitPromise)},
+		Step{"one of the two error slots speaks", oneOfTheErrorSlotsSpoke(&slotsBefore)},
 		Step{"the title field is there",
 			chromedp.WaitVisible("peart-finding-create #finding-title", chromedp.ByQuery)},
 		Step{"type a title", chromedp.SendKeys("peart-finding-create #finding-title", "Rascunho", chromedp.ByQuery)},

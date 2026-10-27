@@ -97,34 +97,37 @@ func TestNotificationsIndicatorShowsUnreadBadgeAndListsItems(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// notificationsLoadedExpr waits for the notifications element to be holding what the server sent, and
+// notificationsLoaded waits for the notifications element to be holding what the server sent, and
 // reports how many it has. The bell renders the moment the element mounts; the badge, and the absence
 // of one, are answers about the list, which arrives a request later (task
 // BROWSER-WAITS-MATCH-ASSERTIONS). Waiting for the bell and reading the badge is reading before the
 // state under test exists, and it passed or failed with how busy the machine was.
-func notificationsLoadedExpr(want int) string {
-	return fmt.Sprintf(`(async () => {
-		const deadline = Date.now() + 5000;
-		const count = () => document.querySelector("peart-notifications")?._notifications?.length ?? -1;
-		while (count() !== %d && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 20));
-		}
-		await document.querySelector("peart-notifications")?.updateComplete;
-		return count();
-	})()`, want)
+func notificationsLoaded(want int, out *int) chromedp.Action {
+	const count = `(document.querySelector("peart-notifications")?._notifications?.length ?? -1)`
+	return chromedp.Tasks{
+		webtest.WaitFor(fmt.Sprintf("the notifications element to be holding %d row(s)", want), `(() => {
+			const held = `+count+`;
+			return {done: held === `+fmt.Sprint(want)+`, seen: {held: held}};
+		})()`),
+		chromedp.Evaluate(`(async () => {
+			await document.querySelector("peart-notifications")?.updateComplete;
+			return `+count+`;
+		})()`, out, awaitPromise),
+	}
 }
 
-// badgePresentExpr waits for the badge to reach the state the case is about and reports what it
-// found, so a failure says what was on screen instead of expiring somewhere else.
-func badgePresentExpr(want bool) string {
-	return fmt.Sprintf(`(async () => {
-		const deadline = Date.now() + 3000;
-		const present = () => document.querySelector(".peart-notifications-badge") !== null;
-		while (present() !== %t && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 20));
-		}
-		return present();
-	})()`, want)
+// badgePresent waits for the badge to reach the state the case is about and reads back what it
+// found, so a failure says what was on screen instead of expiring somewhere else. The read stays a
+// read because the assertions compare the boolean, not the fact that a wait returned.
+func badgePresent(want bool, out *bool) chromedp.Action {
+	const present = `(document.querySelector(".peart-notifications-badge") !== null)`
+	return chromedp.Tasks{
+		webtest.WaitFor(fmt.Sprintf("the notifications badge to be present=%t", want), `(() => {
+			const shown = `+present+`;
+			return {done: shown === `+fmt.Sprint(want)+`, seen: {badge: shown}};
+		})()`),
+		chromedp.Evaluate(present, out),
+	}
 }
 
 // TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload is the ticket's own explicit
@@ -150,8 +153,8 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 	if err := browserrun.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
-		chromedp.Evaluate(notificationsLoadedExpr(2), &loadedBeforeClose, awaitPromise),
-		chromedp.Evaluate(badgePresentExpr(true), &badgeExistsBeforeClose, awaitPromise),
+		notificationsLoaded(2, &loadedBeforeClose),
+		badgePresent(true, &badgeExistsBeforeClose),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
@@ -170,7 +173,7 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 		// Closing is what commits the watermark (PeartNotifications._close) -- opening alone must
 		// not have cleared it yet, which the next click (closing) is what this test actually proves.
 		webtest.ClickWhenStill(".peart-notifications-bell"),
-		chromedp.Evaluate(badgePresentExpr(false), &badgeExistsAfterClose, awaitPromise),
+		badgePresent(false, &badgeExistsAfterClose),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open then close panel): %v", err)
 	}
@@ -185,8 +188,8 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
 		// The same two rows come back from the server after a reload, so "no badge" only means the
 		// watermark survived once they are back: read before that, it is the empty list talking.
-		chromedp.Evaluate(notificationsLoadedExpr(2), &loadedAfterReload, awaitPromise),
-		chromedp.Evaluate(badgePresentExpr(false), &badgeExistsAfterReload, awaitPromise),
+		notificationsLoaded(2, &loadedAfterReload),
+		badgePresent(false, &badgeExistsAfterReload),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload): %v", err)
 	}

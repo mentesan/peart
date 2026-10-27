@@ -65,7 +65,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 	// live around the editable fields, so they exist in edit mode -- in the read-only view the
 	// content renders as the report-style preview, which has no fields to compose into.
 	var tabsAfterLink int
-	var referenceText, recommendationAfterCopy, referenceProblem string
+	var referenceText, recommendationAfterCopy string
 	// Step by step, each named: this sequence is long, and a timeout inside one chromedp.Run reported
 	// only that the whole thing expired -- which is how it arrived from the gate, naming nothing (task
 	// BROWSER-WAITS-MATCH-ASSERTIONS).
@@ -114,26 +114,22 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		// back names which technique was linked, which references the editor holds, and what the panel
 		// is showing, which is what a reader needs to tell a slow fetch from one that failed and was
 		// swallowed (finding-editor.js's own _loadReference catches and leaves the panel loading).
-		Step{"the reference text arrives", chromedp.Evaluate(`(async () => {
+		Step{"the reference text arrives", WaitFor("the linked technique's own reference to become copyable",
+			`(() => {
 			// Scoped to the recommendation's own panel, by id, for the same reason the tab click above is.
-			const block = () => document.querySelector("#compose-panel-`+findingID+`-recommendation-1");
-			const ready = () => {
-				const copy = block()?.querySelector(".peart-compose-copy");
-				return !!copy && !copy.disabled;
-			};
-			const deadline = Date.now() + 10000;
-			while (!ready() && Date.now() < deadline) {
-				await new Promise((r) => setTimeout(r, 50));
-			}
-			if (ready()) return "";
+			const block = document.querySelector("#compose-panel-`+findingID+`-recommendation-1");
+			const copy = block?.querySelector(".peart-compose-copy");
 			const editor = document.querySelector("peart-finding-editor");
-			return JSON.stringify({
-				links: (editor?._links ?? []).map((l) => l.technique_id),
-				referencesLoaded: Array.from(editor?._references?.keys() ?? []),
-				editing: editor?._editing,
-				panelText: block()?.querySelector(".peart-compose-reference-text")?.textContent?.trim() ?? null,
-			});
-		})()`, &referenceProblem, awaitPromise)},
+			return {
+				done: !!copy && !copy.disabled,
+				seen: {
+					links: (editor?._links ?? []).map((l) => l.technique_id),
+					referencesLoaded: Array.from(editor?._references?.keys() ?? []),
+					editing: editor?._editing,
+					panelText: block?.querySelector(".peart-compose-reference-text")?.textContent?.trim() ?? null,
+				},
+			};
+		})()`)},
 		Step{"read the reference", chromedp.Evaluate(`document.querySelector(
 			"#compose-panel-`+findingID+`-recommendation-1 .peart-compose-reference-text").textContent.trim()`,
 			&referenceText)},
@@ -153,9 +149,6 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		Step{"read the field after the copy", chromedp.Value(`peart-finding-editor textarea[name="recommendation"]`,
 			&recommendationAfterCopy, chromedp.ByQuery)},
 	)
-	if referenceProblem != "" {
-		t.Fatalf("the linked technique's own reference never became copyable: %s", referenceProblem)
-	}
 	// One strip per inheritable field: title, technical description, recommendation, references.
 	if tabsAfterLink != 4 {
 		t.Errorf("compose tab strips after linking a second technique = %d, want one per inheritable field",

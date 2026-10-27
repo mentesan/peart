@@ -243,7 +243,7 @@ func TestClosingTheCreatePaneKeepsADraftWithEvidence(t *testing.T) {
 		// left in place the test would pass without evidence ever being consulted.
 		Step{"erase the title", chromedp.Evaluate(clearTitleExpr, nil)},
 		Step{"the paste zone is there", chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery)},
-		Step{"paste a screenshot", chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise)},
+		Step{"paste a screenshot", pasteScreenshot()},
 		Step{"the thumbnail is on the card", chromedp.Poll(
 			`document.querySelectorAll(".peart-finding-evidence-thumbs img").length === 1`, nil)},
 		Step{"close the annotation drawer", ClickWhenStill(".peart-evidence-drawer .peart-drawer-close")},

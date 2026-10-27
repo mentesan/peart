@@ -960,21 +960,21 @@ func TestFindingsListPublishStopsWhenThePendingSaveFails(t *testing.T) {
 		// test is about into a mute timeout. Both settle in the same task once the failure lands --
 		// finding-publish.js's own open() only awaits updateComplete -- which the mutation that lets
 		// _publish carry on shows by failing here on the dialog.
-		Step{"read what the screen says", chromedp.Evaluate(`(async () => {
-			const read = () => ({
-				dialogOpen: !!document.querySelector(".peart-finding-publish-dialog[open]"),
-				error: document.querySelector("peart-finding-editor .peart-finding-lock-conflict")
-					?.textContent?.trim() ?? "",
-				summary: document.querySelector(`+"`"+summarySel+"`"+`)?.value ?? "",
-			});
-			const deadline = Date.now() + 10000;
-			while (Date.now() < deadline) {
-				const now = read();
-				if (now.dialogOpen || now.error !== "") return now;
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			return read();
-		})()`, &state, awaitPromise)},
+		// Either outcome ends the wait, because which one happened is the whole question: a wait on
+		// the error alone would turn "the dialog opened anyway" into a timeout that names nothing.
+		Step{"the screen answers the failed save", WaitFor("the publish dialog or the conflict line",
+			`(() => {
+			const dialogOpen = !!document.querySelector(".peart-finding-publish-dialog[open]");
+			const error = document.querySelector("peart-finding-editor .peart-finding-lock-conflict")
+				?.textContent?.trim() ?? "";
+			return {done: dialogOpen || error !== "", seen: {dialogOpen: dialogOpen, error: error}};
+		})()`)},
+		Step{"read what the screen says", chromedp.Evaluate(`(() => ({
+			dialogOpen: !!document.querySelector(".peart-finding-publish-dialog[open]"),
+			error: document.querySelector("peart-finding-editor .peart-finding-lock-conflict")
+				?.textContent?.trim() ?? "",
+			summary: document.querySelector(`+"`"+summarySel+"`"+`)?.value ?? "",
+		}))()`, &state)},
 	)
 	watcher.Assert(t)
 
@@ -1267,9 +1267,14 @@ func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
 				if (!dialog) return "pass " + pass + ": no confirmation open to answer";
 				dialog.querySelector(".peart-button--secondary").click();
 				`+clickRow("— high")+`;
-				const deadline = Date.now() + 5000;
-				while (Date.now() < deadline && !document.querySelector(".peart-findings-confirm-switch[open]")) {
-					await new Promise((r) => setTimeout(r, 20));
+				// Bounded by frames rather than by a clock, and not lifted out to a WaitFor at all:
+				// this whole block is about what happens inside one page turn, and a wait from the Go
+				// side would insert the round trips whose absence is the thing under test. A frame
+				// budget is a property of the page's own render loop, so it does not shrink on a
+				// loaded machine the way a wall-clock budget does.
+				for (let frame = 0; frame < 240 &&
+						!document.querySelector(".peart-findings-confirm-switch[open]"); frame++) {
+					await new Promise((r) => requestAnimationFrame(r));
 				}
 				if (!document.querySelector(".peart-findings-confirm-switch[open]")) {
 					return "pass " + pass + ": the confirmation never reopened";
@@ -1292,14 +1297,13 @@ func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
 
 	if err := browserrun.Run(ctx,
 		ClickWhenStill(".peart-findings-confirm-switch .peart-button--danger"),
-		chromedp.Evaluate(fmt.Sprintf(`(async () => {
-			const read = () => document.querySelector("peart-finding-editor")?.getAttribute("finding-id") ?? "";
-			const deadline = Date.now() + 5000;
-			while (Date.now() < deadline && read() !== %q) {
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			return read();
-		})()`, highID), &idAfterDiscard, awaitPromise),
+		WaitFor("the editor to arrive at the finding Discard switched to", fmt.Sprintf(`(() => {
+			const id = document.querySelector("peart-finding-editor")?.getAttribute("finding-id") ?? "";
+			return {done: id === %q, seen: {findingId: id}};
+		})()`, highID)),
+		chromedp.Evaluate(
+			`(document.querySelector("peart-finding-editor")?.getAttribute("finding-id") ?? "")`,
+			&idAfterDiscard),
 	); err != nil {
 		t.Fatalf("chromedp.Run (discard on the second round): %v", err)
 	}

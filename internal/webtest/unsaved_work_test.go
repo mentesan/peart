@@ -229,13 +229,17 @@ func TestDrawerStaysOpenWhenTheSaveOnCloseFails(t *testing.T) {
 			return nil
 		}),
 		ClickWhenStill(".peart-drawer--finding .peart-drawer-close"),
-		chromedp.Evaluate(`(async () => {
-			const deadline = Date.now() + 8000;
-			while (Date.now() < deadline) {
-				const error = document.querySelector("peart-finding-create .peart-setup-error");
-				if (error && error.textContent.trim() !== "") break;
-				await new Promise((r) => setTimeout(r, 30));
-			}
+		WaitFor("the refused save to put its error on the form", `(() => {
+			const error = document.querySelector("peart-finding-create .peart-setup-error");
+			return {
+				done: !!error && error.textContent.trim() !== "",
+				seen: {
+					error: error ? error.textContent.trim() : null,
+					drawerOpen: !!document.querySelector("dialog.peart-drawer--finding[open]"),
+				},
+			};
+		})()`),
+		chromedp.Evaluate(`(() => {
 			const error = document.querySelector("peart-finding-create .peart-setup-error");
 			return {
 				drawerOpen: !!document.querySelector("dialog.peart-drawer--finding[open]"),
@@ -243,7 +247,7 @@ func TestDrawerStaysOpenWhenTheSaveOnCloseFails(t *testing.T) {
 					?? "",
 				error: error ? error.textContent.trim() : "",
 			};
-		})()`, &state, awaitPromise),
+		})()`, &state),
 	); err != nil {
 		t.Fatalf("chromedp.Run (close over a save that fails): %v", err)
 	}
@@ -469,22 +473,26 @@ func TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails(t *testing.T) {
 			return app.Store.DeleteFinding(context.Background(), app.Demo.EngagementID, findingID, t.TempDir())
 		}),
 		ClickWhenStill(".peart-drawer--finding .peart-drawer-close"),
-		chromedp.Evaluate(`(async () => {
-			const deadline = Date.now() + 8000;
-			// The editor shows a failed save on .peart-finding-lock-conflict, the same line a lock
-			// conflict uses -- see its own render for why the two share one place.
-			const readError = () => document.querySelector("peart-finding-editor .peart-finding-lock-conflict");
-			while (Date.now() < deadline) {
-				if (readError()) break;
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			const error = readError();
+		// The editor shows a failed save on .peart-finding-lock-conflict, the same line a lock
+		// conflict uses -- see its own render for why the two share one place.
+		WaitFor("the refused save to put its error on the editor", `(() => {
+			const error = document.querySelector("peart-finding-editor .peart-finding-lock-conflict");
+			return {
+				done: !!error,
+				seen: {
+					error: error ? error.textContent.trim() : null,
+					drawerOpen: !!document.querySelector("dialog.peart-drawer--finding[open]"),
+				},
+			};
+		})()`),
+		chromedp.Evaluate(`(() => {
+			const error = document.querySelector("peart-finding-editor .peart-finding-lock-conflict");
 			return {
 				drawerOpen: !!document.querySelector("dialog.peart-drawer--finding[open]"),
 				title: document.querySelector(".peart-finding-field-title input")?.value ?? "",
 				error: error ? error.textContent.trim() : "",
 			};
-		})()`, &state, awaitPromise),
+		})()`, &state),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit, delete the finding, close): %v", err)
 	}

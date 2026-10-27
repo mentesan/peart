@@ -34,11 +34,11 @@ func pasteTwoScreenshotsAndCloseCanvas(baseURL, findingID string, admin DemoUser
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
@@ -185,20 +185,19 @@ func TestRailThumbnailIsReachableByTabAndOpensOnEnter(t *testing.T) {
 		t.Error("Tab from the first thumbnail did not land on the second one")
 	}
 
-	// Bounded rather than a WaitVisible for the same reason the collapsed test polls its own list: an
-	// Enter that activates nothing is a defect this test is here to name, not a run-wide deadline.
-	const canvasStateExpr = `(async () => {
-		const deadline = Date.now() + 3000;
-		while (!document.querySelector(".peart-evidence-canvas") && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 20));
-		}
-		return document.querySelector(".peart-evidence-canvas") ? "open" : "closed";
-	})()`
-
+	// Named rather than a WaitVisible for the same reason the collapsed test reads its own list: an
+	// Enter that activates nothing is a defect this test is here to name, and WaitVisible would
+	// report it as the whole run's deadline. The state is still read back, because that word is what
+	// the assertion below prints.
 	var canvasState string
 	if err := browserrun.Run(ctx,
 		chromedp.KeyEvent(kb.Enter),
-		chromedp.Evaluate(canvasStateExpr, &canvasState, awaitPromise),
+		WaitFor("Enter on the focused thumbnail to open the annotate canvas", `(() => {
+			const canvas = document.querySelector(".peart-evidence-canvas");
+			const thumbs = document.querySelectorAll(".peart-evidence-rail-thumb").length;
+			return {done: !!canvas, seen: {canvas: !!canvas, thumbs: thumbs}};
+		})()`),
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-canvas") ? "open" : "closed"`, &canvasState),
 	); err != nil {
 		t.Fatalf("chromedp.Run (Enter on the focused thumbnail): %v", err)
 	}
@@ -244,7 +243,7 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
@@ -256,7 +255,7 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 			const toggle = document.querySelector("`+evidenceHeadingToggle+`");
 			if (toggle.getAttribute("aria-expanded") === "true") toggle.click();
 		})()`, nil),
-		chromedp.Evaluate(headingExpandedWithin("false"), &expandedWhileCollapsed, awaitPromise),
+		headingExpanded("false", &expandedWhileCollapsed),
 		chromedp.WaitNotPresent(".peart-evidence-list", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste, then collapse the evidence area): %v", err)
@@ -267,23 +266,23 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 	}
 	requireRailThumbButtons(ctx, t, 1)
 
-	// The list is read through a bounded poll of its own rather than a WaitVisible: a reveal that
-	// never happens is the exact defect this test exists for, and WaitVisible would report it as the
-	// whole run's deadline expiring, naming nothing.
-	const listStateExpr = `(async () => {
-		const deadline = Date.now() + 3000;
-		while (!document.querySelector(".peart-evidence-list") && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 20));
-		}
-		return document.querySelector(".peart-evidence-list") ? "present" : "absent";
-	})()`
-
+	// Waited for by name rather than by WaitVisible: a reveal that never happens is the exact defect
+	// this test exists for, and WaitVisible would report it as the whole run's deadline expiring,
+	// naming nothing. The word is still read back, because that is what the assertion prints.
 	var listState string
 	if err := browserrun.Run(ctx,
 		ClickWhenStill(railThumbSelector),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Evaluate(rerenderEditorExpr, nil, awaitPromise),
-		chromedp.Evaluate(listStateExpr, &listState, awaitPromise),
+		rerenderEditor(),
+		WaitFor("the evidence list to be revealed by opening from a collapsed card", `(() => {
+			const list = document.querySelector(".peart-evidence-list");
+			const toggle = document.querySelector("`+evidenceHeadingToggle+`");
+			return {
+				done: !!list,
+				seen: {list: !!list, expanded: toggle ? toggle.getAttribute("aria-expanded") : "<no heading control>"},
+			};
+		})()`),
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-list") ? "present" : "absent"`, &listState),
 		chromedp.AttributeValue(evidenceHeadingToggle, "aria-expanded", &expandedAfterOpen, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open the evidence from a collapsed card): %v", err)
@@ -325,7 +324,7 @@ func TestEvidenceThumbnailDoesNotGrowOnHover(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),

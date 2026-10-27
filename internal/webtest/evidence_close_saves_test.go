@@ -4,6 +4,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,22 +46,26 @@ func (c *annotationWriteCounter) count() int {
 	return c.n
 }
 
-// waitForStoredShapesExpr waits, with a deadline of its own, until the server has shapes for the
-// print at index -- then answers how many. A bounded wait rather than chromedp.Poll so a drawing that
-// never gets written fails by saying so, instead of expiring the whole browser context and reporting
-// a deadline that names nothing.
-func waitForStoredShapesExpr(index int) string {
-	return `(async () => {
-		const stored = () => {
-			const annotator = document.querySelector("peart-evidence-annotator");
-			return (annotator._items[` + strconv.Itoa(index) + `]?.shapes ?? []).length;
-		};
-		const deadline = Date.now() + 5000;
-		while (stored() === 0 && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 30));
-		}
-		return stored();
+// storedShapes waits until the server has shapes for the print at index, then reads how many into
+// out. The wait is the package's own rather than a deadline inside the page, so a drawing that never
+// gets written fails saying what it was waiting for and how many shapes it last saw, instead of
+// expiring the whole browser context and reporting a deadline that names nothing.
+//
+// One action for both halves, so the three call sites stay one line each and, more to the point, so
+// the count the assertions compare is still read: a wait that only says "it happened" would have
+// taken the number with it.
+func storedShapes(index int, out *int) chromedp.Action {
+	read := `(() => {
+		const annotator = document.querySelector("peart-evidence-annotator");
+		return (annotator._items[` + strconv.Itoa(index) + `]?.shapes ?? []).length;
 	})()`
+	return chromedp.Tasks{
+		WaitFor(fmt.Sprintf("the server to hold shapes for the print at index %d", index), `(() => {
+			const shapes = `+read+`;
+			return {done: shapes > 0, seen: {shapes: shapes}};
+		})()`),
+		chromedp.Evaluate(read, out),
+	}
 }
 
 // TestClosingTheCanvasSavesTheDrawing is the loss this task is about, at its worst place: a redaction
@@ -113,7 +118,7 @@ func TestClosingTheCanvasSavesTheDrawing(t *testing.T) {
 				tc.closeVia,
 				chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 				// What the server has, read off the list the API answered with.
-				chromedp.Evaluate(waitForStoredShapesExpr(0), &storedAfterClose, awaitPromise),
+				storedShapes(0, &storedAfterClose),
 				// And it comes back on screen when the print is opened again.
 				ClickWhenStill(railThumbSelector),
 				chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
@@ -194,7 +199,7 @@ func TestSwitchingPrintsSavesTheOneBeingLeft(t *testing.T) {
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 300, 200),
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Evaluate(pasteSizedScreenshotExpr(320, 240), nil, awaitPromise),
+		pasteSizedScreenshot(320, 240),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-picker-item").length === 2`, nil),
 		// Back onto the first print, draw there, then switch to the second through the picker.
@@ -204,7 +209,7 @@ func TestSwitchingPrintsSavesTheOneBeingLeft(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-picker li:nth-child(2) .peart-evidence-picker-item"),
 		chromedp.Poll(`document.querySelector(".peart-evidence-modal-sub")?.textContent.includes("2 of 2")`, nil),
-		chromedp.Evaluate(waitForStoredShapesExpr(0), &storedOnFirst, awaitPromise),
+		storedShapes(0, &storedOnFirst),
 		// And going back shows it again.
 		ClickWhenStill(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item"),
 		chromedp.Poll(`document.querySelector(".peart-evidence-modal-sub")?.textContent.includes("1 of 2")`, nil),
@@ -238,17 +243,21 @@ func TestPastingAPrintKeepsTheDrawingOnThePreviousOne(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var storedOnFirst, pickerCount int
+	var pasted string
 	if err := browserrun.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), app.Demo.FindingID["high"], app.Demo.Admin, 300, 200),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		// Pasted straight into the open drawer, with the drawing still unsaved.
-		chromedp.Evaluate(pasteIntoDrawerExpr(320, 240), nil, awaitPromise),
+		pasteIntoDrawer(320, 240, &pasted),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-picker-item").length === 2`, nil),
-		chromedp.Evaluate(waitForStoredShapesExpr(0), &storedOnFirst, awaitPromise),
+		storedShapes(0, &storedOnFirst),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-picker-item").length`, &pickerCount),
 	); err != nil {
 		t.Fatalf("chromedp.Run (draw, then paste another print): %v", err)
+	}
+	if pasted != "attached" {
+		t.Fatalf("the paste into the open drawer: %s", pasted)
 	}
 
 	if pickerCount != 2 {
@@ -297,20 +306,24 @@ func TestClosingKeepsTheCanvasOpenWhenTheSaveFails(t *testing.T) {
 				t.TempDir())
 		}),
 		ClickWhenStill(".peart-evidence-canvas-actions button.peart-button--secondary"),
-		chromedp.Evaluate(`(async () => {
-			const deadline = Date.now() + 8000;
-			const readError = () => document.querySelector(".peart-evidence-canvas-wrap .peart-field-error");
-			while (Date.now() < deadline) {
-				if (readError()) break;
-				await new Promise((r) => setTimeout(r, 30));
-			}
-			const error = readError();
+		WaitFor("the refused save to put its error on the canvas", `(() => {
+			const error = document.querySelector(".peart-evidence-canvas-wrap .peart-field-error");
+			return {
+				done: !!error,
+				seen: {
+					canvasOpen: !!document.querySelector(".peart-evidence-canvas"),
+					shapes: document.querySelectorAll(".peart-evidence-shape-list li").length,
+				},
+			};
+		})()`),
+		chromedp.Evaluate(`(() => {
+			const error = document.querySelector(".peart-evidence-canvas-wrap .peart-field-error");
 			return {
 				canvasOpen: !!document.querySelector(".peart-evidence-canvas"),
 				shapes: document.querySelectorAll(".peart-evidence-shape-list li").length,
 				error: error ? error.textContent.trim() : "",
 			};
-		})()`, &state, awaitPromise),
+		})()`, &state),
 	); err != nil {
 		t.Fatalf("chromedp.Run (draw, delete the evidence, close): %v", err)
 	}

@@ -14,17 +14,21 @@ import (
 	"github.com/mentesan/peart/internal/browserrun"
 )
 
-// pasteIntoDrawerExpr dispatches a real paste on the open annotate dialog, carrying one synthesized
+// pasteIntoDrawer dispatches a real paste on the open annotate dialog, carrying one synthesized
 // PNG, and waits until the capture counter says the drawer is showing one more capture than it was.
 // Waiting on the counter rather than on a fixed delay is what keeps this from racing the upload.
-func pasteIntoDrawerExpr(width, height int) string {
-	return fmt.Sprintf(`(async () => {
-  const counter = () => {
-    const text = document.querySelector(".peart-evidence-modal-sub")?.textContent ?? "";
-    const match = text.match(/(\d+)\s*$/);
-    return match ? parseInt(match[1], 10) : 0;
-  };
-  const before = counter();
+// The count before the paste has to survive between the three actions below, which is why it goes
+// on the window rather than staying a local: the wait is this package's own and runs as a separate
+// evaluation from the one that dispatched the paste.
+const drawerCaptureCountExpr = `(() => {
+  const text = document.querySelector(".peart-evidence-modal-sub")?.textContent ?? "";
+  const match = text.match(/(\d+)\s*$/);
+  return match ? parseInt(match[1], 10) : 0;
+})()`
+
+func pasteIntoDrawer(width, height int, out *string) chromedp.Action {
+	fire := fmt.Sprintf(`(async () => {
+  window.__drawerCapturesBefore = `+drawerCaptureCountExpr+`;
 
   const source = document.createElement("canvas");
   source.width = %d;
@@ -38,15 +42,26 @@ func pasteIntoDrawerExpr(width, height int) string {
   dt.items.add(file);
 
   const dialog = document.querySelector("dialog.peart-evidence-drawer");
-  if (!dialog) return "no drawer open";
+  if (!dialog) return false;
   dialog.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-
-  const deadline = Date.now() + 5000;
-  while (counter() <= before && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  return counter() > before ? "attached" : "timed out waiting for the capture count to grow";
+  return true;
 })()`, width, height)
+	return chromedp.Tasks{
+		chromedp.Evaluate(fire, nil, awaitPromise),
+		// Either outcome ends the wait, because which one happened is what the caller asserts on. A
+		// drawer that was never open ends it at once, the same as the old deadline did.
+		WaitFor("the drawer to answer the paste", `(() => {
+			const drawer = document.querySelector("dialog.peart-evidence-drawer");
+			const now = `+drawerCaptureCountExpr+`;
+			const before = window.__drawerCapturesBefore;
+			return {done: !drawer || now > before, seen: {drawerOpen: !!drawer, before: before, now: now}};
+		})()`),
+		chromedp.Evaluate(`(() => {
+			if (!document.querySelector("dialog.peart-evidence-drawer")) return "no drawer open";
+			return `+drawerCaptureCountExpr+` > window.__drawerCapturesBefore
+				? "attached" : "the capture count never grew";
+		})()`, out),
+	}
 }
 
 // countEvidenceUploads watches this browser context for POSTs that attach evidence, so a test can say
@@ -124,8 +139,8 @@ func TestPasteInsideTheAnnotatorDrawerAttachesAndOpensIt(t *testing.T) {
 	if err := browserrun.Run(ctx,
 		// One capture through the card's own zone, which is what opens the drawer in the first place.
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
-		chromedp.Evaluate(pasteIntoDrawerExpr(500, 400), &first, awaitPromise),
-		chromedp.Evaluate(pasteIntoDrawerExpr(600, 500), &second, awaitPromise),
+		pasteIntoDrawer(500, 400, &first),
+		pasteIntoDrawer(600, 500, &second),
 		chromedp.Evaluate(drawerPasteStateExpr, &state),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste twice inside the drawer): %v", err)
@@ -276,18 +291,29 @@ func TestPasteFailureInsideTheDrawerShowsAnErrorAndClearsBusy(t *testing.T) {
 			document.querySelector("dialog.peart-evidence-drawer")
 				.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 
-			const deadline = Date.now() + 10000;
-			while (Date.now() < deadline) {
-				const error = document.querySelector(".peart-evidence-canvas-wrap .peart-field-error");
-				if (error && error.textContent.trim() !== "") return "refused";
-				// Counted off the annotator's own list, not the picker: the picker shows images only, so a
-				// file the server accepted as some other kind would leave it unchanged and read as
-				// "nothing happened" when something did.
-				if (annotator._items.length > before) return "accepted";
-				await new Promise((r) => setTimeout(r, 50));
-			}
-			return "timed out with neither an error nor a new capture";
-		})()`, &attempted, awaitPromise),
+			window.__brokenPasteBefore = before;
+			return true;
+		})()`, nil, awaitPromise),
+		// Counted off the annotator's own list, not the picker: the picker shows images only, so a
+		// file the server accepted as some other kind would leave it unchanged and read as "nothing
+		// happened" when something did. Either outcome ends the wait; which one it was is read next,
+		// because that is what the assertion is about.
+		WaitFor("the broken file to be refused or accepted", `(() => {
+			const error = document.querySelector(".peart-evidence-canvas-wrap .peart-field-error");
+			const items = document.querySelector("peart-evidence-annotator")._items.length;
+			const refused = !!error && error.textContent.trim() !== "";
+			return {
+				done: refused || items > window.__brokenPasteBefore,
+				seen: {refused: refused, items: items, before: window.__brokenPasteBefore},
+			};
+		})()`),
+		chromedp.Evaluate(`(() => {
+			const error = document.querySelector(".peart-evidence-canvas-wrap .peart-field-error");
+			if (error && error.textContent.trim() !== "") return "refused";
+			const items = document.querySelector("peart-evidence-annotator")._items.length;
+			return items > window.__brokenPasteBefore
+				? "accepted" : "neither an error nor a new capture";
+		})()`, &attempted),
 		chromedp.Evaluate(drawerPasteStateExpr, &state),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste a file that is not really a PNG): %v", err)

@@ -5,12 +5,12 @@ package webtest
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/chromedp/cdproto/input"
-	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
@@ -38,10 +38,6 @@ const pasteScreenshotExpr = `(async () => {
   const zone = document.querySelector(".peart-evidence-paste-zone");
   zone.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 
-  const deadline = Date.now() + 5000;
-  while (!document.querySelector(".peart-evidence-item") && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 20));
-  }
 })()`
 
 // pasteHTMLImageExpr simulates the clipboard shape a web app's own rich-copy handler writes instead
@@ -65,11 +61,31 @@ const pasteHTMLImageExpr = `(async () => {
   const zone = document.querySelector(".peart-evidence-paste-zone");
   zone.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
 
-  const deadline = Date.now() + 5000;
-  while (!document.querySelector(".peart-evidence-item") && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 20));
-  }
 })()`
+
+// anEvidenceItemAppeared is the other half of both paste expressions above. They used to carry a
+// deadline of their own, spent inside the page, which could only ever report that the loop ended:
+// this one names what it was waiting for and says how many items and drawers it last saw (task
+// THE-WAITS-OUTLIVE-THE-LOAD-EVERYWHERE).
+func anEvidenceItemAppeared() chromedp.Action {
+	return WaitFor("the pasted image to become an evidence item", `(() => {
+		const items = document.querySelectorAll(".peart-evidence-item").length;
+		const drawers = document.querySelectorAll("dialog.peart-evidence-drawer[open]").length;
+		return {done: items > 0, seen: {items: items, drawers: drawers}};
+	})()`)
+}
+
+// pasteScreenshot dispatches the screenshot paste and waits for the item it should produce. One
+// action rather than two at every call site, because every one of the twenty-odd callers wants both
+// and none of them wants either alone.
+func pasteScreenshot() chromedp.Action {
+	return chromedp.Tasks{chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise), anEvidenceItemAppeared()}
+}
+
+// pasteHTMLImage is pasteScreenshot's sibling for the text/html clipboard shape.
+func pasteHTMLImage() chromedp.Action {
+	return chromedp.Tasks{chromedp.Evaluate(pasteHTMLImageExpr, nil, awaitPromise), anEvidenceItemAppeared()}
+}
 
 // drawShapeExpr dispatches a synthetic mouse drag on the annotation canvas -- mousedown, mousemove,
 // mouseup, exactly the sequence PeartEvidenceAnnotator's own handlers expect -- at coordinates
@@ -86,17 +102,24 @@ const drawShapeExpr = `(() => {
   fire("mouseup", point(0.7, 0.7));
 })()`
 
-// waitForDirtyIndicatorExpr polls the canvas's own dirty indicator until it reads want, the same
-// direct-condition wait finding_test.go's own save/dirty test uses instead of a timing proxy.
-func waitForDirtyIndicatorExpr(want string) string {
-	return `(async () => {
-		const el = document.querySelector(".peart-evidence-canvas-actions .peart-finding-dirty-indicator");
-		const deadline = Date.now() + 5000;
-		while (el.textContent !== "` + want + `" && Date.now() < deadline) {
-			await new Promise((r) => setTimeout(r, 20));
-		}
-		return el.textContent;
-	})()`
+// dirtyIndicator waits until the canvas's own dirty indicator reads want, then reads it back into
+// out, which may be nil when the caller only needs the wait. The same direct-condition wait
+// finding_test.go's own save/dirty test uses instead of a timing proxy, now bounded from this side
+// so that an indicator stuck on the wrong word is reported as that word rather than as a loop that
+// ended.
+func dirtyIndicator(want string, out *string) chromedp.Action {
+	const read = `document.querySelector(".peart-evidence-canvas-actions .peart-finding-dirty-indicator")
+		?.textContent ?? "<no indicator>"`
+	tasks := chromedp.Tasks{
+		WaitFor(fmt.Sprintf("the canvas dirty indicator to read %q", want), `(() => {
+			const text = `+read+`;
+			return {done: text === `+strconv.Quote(want)+`, seen: {indicator: text}};
+		})()`),
+	}
+	if out != nil {
+		tasks = append(tasks, chromedp.Evaluate(read, out))
+	}
+	return tasks
 }
 
 // thePasteOpenedTheDrawer waits for the effect of a paste on an editable finding: the markup drawer
@@ -143,9 +166,7 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		// No click on Annotate here. The paste opens the markup drawer itself, by product decision
 		// (task EDITOR-ADJUST: "a paste opens the markup surface, always"), and that drawer is a modal:
 		// the Annotate button sits behind it, so a click aimed there landed on the drawer's own picker and
@@ -163,8 +184,7 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-shape-list", &shapeListText, chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-save"),
-		chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), &dirtyAfterSave,
-			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+		dirtyIndicator("All saved", &dirtyAfterSave),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -220,8 +240,7 @@ func TestEvidenceAnnotatorPasteFromHTMLClipboardUploads(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteHTMLImageExpr, nil,
-			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+		pasteHTMLImage(),
 		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -260,9 +279,7 @@ func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		// Pasting opens the annotation modal on what was just pasted; the item list, and its delete
 		// control, are behind it.
 		CloseEvidenceDrawer(),
@@ -307,9 +324,7 @@ func TestEvidenceAnnotatorUndo(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		// No click on Annotate here. The paste opens the markup drawer itself, by product decision
 		// (task EDITOR-ADJUST: "a paste opens the markup surface, always"), and that drawer is a modal:
 		// the Annotate button sits behind it, so a click aimed there landed on the drawer's own picker and
@@ -378,7 +393,7 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 		Step{"the edit button is there", chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery)},
 		Step{"enter edit mode", ClickWhenStill(".peart-finding-edit")},
 		Step{"the paste zone is there", chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery)},
-		Step{"paste a screenshot", chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise)},
+		Step{"paste a screenshot", pasteScreenshot()},
 		// No click on Annotate after the paste: the paste opens the markup drawer itself (task
 		// EDITOR-ADJUST), a modal with the Annotate button behind it. Named steps are how this was
 		// confirmed: the step that failed was this click, "click Annotate (after the paste)", and not
@@ -392,7 +407,7 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 		Step{"draw a shape", chromedp.Evaluate(drawShapeExpr, nil)},
 		Step{"the shape is listed", chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery)},
 		Step{"save the annotations", ClickWhenStill(".peart-evidence-save")},
-		Step{"everything is saved", chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), nil, awaitPromise)},
+		Step{"everything is saved", dirtyIndicator("All saved", nil)},
 		// A fresh navigation: the annotator has to load this from the API, not from any state kept
 		// in memory across the reload. Read-only again after the reload (a fresh mount never starts
 		// editing on its own): the item list is reachable there too, since the section's own heading,
@@ -437,9 +452,7 @@ func TestEvidencePasteOpensCanvasDirectly(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		// No click on .peart-evidence-annotate anywhere in this test: the canvas must appear from the
 		// paste alone.
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
@@ -477,9 +490,7 @@ func TestEvidenceCollapsedByDefaultWithAlwaysAvailablePasteZone(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		// A fresh navigation: the item just pasted is now a saved item like any other, so this is a
 		// clean read of the collapsed-by-default resting state, not the paste's own auto-expand. Back
@@ -526,12 +537,8 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
+		pasteScreenshot(),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-item").length === 2`, nil),
 		CloseEvidenceDrawer(),
 		chromedp.WaitVisible(".peart-evidence-toggle-layout", chromedp.ByQuery),
@@ -601,9 +608,7 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		// Back to the item list, the same way a user closes the canvas without saving an annotation.
 		ClickWhenStill(".peart-evidence-canvas-actions button.peart-button--secondary"),
@@ -659,15 +664,12 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		// Screenshot A: pasted, annotated with one shape, saved.
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-save"),
-		chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), nil,
-			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+		dirtyIndicator("All saved", nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (screenshot A, annotated and saved): %v", err)
 	}
@@ -676,9 +678,7 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 	var selectedAfterB, aItemSelectedClass string
 	if err := browserrun.Run(ctx,
 		// Screenshot B: pasted while A is still selected. Auto-select must move to B.
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-picker-item").length === 2`, nil),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-picker-item").length`, &pickerCount),
 		// B, the just-pasted one, must be second in upload order and the one currently selected; A
@@ -754,9 +754,7 @@ func TestEvidenceAnnotationSplitComesBeforeTheFullerList(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-annotate-split", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const all = Array.from(document.querySelectorAll(".peart-evidence-annotate-split, .peart-evidence-list"));
@@ -813,9 +811,7 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 		chromedp.WaitVisible(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-evidence-card .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(orderExpr, &order),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -862,9 +858,7 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 		OpenFindingCreate(),
 		chromedp.WaitVisible(
 			"peart-finding-create .peart-finding-evidence-card .peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-item", chromedp.ByQuery),
 		// Reported directly as broken: mounted inside the narrow column that holds Recommendation, the
 		// wide picker-plus-canvas split squeezed that column's own layout. It must not be there
@@ -926,9 +920,7 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-zoom-in"),
 		// Waits for Lit's own re-render between the two clicks: under enough system load, a second
@@ -1017,9 +1009,7 @@ func TestEvidenceAnnotatorDrawerToolbar(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible(`dialog.peart-evidence-drawer[open] .peart-evidence-canvas`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector("dialog.peart-evidence-drawer[open]")`, &modalOpen),
 		chromedp.Evaluate(`Array.from(
@@ -1072,9 +1062,7 @@ func TestEvidenceAnnotatorCaptionPersists(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		chromedp.WaitVisible(captionFieldSel, chromedp.ByQuery),
 		// Focus first: .blur() below is a no-op on an element that was never the activeElement, and
 		// setInputValue's own synthetic "input" event does not itself focus anything (the same
@@ -1155,9 +1143,7 @@ func TestEvidencePasteOpensAnnotatorDrawer(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
 		chromedp.WaitVisible(`peart-finding-create .peart-evidence-paste-zone`, chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+		pasteScreenshot(),
 		// Open, and still open a beat later: the failure this guards against was it opening and being
 		// unmounted by the very next render.
 		chromedp.WaitVisible(`dialog.peart-evidence-drawer[open] .peart-evidence-canvas`, chromedp.ByQuery),
