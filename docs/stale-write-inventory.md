@@ -129,6 +129,71 @@ chave do `_loadComplianceControls`: a guarda de lá é correta, mas a entrada de
 O 13 escreve em `Map` indexado por `frameworkId`, então não contamina outro framework; a corrida
 possível é do mesmo framework com filtro diferente.
 
+## Prova de montagem dos onze restantes
+
+Levantada em 26/10/2026 pela etapa 2b. A coluna "alcançável" das tabelas acima responde se o usuário
+produz a sequência clicando; ela só vale se o componente estiver montado numa página viva, e foi essa
+pergunta que faltou no sítio 2. A prova aqui é por leitura do caminho de montagem, de dentro para
+fora: quem instancia a tag, quem instancia esse pai, até chegar num `.html` ou no módulo de página que
+o cria.
+
+Os dois jeitos fáceis erram, cada um com um caso desta própria tabela:
+
+- **contar a tag em `.html` dá zero para componente aninhado**, que é vivo. `peart-evidence-annotator`
+  e `peart-finding-techniques` não aparecem em `.html` nenhum, e os dois estão em três páginas cada.
+- **procurar a tag nos módulos confunde menção com instanciação.** `<peart-evidence-annotator` casa em
+  `finding-editor.js`, onde as cinco ocorrências são comentário e `querySelector`, e nenhuma é
+  instanciação. O annotator é irmão do editor em ordem de documento, não filho dele, e a diferença
+  decide se ele sobrevive à troca de achado.
+- **e um terceiro, que só aparece quando os dois primeiros são corrigidos: elemento criado por JS.**
+  `peart-portfolio-dashboard` não é instanciado em template nenhum. Ele nasce em
+  `web/js/pages/index.js:66`, por `document.createElement`, e uma travessia que só lê templates o dá
+  como montado em lugar nenhum.
+
+| # | componente | páginas que o montam | caminho de montagem | como o usuário chega |
+|---|---|---|---|---|
+| 4 | `reports-list.js` | `reports.html` | tag no próprio HTML | link "Relatórios" de `engagement.html` (`engagement-detail.js:1160`) e dos cartões do Painel (`portfolio-dashboard.js:544`) |
+| 5 | `finding-techniques.js` (`_loadLinks`) | `cockpit.html`, `finding.html`, `findings.html` | `peart-finding-editor` (`finding-editor.js:949`) e `peart-finding-create` (`finding-create.js:1838`), que vivem sob `peart-finding-drawer` (`finding-drawer.js:211`, `:222`) ou direto sob `peart-findings-list` | abrir ou criar um achado em qualquer das três |
+| 6 | `client-list.js` (`_load`) | `clients.html` | tag no próprio HTML | item "Clientes" da navegação (`nav-menu.js:152`) |
+| 7 | `client-list.js` (`_loadPortalAccounts`) | `clients.html` | o mesmo, na gaveta de edição | o mesmo, mais "Editar" numa linha |
+| 8 | `evidence-annotator.js` | `cockpit.html`, `finding.html`, `findings.html` | `peart-finding-drawer` (`finding-drawer.js:227`) e `peart-findings-list` (`findings-list.js:1320`), irmão do editor e não filho | abrir um achado em qualquer das três |
+| 9 | `findings-list.js` (`_loadHeaderRollup`) | `findings.html` | tag no próprio HTML | item "Achados" da navegação (`nav-menu.js:161`, a linha do `href`) |
+| 10 | `findings-list.js` (`_loadAssetName`) | `findings.html` | o mesmo | o mesmo, com `?asset=` vindo de um link de ativo |
+| 11 | `portfolio-dashboard.js` | `/` (`index.html`) | criado por `pages/index.js:66`, depois de `bootstrapStatus` dizer que já existe administrador | item "Painel" da navegação (`nav-menu.js:151`), que é a página inicial |
+| 12 | `methodology-list.js` | `methodologies.html` | tag no próprio HTML | item "Metodologias" da navegação (`nav-menu.js:166`) |
+| 13 | `framework-list.js` | `frameworks.html` | tag no próprio HTML | item "Frameworks" da navegação (`nav-menu.js:165`) |
+| 14 | `finding-techniques.js` (`_loadSeedLabel`) | as três do sítio 5 | o mesmo caminho do sítio 5 | criar achado a partir de uma técnica do cockpit, que é o caso em que há semente e não há achado |
+
+Os sítios 9 e 10 eram a calibração pedida, e passam: `findings.html` instancia
+`peart-findings-list` na própria marcação. **Nenhum dos onze sai por não estar montado.**
+
+### Correção de 26/10/2026: a sequência do sítio 5 não é produzível
+
+O sítio 5 passa na prova de montagem e mesmo assim sai da fila de conserto, por outra razão, medida ao
+escrever o teste dele.
+
+A sequência que o inventário descreve é "trocar de achado enquanto `listFindingTechniques` do primeiro
+está em voo". Nela o elemento não sobrevive: o `render()` do `finding-editor` devolve templates
+alternativos por `_status` (`finding-editor.js:1495`), a troca de achado passa por
+`_status = "loading"`, e o Lit descarta a árvore inteira, levando junto o `peart-finding-techniques`
+que o `_renderTechniquesSection` instancia. Medido guardando o nó antes da troca e lendo depois de a
+resposta atrasada ser liberada: `{"stashed":true,"connected":false,"same":false}`.
+
+A consequência é que a premissa do sítio, de que a lista atrasada atravessa para o estado do editor,
+não vale ali. O ouvinte é um `@peart-finding-techniques-changed` no próprio elemento
+(`finding-editor.js:951`), ou seja, parte do template descartado: o `announce` de um nó destacado não
+alcança o `document` nem o editor. Guarda que nenhum teste pode reprovar não entra, pela mesma regra
+que tirou o sítio 2.
+
+O que fica em aberto, e é residual: dentro do formulário de criação, `_draftFindingId` volta a vazio
+em três pontos (`finding-create.js:639`, `:967`, `:983`, que são o reset após submissão bem-sucedida,
+o descarte do rascunho vazio e o cancelamento). Qualquer um deles com um `_loadLinks` em voo muda a
+chave de `id` para vazio sem destruir o elemento, e a resposta atrasada reescreve `_links` e anuncia.
+Isto não foi medido, a janela exige que a leitura siga em voo até a submissão, e a classe não é a de
+agir sobre o registro de outro: o rascunho em questão acabou de ser transformado ou apagado. Fica para
+a 2c decidir, e **a mensagem do commit `bdd3af8` afirmou mais do que isto**, dizendo que o
+`_draftFindingId` muda de vazio para um id uma vez só; os três pontos acima mostram que não.
+
 ## O que ficou de fora, e por quê
 
 - **Os cinco painéis de `engagement-dashboard.js`** (`_loadClient`, `_loadFindings`, `_loadReports`,
