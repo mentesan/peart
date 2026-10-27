@@ -155,7 +155,12 @@ func TestPortalAccountDeactivationAndRestoreOverHTTP(t *testing.T) {
 
 // TestPortalAccountRoutesRefuseAnotherClientsAccount is the scope invariant at the routing layer.
 // Without clientId in the path and in the query, an administrator holding one client's id could
-// read or revoke another client's accounts by guessing a user id.
+// read, revoke or remove another client's accounts by guessing a user id.
+//
+// Removal was the verb this table was missing, and it is the one the clients screen's own remove
+// button uses: task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE asked whether a drawer showing
+// one client's accounts under another could delete across, and the answer has to be measured rather
+// than read off the SQL.
 func TestPortalAccountRoutesRefuseAnotherClientsAccount(t *testing.T) {
 	st := newTestStore(t)
 	mux := newPortalAccountTestMux(t, st, "https://internal.test", "https://portal.test")
@@ -177,6 +182,7 @@ func TestPortalAccountRoutesRefuseAnotherClientsAccount(t *testing.T) {
 	}{
 		{"revoke", http.MethodPatch, patchPortalAccountBody{IsActive: &off}},
 		{"re-issue", http.MethodPost, nil},
+		{"remove", http.MethodDelete, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := wrong
