@@ -417,9 +417,15 @@ func TestCheckLogAsksForATimePerTest(t *testing.T) {
 	if !strings.Contains(makefile, "CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check TEST_VERBOSE=-v") {
 		t.Error("check-log's own default command does not ask for a time per test")
 	}
-	if !strings.Contains(makefile, "$(GO) test -race $(TEST_VERBOSE)") ||
-		!strings.Contains(makefile, "$(GO) test -race -p 1 $(TEST_VERBOSE)") {
-		t.Error("the test target does not take the verbosity the gate run passes it")
+	// Asked of the expanded command under TEST_VERBOSE=-v, one invocation at a time, and never of
+	// the Makefile's own text: the property is that each invocation receives the verbosity, not that
+	// the flag sits in a particular place among the others.
+	for _, inv := range testTargetInvocations(t, "TEST_VERBOSE=-v") {
+		if !carriesToken(inv.line, "-v") {
+			t.Errorf("%s of the test target drops $(TEST_VERBOSE), so a gate run passing"+
+				" TEST_VERBOSE=-v gets no per-test time out of it and the log carries durations only"+
+				" for what failed. The command is:\n  %s", inv.label, inv.line)
+		}
 	}
 	// Empty by default, so the shared target stays quiet for whoever runs it in a terminal.
 	if !strings.Contains(makefile, "\nTEST_VERBOSE ?=\n") {

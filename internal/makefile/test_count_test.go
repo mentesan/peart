@@ -70,10 +70,13 @@ func TestShortKeepsTheCache(t *testing.T) {
 // testTargetInvocations returns the test target's go test commands, after expansion, one per
 // coverage profile. It reads `make -n` rather than the Makefile's text so that what is judged is
 // what would actually run.
-func testTargetInvocations(t *testing.T) []testInvocation {
+// vars are make variable assignments, passed on the command line so they beat the Makefile's own
+// ?= defaults. TEST_VERBOSE is the one caller that needs them: it is empty by default, so a dry run
+// without it shows a command the gate never runs.
+func testTargetInvocations(t *testing.T, vars ...string) []testInvocation {
 	t.Helper()
 	var found []testInvocation
-	for _, line := range makeDryRun(t, "test") {
+	for _, line := range makeDryRun(t, "test", vars...) {
 		if !strings.Contains(line, "go test") || !strings.Contains(line, "-coverprofile=") {
 			continue
 		}
@@ -100,15 +103,15 @@ func testTargetInvocations(t *testing.T) []testInvocation {
 }
 
 // makeDryRun returns the commands target would run, without running them.
-func makeDryRun(t *testing.T, target string) []string {
+func makeDryRun(t *testing.T, target string, vars ...string) []string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repository root: %v", err)
 	}
-	// #nosec G204 -- target is a literal written in this file, never input: the two callers
-	// pass "test" and "test-short".
-	cmd := exec.Command("make", "--no-print-directory", "-n", target)
+	// #nosec G204 -- target and vars are literals written in this package, never input: the
+	// callers pass "test", "test-short" and "TEST_VERBOSE=-v".
+	cmd := exec.Command("make", append([]string{"--no-print-directory", "-n", target}, vars...)...)
 	cmd.Dir = root
 	cmd.Env = makeEnv(checkLogEnv...)
 	out, err := cmd.Output()
@@ -116,6 +119,20 @@ func makeDryRun(t *testing.T, target string) []string {
 		t.Fatalf("make -n %s: %v", target, err)
 	}
 	return strings.Split(string(out), "\n")
+}
+
+// carriesToken reports whether line carries tok as a whole field. Whole field and not substring,
+// and nowhere in particular: what a flag check wants to know is whether the command receives it,
+// never where it sits among the others. Fixing the position is how the literal
+// "$(GO) test -race $(TEST_VERBOSE)" turned inserting -count=1 between the two into a failure
+// about verbosity (task THE-ASSERTION-NAMES-THE-PROPERTY-NOT-THE-ORDER).
+func carriesToken(line, tok string) bool {
+	for _, field := range strings.Fields(line) {
+		if field == tok {
+			return true
+		}
+	}
+	return false
 }
 
 // disablesTestCache reports whether line carries a count flag set to 1, in either spelling go test

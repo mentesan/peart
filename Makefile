@@ -754,10 +754,14 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 # test-short keeps the cache deliberately: it is the local loop, and reusing a result there is the
 # whole reason it returns in seconds.
 #
-# The flag sits after $(TEST_VERBOSE) and not before it because check_log_test.go asserts the two
-# invocations by the literal prefix "$(GO) test -race $(TEST_VERBOSE)". Flag order means nothing to
-# go test, so the Makefile yields rather than the test; the brittleness is real and reported, but
-# the property that test is about, the target taking the verbosity the gate passes it, still holds.
+# Flag order here is free, and the recipe is left as it stands only because nothing asks it to move.
+# It used to be constrained: check_log_test.go asserted the two invocations by a literal prefix, so
+# inserting -count=1 between two flags failed a test whose message spoke of verbosity, and the
+# Makefile yielded rather than the test. Task THE-ASSERTION-NAMES-THE-PROPERTY-NOT-THE-ORDER turned
+# that into a per-invocation token check over the expanded command, which is why this paragraph no
+# longer quotes the command: the old literal appeared in this very comment, so the assertion matched
+# its own documentation and went on passing with the flag deleted from the recipe outright. Measured,
+# not inferred. A check satisfied by prose about itself is not a check.
 test: ## Unit and integration tests, never served from the test cache
 	$(GO) test -race $(TEST_VERBOSE) -count=1 -timeout 30m -coverprofile=coverage.out \
 		$$($(GO) list ./... | grep -vE '/internal/(webtest|portaltest)$$')
