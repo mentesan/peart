@@ -398,6 +398,14 @@ fmt-check: ## Fail if the code is not formatted, or if gofmt is not there to say
 # violation, or a legacy line whose content changed (touching it drops its old signature, so it
 # must then meet the same 120-column bar any new line does -- the ratchet). Excludes .claude/,
 # absent from the CI's own clean checkout, so a local scratch file there never desyncs the two.
+#
+# It asks in both directions, which it did not until task THE-BASELINE-SHRINKS-OR-THE-GATE-SAYS-SO.
+# Asking only the first question let the baseline hold signatures matching no line in the tree: 90
+# of 658 by the time anyone counted, because fixing a legacy line retires its signature and nothing
+# made anyone delete it. A ratchet nothing measures is a description, not a mechanism, and the cost
+# is paid twice over: the number stops being the real debt, and whoever writes that exact line again
+# is forgiven for a decision nobody took. emdash-guard has had the second question since it was
+# written; this is the same question in the same shape, and the 90 went out in the same change.
 line-length: ## 120 columns on every .go line not grandfathered in .line-length-allow
 	@current=$$(grep -rn '.\{121,\}' --include='*.go' . 2>/dev/null \
 		| grep -v '^\./\.claude/' \
@@ -407,13 +415,29 @@ line-length: ## 120 columns on every .go line not grandfathered in .line-length-
 	baseline=$$(grep -v '^#' .line-length-allow 2>/dev/null | sort -u); \
 	if [ -z "$$current" ]; then new=""; \
 	else new=$$(comm -23 <(printf '%s\n' "$$current") <(printf '%s\n' "$$baseline")); fi; \
+	dead=$$(comm -13 <(printf '%s\n' "$$current") <(printf '%s\n' "$$baseline")); \
+	held=$$(grep -vc '^#' .line-length-allow 2>/dev/null || echo 0); \
 	if [ -n "$$new" ]; then \
 		echo "lines above 120 columns, not grandfathered in .line-length-allow:"; \
 		printf '%s\n' "$$new"; \
 		echo "fix the line to <=120 columns, or if it is genuine pre-existing debt you only touched"; \
 		echo "in passing, run 'make line-length-baseline' to re-grandfather it."; \
-		exit 1; \
-	fi
+	fi; \
+	if [ -n "$$dead" ]; then \
+		[ -n "$$new" ] && echo; \
+		echo "a signature in .line-length-allow that no longer covers any line:"; \
+		printf '%s\n' "$$dead"; \
+		echo "nothing is broken and this is not about column width: the line this forgave was shortened,"; \
+		echo "renamed or deleted, so the forgiveness is spent. Delete the signature above from"; \
+		echo ".line-length-allow in the same commit, and the baseline shrinks, which is the only promise"; \
+		echo "its header makes ($$held signature(s) right now). Left in place it costs twice: the number"; \
+		echo "stops measuring the real debt, and anyone writing that exact line again passes unchallenged."; \
+		echo; \
+		echo "'make line-length-baseline' regenerates the file, which is the quickest way when several"; \
+		echo "signatures retired at once. It only ever removes a signature, never adds one, as long as"; \
+		echo "the first list above is empty."; \
+	fi; \
+	if [ -n "$$new" ] || [ -n "$$dead" ]; then exit 1; fi
 
 .PHONY: emdash-baseline
 emdash-baseline: ## Regenerate .emdash-allow from the current tree (only ever to shrink it)
@@ -441,6 +465,8 @@ line-length-baseline: ## Regenerate .line-length-allow from the current tree
 		echo "# never by line number, which shifts on any unrelated edit. This list only shrinks: fixing"; \
 		echo "# or merely touching a legacy line removes its signature here, so it must then be <=120"; \
 		echo "# columns like any new line (the ratchet). Regenerate after such a fix with this target."; \
+		echo "# The guard holds the list to that in both directions: a signature here covering no line in"; \
+		echo "# the tree fails the gate until it is deleted, so the list only ever shrinks."; \
 		grep -rn '.\{121,\}' --include='*.go' . 2>/dev/null \
 			| grep -v '^\./\.claude/' \
 			| sed 's|^\./||' \
