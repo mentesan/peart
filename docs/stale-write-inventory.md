@@ -234,3 +234,70 @@ cerca de 25 corpos. Os demais foram classificados pela forma de quem os chama ma
 condição 3, sem leitura integral do corpo. Isso é suficiente para a decisão de escopo da etapa 2 e
 não é suficiente para afirmar que não há um décimo quinto: se a etapa 2 for autorizada para a classe
 de integridade, vale reler os painéis que ficaram de fora com a chave em mãos.
+
+## Classificação dos oito restantes, e o corte que ela estoura
+
+Levantada em 27/10/2026 pela etapa 2c, que fecha a varredura. Os oito (4, 6, 9, 10, 11, 12, 13, 14)
+passaram na prova de montagem acima e são todos de exibição: nenhum deles grava o errado, e a 2b
+mediu que a rota de remoção de conta de portal escopa, o que tirou o sítio 7 dessa dúvida.
+
+O critério de corte é do mantenedor e foi aplicado como escrito. Um sítio **entra** quando a exibição
+errada é **persistente**, isto é, quando nenhuma interação que o usuário naturalmente faria em
+seguida redispara a carga que a corrigiria; entra com prioridade quando a informação errada é
+**indistinguível de correta**, porque aí o usuário age sobre ela achando que está certa. Um sítio
+**sai** quando a próxima interação natural refaz a leitura, e sair exige nomear a interação e a linha
+que a redispara.
+
+| # | método | veredito | por quê |
+|---|---|---|---|
+| 4 | `reports-list._loadReleaseReview` | **entra** | Persistente: dentro do diálogo nada relê. Indistinguível: a revisão de conformidade é uma lista de achados do mesmo engajamento, e o DPO libera olhando para ela. |
+| 6 | `client-list._load` | **entra** | Persistente exatamente no caso que o produz, a última tecla: enquanto se digita, cada tecla reconsulta (`client-list.js:148`), e a resposta que sobra é a que chega depois de parar. |
+| 9 | `findings-list._loadHeaderRollup` | **entra** | Persistente: só uma edição de gravidade relê (`findings-list.js:673`), e a mudança de filtro é proibida de mover este número de propósito. Indistinguível: é um número. |
+| 10 | `findings-list._loadAssetName` | **sai** | A escrita atrasada não tem leitor depois de invalidada. |
+| 11 | `portfolio-dashboard._load` | **entra** | Persistente: o único recarregamento é o fechamento do diálogo de criação com desfecho (`portfolio-dashboard.js:196`). O escopo errado na direção "mine no lugar de all" esconde engajamento. |
+| 12 | `methodology-list._openDetail` | **sai** | Toda abertura é leitura nova, e a gaveta se rotula. |
+| 13 | `framework-list._loadTestCases` | **entra** | Persistente: fora outro toque na caixa, só mutação relê (`framework-list.js:470`, `:502`, `:515`). A direção que esconde é indistinguível de "não há caso de teste inativo aqui". |
+| 14 | `finding-techniques._loadSeedLabel` | **sai** | A sequência não é produzível: a semente não muda em elemento vivo. |
+
+Cinco entraram, e o orçamento do ticket é quatro. **Nenhuma guarda foi escrita**, conforme a
+instrução: o corte volta a ser decisão do mantenedor. A ordem abaixo é recomendação, não decisão, e
+está por consequência vezes indistinguibilidade vezes facilidade de produzir a sequência.
+
+1. **9**, o cabeçalho dos achados. Dois passos (chegar com `?asset=` e limpar o chip), o número é o
+   que a tela é lida contra, e não há como perceber.
+2. **4**, a revisão de liberação. O ato vem logo depois da leitura errada, e o relatório liberado é o
+   certo, o que torna a tela a única coisa que mentiu.
+3. **11**, o Painel. Dois passos, e um deles é a carga inicial, que é o pedido mais lento da página.
+4. **13**, os casos de teste inativos. Dois passos (expandir e marcar a caixa), e o comentário do
+   próprio `_toggleShowInactive` diz que esconder um caso inativo o deixa permanente.
+5. **6**, a busca de clientes. É o que eu deixaria de fora se o corte for quatro: a consequência é a
+   mais fraca das cinco, e o defeito de raiz ali é a ausência de debounce, que o ticket põe fora de
+   escopo e tem decisão própria.
+
+### Os três que saem, com a linha que os corrige
+
+**Sítio 10, `_loadAssetName`.** Sai por uma razão mais forte que a do critério: depois de invalidada,
+a escrita não tem leitor nenhum. `_assetName` é lido num lugar só, `findings-list.js:930`, dentro do
+`_renderAssetChip` (`:926`), que devolve `nothing` quando `assetId` é vazio (`:927`). E `assetId` tem três
+escritas na árvore inteira (`:126` no construtor, `:191` a partir da URL no `connectedCallback`,
+`:569` no `_forgetAssetFilter`), nenhuma delas capaz de voltar a preenchê-lo depois que o chip é
+limpo. A resposta atrasada escreve um nome que a página não mostra mais e não volta a mostrar.
+
+**Sítio 12, `_openDetail`.** Sai pelo critério, nos dois termos que ele pede. A interação é fechar e
+clicar "Detalhes" na linha de novo (`methodology-list.js:211`), e a linha que redispara é o próprio
+`_openDetail` (`:114`), que limpa `_detail` e refaz a leitura toda vez, nunca cacheando entre linhas,
+como o comentário dele já dizia antes desta varredura. Some-se que a gaveta se rotula: o cabeçalho é
+`this._detail?.title` (`:228`) e o badge de origem (`:229`) vem do mesmo objeto, de modo que a
+metodologia errada aparece com o nome dela, e não com o nome da que foi clicada. Nenhuma ação da
+gaveta consome `_detail`: os dois botões fecham (`:246`, `:259`).
+
+**Sítio 14, `_loadSeedLabel`.** Sai por não ser produzível, como os sítios 2 e 5, e a razão é mais
+dura do que a leitura inicial sugeria. O único lugar da árvore que passa `seed-technique-id` é
+`finding-create.js:1840`, alimentado pelo `technique-id` que `finding-drawer.js:213` repassa, que vem
+do `cockpit.js:1261`. Há quatro escritas de `_selectedTechniqueId` no cockpit (`:205` construtor,
+`:296` deep link, `:315` `popstate`, `:579` clique), e as três que podem mudar a seleção com a gaveta
+aberta chamam `_loadTechniqueDetail` (`:590`), que começa zerando `_creatingFinding` (`:599`). Com
+ela falsa, o ternário de `:1255` descarta a gaveta inteira, e o `peart-finding-techniques` morre
+junto. O caminho do `popstate` é o que merece registro:
+o botão Voltar do navegador atravessa o `showModal()`, então ele era o candidato a mudar a semente
+num elemento vivo, e não muda, porque passa pelo mesmo `_loadTechniqueDetail`.
