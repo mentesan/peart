@@ -61,6 +61,12 @@ function emptyContact() {
   return { name: "", role: "", email: null, phone: null, is_authorizer: false };
 }
 
+// CLIENT_SEARCH_DEBOUNCE_MS is the pause after the last keystroke before the search reads. It
+// follows the shape of finding-editor.js's AUTOSAVE_DEBOUNCE_MS and not its value, and it has no
+// ceiling on purpose: there the ceiling exists because typing that never pauses would otherwise
+// never save, and nothing is lost here by not reading until the typing does stop.
+const CLIENT_SEARCH_DEBOUNCE_MS = 250;
+
 export class PeartClientList extends BaseElement {
   static properties = {
     _status: { state: true },
@@ -117,6 +123,8 @@ export class PeartClientList extends BaseElement {
     // PeartUserList's own _avatarBust already uses: clientLogoURL(clientId) never changes for a
     // given client, so the browser would otherwise keep painting a cached copy of the old file.
     this._logoBust = 0;
+    /** @type {ReturnType<typeof setTimeout> | null} the trailing debounce on the search box */
+    this._searchTimer = null;
   }
 
   async connectedCallback() {
@@ -132,12 +140,24 @@ export class PeartClientList extends BaseElement {
     this._load();
   }
 
+  /** Reads the list for whatever _query holds when it is called, and writes only if that is still
+   * the question being asked. The key is the query itself, read into a local before the request so
+   * that the request and the key cannot disagree, and compared in both the try and the catch.
+   *
+   * The debounce below is not what makes this unnecessary: it reduces the number of reads, not the
+   * order in which their answers arrive. A server slower than CLIENT_SEARCH_DEBOUNCE_MS still has
+   * the answer to a shorter query in flight when a longer one is asked, and without this guard the
+   * shorter answer lands over the longer question. */
   async _load() {
+    const query = this._query;
     this._status = "loading";
     try {
-      this._items = await api.collectAllPages(api.listClients(this._query ? { q: this._query } : undefined));
+      const items = await api.collectAllPages(api.listClients(query ? { q: query } : undefined));
+      if (query !== this._query) return;
+      this._items = items;
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch {
+      if (query !== this._query) return;
       this._status = "error";
     }
   }
@@ -145,7 +165,26 @@ export class PeartClientList extends BaseElement {
   /** @param {Event} event */
   _onSearchInput(event) {
     this._query = /** @type {HTMLInputElement} */ (event.target).value;
-    this._load();
+    this._scheduleSearch();
+  }
+
+  /** Arms the trailing debounce. Every input event comes through here, clearing and deleting
+   * included: one path that always waits for the pause is simpler to read and to test than a rule
+   * per kind of keystroke, and none of the exceptions would earn its own branch. */
+  _scheduleSearch() {
+    if (this._searchTimer) clearTimeout(this._searchTimer);
+    this._searchTimer = setTimeout(() => {
+      this._searchTimer = null;
+      this._load();
+    }, CLIENT_SEARCH_DEBOUNCE_MS);
+  }
+
+  /** Releases the pending timer, so a search armed by the last keystroke before a navigation does
+   * not fire against a detached element. */
+  disconnectedCallback() {
+    if (this._searchTimer) clearTimeout(this._searchTimer);
+    this._searchTimer = null;
+    super.disconnectedCallback();
   }
 
   /** @returns {HTMLDialogElement | null} */
