@@ -321,12 +321,21 @@ export class PeartReportsList extends BaseElement {
     await this._loadReleaseReview(reportId);
   }
 
-  /** @param {string} reportId */
+  /** The review of reportId, dropped if the dialog has moved on to another report while it was in
+   * flight. _releaseReportId is the key because it is what the dialog is about: _openReleaseDialog
+   * writes it, _onReleaseDialogClose clears it, and _confirmRelease releases exactly it. Without
+   * the comparison the DPO reads one report's compliance review and releases another, and the
+   * release itself goes to the right report, so the screen is the only thing that lied (task
+   * THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE, step 2c).
+   * @param {string} reportId */
   async _loadReleaseReview(reportId) {
     try {
-      this._releaseReview = await api.getComplianceReview(reportId);
+      const review = await api.getComplianceReview(reportId);
+      if (reportId !== this._releaseReportId) return;
+      this._releaseReview = review;
       this._releaseReviewStatus = "ready";
     } catch {
+      if (reportId !== this._releaseReportId) return;
       this._releaseReviewStatus = "error";
     }
   }

@@ -147,14 +147,24 @@ export class PeartPortfolioDashboard extends BaseElement {
     this._load();
   }
 
+  /** The dashboard for the scope asked for, dropped if the scope has changed while it was in
+   * flight. The scope is read once into a local, so the request and the key cannot disagree, and
+   * compared after the await: the select is deliberately live while the panel loads
+   * (_renderActions), so the first load and a scope change race on every visit. Without it the
+   * select says one thing and the numbers answer another, and "mine" showing what "all" asked for
+   * hides engagements (task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE, step 2c). */
   async _load() {
+    const scope = this._scope;
     this._status = "loading";
     try {
-      this._dashboard = await api.getPortfolioDashboard({
-        scope: this._scope, last_engagement: lastEngagementId() ?? undefined,
+      const dashboard = await api.getPortfolioDashboard({
+        scope, last_engagement: lastEngagementId() ?? undefined,
       });
+      if (scope !== this._scope) return;
+      this._dashboard = dashboard;
       this._status = "ready";
     } catch {
+      if (scope !== this._scope) return;
       this._status = "error";
     }
   }

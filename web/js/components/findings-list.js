@@ -288,10 +288,17 @@ export class PeartFindingsList extends BaseElement {
     if (!this.engagementId) return;
     /** @type {Record<string, number>} */
     const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    // What this count is of, read before the await and compared after it. Clearing the asset chip
+    // calls this method again (_forgetAssetFilter), so the scoped scan and the engagement-wide one
+    // are in flight together and either can win. Not _generation: that counter follows the filters,
+    // and this number must survive them (task THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE,
+    // step 2c).
+    const scopeKey = `${this.engagementId}|${this.assetId}`;
     try {
       // The asset, and only the asset: see this method's own doc comment.
       const scope = this.assetId ? { asset_id: this.assetId } : {};
       const findings = await api.collectAllPages(api.listFindings(this.engagementId, scope));
+      if (scopeKey !== `${this.engagementId}|${this.assetId}`) return;
       for (const finding of findings) {
         const severity = finding.severity_adjusted ?? finding.severity;
         if (counts[severity] !== undefined) counts[severity] += 1;
@@ -301,6 +308,7 @@ export class PeartFindingsList extends BaseElement {
       // skipped forever by a "now" mark, and the declaration is the thing being acknowledged.
       markDeclarationsSeen(this.engagementId, newestDeclaration(findings));
     } catch {
+      if (scopeKey !== `${this.engagementId}|${this.assetId}`) return;
       this._headerRollupReady = false;
       return;
     }

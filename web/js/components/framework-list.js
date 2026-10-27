@@ -407,9 +407,19 @@ export class PeartFrameworkList extends BaseElement {
    * @param {string} frameworkId */
   async _loadTestCases(frameworkId) {
     this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds, frameworkId]);
+    // The framework and the question asked about it, read before the await and compared after it.
+    // The framework alone is not the key: expanding already loads the active-only list, so ticking
+    // "show inactive" right after puts two reads of the SAME framework in flight asking different
+    // questions, and the active-only one landing last empties a table whose box says it is showing
+    // inactive -- which reads as "there is no inactive test case here", the one conclusion that
+    // leaves a deactivated case unreachable for good (_toggleShowInactive's own comment, task
+    // THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE, step 2c).
+    const includeInactive = this._showInactiveIds.has(frameworkId);
+    const key = `${frameworkId}|${includeInactive}`;
     try {
-      const filters = this._showInactiveIds.has(frameworkId) ? { include_inactive: true } : undefined;
+      const filters = includeInactive ? { include_inactive: true } : undefined;
       const cases = await api.collectAllPages(api.listTestCases(frameworkId, filters));
+      if (key !== `${frameworkId}|${this._showInactiveIds.has(frameworkId)}`) return;
       this._testCasesByFramework = new Map(this._testCasesByFramework).set(frameworkId, cases);
       /** @type {Map<string, string>} */
       const byId = new Map();
@@ -425,6 +435,7 @@ export class PeartFrameworkList extends BaseElement {
       this._categoriesByFramework = new Map(this._categoriesByFramework).set(frameworkId, derived);
       this._testCasesErrors = new Map([...this._testCasesErrors].filter(([id]) => id !== frameworkId));
     } catch (err) {
+      if (key !== `${frameworkId}|${this._showInactiveIds.has(frameworkId)}`) return;
       const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
     } finally {
