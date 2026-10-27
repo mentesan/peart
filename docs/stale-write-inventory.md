@@ -66,6 +66,10 @@ Cinco sítios já carregam a guarda, e são o modelo de forma:
 As duas formas em uso são contador de geração e chave composta em string. Ambas capturam antes do
 `await` e comparam depois, no `try` e no `catch`.
 
+Esta tabela é de 23/10/2026 e conta só o que já existia naquele dia. As etapas 2a, 2b e 2c
+acrescentaram guarda aos sítios 1, 3, 7, 8, 4, 9, 11 e 13, pela mesma forma; a conta corrente de
+quem está guardado sai das linhas dos sítios, não daqui.
+
 ## O inventário
 
 Ordenado por consequência, não por arquivo. "Alcançável" quer dizer que um usuário produz a sequência
@@ -301,3 +305,41 @@ ela falsa, o ternário de `:1255` descarta a gaveta inteira, e o `peart-finding-
 junto. O caminho do `popstate` é o que merece registro:
 o botão Voltar do navegador atravessa o `showModal()`, então ele era o candidato a mudar a semente
 num elemento vivo, e não muda, porque passa pelo mesmo `_loadTechniqueDetail`.
+
+### O corte do mantenedor, de 27/10/2026: 4, 9, 11 e 13
+
+Os quatro entraram e estão guardados, cada um com a chave do próprio sítio, lida antes do `await` e
+comparada depois dele, no `try` e no `catch`, com um teste de rede retida em
+`internal/webtest/late_answer_display_test.go`. A ordem acima deixou de ser recomendação e passou a
+ser histórico; o que vale é a linha de cada um na tabela.
+
+**O sítio 6 não foi aceito: foi roteado.** A distinção não é formal. Aceito significa conviver com o
+defeito, e é o caso dos sítios 10 e 12; roteado significa que ele continua aberto, em outro lugar.
+A razão do roteamento é que **ali a guarda é a forma errada de conserto**: ela manteria um pedido
+por tecla e se limitaria a descartar os perdedores, enquanto o debounce que esta mesma tabela já
+aponta como defeito de raiz elimina a corrida como efeito colateral, por não deixar mais de uma
+leitura em voo. Pagar um teste de rede retida para sempre por um defeito que o conserto próprio dele
+faz desaparecer é o que o roteamento evita. O debounce é mudança de comportamento visível e tem
+decisão própria, então vira ticket seu.
+
+Some-se, porque é o que separa o 6 dos outros quatro: em campo de busca a correção não precisa de
+caminho de código. Quem não encontra o que procura digita de novo, e buscar de novo é o reflexo mais
+confiável que existe numa caixa de busca. Nos outros quatro nada convida a repetir.
+
+### Quando a leitura basta, e quando ela não basta
+
+Regra tirada dos sítios 5 e 14, que saíram pela mesma conclusão por caminhos de confiança
+diferentes, e escrita aqui porque a próxima varredura vai precisar dela antes de gastar uma medição.
+
+**Leitura basta quando a pergunta é de fluxo de controle visível na fonte. Não basta quando é de
+comportamento de runtime do framework.**
+
+No sítio 14 a pergunta é se um ternário descarta a gaveta depois de `_creatingFinding` ser zerado, e
+tanto a atribuição quanto o ternário estão no arquivo, com os quatro escritores do seletor
+enumeráveis por busca. Isso se lê. No sítio 5 a pergunta era se um ouvinte ligado ao próprio
+elemento sobrevive a um re-render do Lit que troca templates alternativos por `_status`. Isso não se
+lê: depende de como a biblioteca reconcilia, e foi medido guardando o nó antes da troca
+(`{"stashed":true,"connected":false,"same":false}`).
+
+O erro que a regra evita é o de 23/10, quando o sítio 5 foi classificado como alcançável por leitura
+e só a medição, já dentro da etapa 2b, mostrou que não era.
