@@ -428,11 +428,6 @@ e `TestPainelResumeCardShrinksBesideActionsColumn`). Cada uma concluía "sem cat
 exigia manutenção a cada ocorrência nova e ficou desatualizada duas vezes. Toda medição datada delas
 está preservada abaixo; o que saiu foi a estrutura por nome.
 
-Esta seção substitui as entradas por nome que existiam aqui (`TestNewAssetFormDoesNotHideFindingForm`
-e `TestPainelResumeCardShrinksBesideActionsColumn`). Cada uma concluía "sem categoria fechada",
-exigia manutenção a cada ocorrência nova e ficou desatualizada duas vezes. Toda medição datada delas
-está preservada abaixo; o que saiu foi a estrutura por nome.
-
 #### O censo é um retrato datado, e se refaz com um comando
 
 Em 15/10/2026, sobre 151 logs de portão: **22 ocorrências, 15 nomes distintos, em 13 logs**. Não

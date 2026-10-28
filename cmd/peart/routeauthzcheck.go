@@ -39,7 +39,7 @@ import (
 const routeAuthzBaselinePath = "api/route-authorization-baseline.txt"
 
 const routeAuthzBaselineHeader = "" +
-	`# Every route of the internal surface and the authorization it declares, one per line, sorted by
+	`# Every route of the internal API surface and the authorization it declares, one per line, sorted by
 # pattern (task EVERY-DECLARED-AUTHORIZATION-IS-PROVEN-ENFORCED, addendum).
 #
 # This file is the oracle that does not move when someone edits Go. internal/httpapi's own

@@ -71,6 +71,11 @@ func (r *frameworkListReads) counts() (started, finished int) {
 // old failure message ("does not contain the imported catalogue", plus the HTML) separated neither,
 // which is why three attempts at a diagnosis went nowhere (task
 // THE-IMPORT-FAILURE-SAYS-WHAT-THE-PAGE-HELD).
+//
+// What to do when this test is the red: save the gate log and read this dump out of it before
+// re-running anything. The occurrence is the datum those three attempts never produced, and a fresh
+// run destroys it -- the failure is intermittent, so the next run is overwhelmingly likely to be
+// green and to leave nothing behind to diagnose.
 const frameworkListStateExpr = `(() => {
 	const host = document.querySelector("peart-framework-list");
 	const rows = Array.from(document.querySelectorAll(` + "`" + frameworkRowsSel + "`" + `));
