@@ -138,7 +138,9 @@ export class PeartFrameworkList extends BaseElement {
     _importingBundledKey: { state: true },
     _detailId: { state: true },
     _testCasesByFramework: { state: true },
-    _testCasesLoadingIds: { state: true },
+    // Keyed by "<frameworkId>|<includeInactive>", the same key _loadTestCases' own guard compares,
+    // never by framework id alone. The members are questions in flight, not frameworks.
+    _testCasesLoadingKeys: { state: true },
     _testCasesErrors: { state: true },
     _showInactiveIds: { state: true },
     _editingId: { state: true },
@@ -190,7 +192,7 @@ export class PeartFrameworkList extends BaseElement {
     /** @type {Map<string, import("../api.js").TestCase[]>} */
     this._testCasesByFramework = new Map();
     /** @type {Set<string>} */
-    this._testCasesLoadingIds = new Set();
+    this._testCasesLoadingKeys = new Set();
     /** @type {Map<string, string>} */
     this._testCasesErrors = new Map();
     /** @type {Set<string>} */
@@ -406,7 +408,6 @@ export class PeartFrameworkList extends BaseElement {
    * file's own doc comment on why there is no dedicated list-categories call.
    * @param {string} frameworkId */
   async _loadTestCases(frameworkId) {
-    this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds, frameworkId]);
     // The framework and the question asked about it, read before the await and compared after it.
     // The framework alone is not the key: expanding already loads the active-only list, so ticking
     // "show inactive" right after puts two reads of the SAME framework in flight asking different
@@ -416,6 +417,20 @@ export class PeartFrameworkList extends BaseElement {
     // THE-ANSWER-IS-DROPPED-WHEN-NOBODY-ASKED-ANY-MORE, step 2c).
     const includeInactive = this._showInactiveIds.has(frameworkId);
     const key = `${frameworkId}|${includeInactive}`;
+    // The indicator is marked by that same key, not by the framework id, and the reason is the
+    // guard below. Two reads of the same framework asking different questions are both in flight
+    // after a quick second toggle; the first to land is discarded by the guard, correctly, and its
+    // finally then released whatever the indicator was keyed on. Keyed on the id, that released
+    // the mark for the question still in flight, and the spinner vanished over a table still
+    // showing the previous answer -- a tell that something is loading, removed at exactly the
+    // moment it was still true. Keyed on the question, a stale finally releases the stale key and
+    // the current one keeps its mark until its own read lands.
+    //
+    // A nesting counter was the other way to stop the early release, and it is the wrong one: it
+    // would count how many reads are open rather than ask whether this question is answered, so
+    // it would also hold the spinner up while the only read left in flight is one whose answer
+    // the guard is going to throw away.
+    this._testCasesLoadingKeys = new Set([...this._testCasesLoadingKeys, key]);
     try {
       const filters = includeInactive ? { include_inactive: true } : undefined;
       const cases = await api.collectAllPages(api.listTestCases(frameworkId, filters));
@@ -439,7 +454,7 @@ export class PeartFrameworkList extends BaseElement {
       const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
     } finally {
-      this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds].filter((id) => id !== frameworkId));
+      this._testCasesLoadingKeys = new Set([...this._testCasesLoadingKeys].filter((k) => k !== key));
     }
   }
 
@@ -815,8 +830,8 @@ export class PeartFrameworkList extends BaseElement {
             </label>
           `
         : ""}
-      ${this._testCasesLoadingIds.has(f.id)
-        ? html`<p>${this.t("frameworks.testCasesLoading")}</p>`
+      ${this._testCasesLoadingKeys.has(`${f.id}|${this._showInactiveIds.has(f.id)}`)
+        ? html`<p data-loading="test-cases">${this.t("frameworks.testCasesLoading")}</p>`
         : this._testCasesErrors.has(f.id)
         ? html`<p class="peart-field-error">${this._testCasesErrors.get(f.id)}</p>`
         : this._renderTestCasesTable(f, this._testCasesByFramework.get(f.id) ?? [])}

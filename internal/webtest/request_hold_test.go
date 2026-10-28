@@ -98,6 +98,29 @@ func (h *requestHold) release() chromedp.Action {
 	})
 }
 
+// releaseFirst lets the oldest held read through and keeps intercepting, so the rest stay held.
+// release() answers all of them and disables interception, which cannot express the state a test
+// of a stale answer needs: one read landed, another is still in flight asking something else.
+func (h *requestHold) releaseFirst() chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		h.mu.Lock()
+		if len(h.paused) == 0 {
+			h.mu.Unlock()
+			return fmt.Errorf("releaseFirst: nothing is held")
+		}
+		p := h.paused[0]
+		h.paused = h.paused[1:]
+		h.mu.Unlock()
+		if err := fetch.ContinueRequest(p.RequestID).Do(ctx); err != nil {
+			return fmt.Errorf("continue %s: %w", p.Request.URL, err)
+		}
+		h.mu.Lock()
+		h.released = append(h.released, p.NetworkID)
+		h.mu.Unlock()
+		return nil
+	})
+}
+
 // fail answers every held read with a network error and stops intercepting.
 func (h *requestHold) fail() chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
