@@ -73,8 +73,15 @@ type Account struct {
 	Role        domain.UserRole
 	ClientID    *string
 	Locale      string
-	IsActive    bool
-	TOTPEnabled bool
+	// IsActive reports whether the account can hold a session; DeactivatedAt reports whether an
+	// administrator withdrew its access, and they are not the same question. An invited account is
+	// inactive until it enrolls, and ResetSecondFactor puts an enrolled one back there, so three
+	// different situations share IsActive == false and only one of them carries DeactivatedAt.
+	// Anything deciding what a person may still be asked to do reads DeactivatedAt; anything
+	// deciding whether they can sign in right now reads IsActive.
+	IsActive      bool
+	DeactivatedAt *time.Time
+	TOTPEnabled   bool
 	// AvatarPath and AvatarMime are set together, by SetAccountAvatar (task 11.6), and cleared
 	// together, by DeleteAccountAvatar: either both are nil (no avatar uploaded) or both are set
 	// (AvatarPath's file, on disk, is AvatarMime, detected at ingest -- see

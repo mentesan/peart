@@ -379,7 +379,10 @@ export async function collectAllPages(pager) {
  * @property {string} locale
  * @property {boolean} totp_enabled Always true on an active internal account.
  * @property {boolean} has_avatar Internal accounts only; see uploadUserAvatar/getUserAvatar.
- * @property {boolean} is_active
+ * @property {boolean} is_active Whether the account can sign in now; false also for an invited
+ *   account and for one mid-recovery from a lost device.
+ * @property {?string} deactivated_at When an administrator withdrew access, null when none has.
+ *   The one of the two that means the person is gone. See ADR 0025.
  * @property {?string} last_login_at
  * @property {string} created_at
  */
@@ -429,9 +432,9 @@ export async function collectAllPages(pager) {
  * @typedef {Object} EngagementMember
  * @property {string} user_id
  * @property {string} display_name
- * @property {boolean} is_active Whether the account can sign in now, not whether it was
- *   deactivated: an invited account is inactive until it enrolls. Carried on the member row so a
- *   list never has to wait on GET /users to know what to label.
+ * @property {?string} deactivated_at When an administrator withdrew this account's access, null
+ *   when none has. Not is_active, which is also false for an invited account and for one
+ *   mid-recovery (ADR 0025). Carried on the member row so a list never has to wait on GET /users.
  * @property {string} added_at
  */
 

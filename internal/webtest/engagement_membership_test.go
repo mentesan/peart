@@ -234,26 +234,12 @@ func TestAdminAssignsMembersAndLeadInOneRequest(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// activateDemoAccount puts a demo account where CompleteEnrollment would leave it. The harness
-// skips enrolment (session.go mints the session directly), so every account New(t) makes is born
-// with is_active = 0 -- attribution_record_test.go hit the same trap and names it the same way.
-// Without this, a screen that marked every row would pass the "and not the other" half below.
-func activateDemoAccount(t *testing.T, app *App, userID string) {
-	t.Helper()
-	if _, err := app.DB.ExecContext(context.Background(),
-		`UPDATE user_account SET is_active = 1, totp_enabled = 1 WHERE id = ?`, userID); err != nil {
-		t.Fatalf("activate %s: %v", userID, err)
-	}
-}
-
-// inactiveMarksOnTeamCard counts the rows of the engagement's team card carrying the mark, and the
-// marks on one named member's row, in one evaluation. Both numbers, because "the label is on the
-// right row" and "the label is only there" are different claims and a test that read one would
-// pass on a screen that marked everybody.
-//
-// The row is addressed by data-user-id rather than by position or by closest(): position changes
-// with assignment order, and the task this test belongs to is about a specific person.
-func inactiveMarksOnTeamCard(userID string) (allRows, oneRow string) {
+// teamCardMarks counts the deactivation marks on the team card: across every row, and on the row
+// of one named member. Both numbers, because "the mark is on the right row" and "the mark is only
+// there" are different claims and a test that read one would pass on a screen that marks
+// everybody. The row is addressed by data-user-id rather than by position or by closest(),
+// because this task is about a specific person and positions move with assignment order.
+func teamCardMarks(userID string) (allRows, oneRow string) {
 	const mark = " .peart-status-dot--inactive"
 	allRows = `document.querySelectorAll(".peart-card-row[data-user-id]` + mark + `").length`
 	oneRow = fmt.Sprintf(`document.querySelectorAll(".peart-card-row[data-user-id=\"%s\"]%s").length`,
@@ -261,15 +247,35 @@ func inactiveMarksOnTeamCard(userID string) (allRows, oneRow string) {
 	return allRows, oneRow
 }
 
-// TestTheTeamCardMarksTheMemberWhoCannotSignIn is criterion 3 of task
-// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE. Deactivating an account deliberately leaves its
-// membership rows alone, so before this the engagement screen showed a deactivated pentester
-// exactly as it showed a working one, and the next person to pick up the engagement had no way to
-// know who could still open it.
+// selectorRowState reads one row of the member selector as {marks, disabled}, in a single
+// evaluation so both come from the same row of the same render.
+func selectorRowState(userID string) string {
+	return fmt.Sprintf(`(() => {
+		const row = document.querySelector('dialog[data-section="members"][open] tr[data-user-id="%s"]');
+		const box = document.querySelector('dialog[data-section="members"][open]'+
+			' tr[data-user-id="%s"] input[type="checkbox"]');
+		return {present: !!row, marks: row ? row.querySelectorAll(".peart-status-dot--inactive").length : -1,
+			disabled: box ? box.disabled : null};
+	})()`, userID, userID)
+}
+
+// selectorRow is what the Go side of selectorRowState decodes into.
+type selectorRow struct {
+	Present  bool  `json:"present"`
+	Marks    int   `json:"marks"`
+	Disabled *bool `json:"disabled"`
+}
+
+// TestTheEngagementScreenMarksTheDeactivatedMemberAndNotTheInvitedOne is criteria 3 and 4 of task
+// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE (adendo), in one screen because they are one
+// distinction read twice.
 //
-// Two members with opposite states in the same card, because a screen that marked every row and a
-// screen that marked the right one are indistinguishable with a single member.
-func TestTheTeamCardMarksTheMemberWhoCannotSignIn(t *testing.T) {
+// The first version of this task labelled on is_active, and the invited member below is why that
+// was wrong: CreateInternalAccount leaves an account inactive until it enrolls, so a new hire
+// would have been marked "deactivated" and, with the selector gated on the same bit, could not
+// have been put on an engagement at all. Only the member whose access an administrator withdrew
+// carries deactivated_at, and only that member is marked and refused.
+func TestTheEngagementScreenMarksTheDeactivatedMemberAndNotTheInvitedOne(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 	seed := context.Background()
@@ -279,16 +285,20 @@ func TestTheTeamCardMarksTheMemberWhoCannotSignIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the account to deactivate: %v", err)
 	}
-	activateDemoAccount(t, app, app.Demo.Admin.UserID)
-	activateDemoAccount(t, app, app.Demo.Pentester.UserID)
-	activateDemoAccount(t, app, gone.UserID)
+	invited, err := createDemoUser(seed, app.Store,
+		"invited@webtest.peart.invalid", "Pentester convidada", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the invited account: %v", err)
+	}
 
 	if _, err := app.Store.SetEngagementMembers(seed, app.Demo.EngagementID,
-		[]string{app.Demo.Pentester.UserID, gone.UserID}, nil); err != nil {
+		[]string{gone.UserID, invited.UserID}, nil); err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
-	// Through DeactivateAccount, not an UPDATE: what this test is about is what that command leaves
-	// behind, and a hand-written UPDATE would prove nothing about the command.
+	// Through DeactivateAccount, not an UPDATE: what this test is about is what that command
+	// leaves behind, and a hand-written UPDATE would prove nothing about the command. Nothing
+	// activates anybody here either -- with the predicate on deactivated_at, the harness accounts
+	// being born un-enrolled is the invited case rather than something to work around.
 	if err := app.Store.DeactivateAccount(seed, store.CLIActor(), gone.UserID); err != nil {
 		t.Fatalf("DeactivateAccount: %v", err)
 	}
@@ -299,10 +309,10 @@ func TestTheTeamCardMarksTheMemberWhoCannotSignIn(t *testing.T) {
 	defer cancel()
 	watcher := NewWatcher(ctx, t)
 
-	allMarks, goneMarks := inactiveMarksOnTeamCard(gone.UserID)
-	_, stillHereMarks := inactiveMarksOnTeamCard(app.Demo.Pentester.UserID)
+	allMarks, goneMarks := teamCardMarks(gone.UserID)
+	_, invitedMarks := teamCardMarks(invited.UserID)
 
-	var total, onGone, onStillHere int
+	var total, onGone, onInvited int
 	var cardText string
 	if err := browserrun.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
@@ -319,7 +329,7 @@ func TestTheTeamCardMarksTheMemberWhoCannotSignIn(t *testing.T) {
 		})()`),
 		chromedp.Evaluate(allMarks, &total),
 		chromedp.Evaluate(goneMarks, &onGone),
-		chromedp.Evaluate(stillHereMarks, &onStillHere),
+		chromedp.Evaluate(invitedMarks, &onInvited),
 		chromedp.Evaluate(`[...document.querySelectorAll(".peart-card-row[data-user-id]")]`+
 			`.map((r) => r.textContent.replace(/\s+/g, " ").trim()).join(" | ")`, &cardText),
 	); err != nil {
@@ -330,58 +340,70 @@ func TestTheTeamCardMarksTheMemberWhoCannotSignIn(t *testing.T) {
 		t.Errorf("the deactivated member's row carries %d mark(s), want 1.\nteam card = %q",
 			onGone, cardText)
 	}
-	if onStillHere != 0 {
-		t.Errorf("the member who can still sign in carries %d mark(s), want none: a card that marks"+
-			" everybody says nothing.\nteam card = %q", onStillHere, cardText)
+	if onInvited != 0 {
+		t.Errorf("the member who was invited and has not enrolled carries %d mark(s), want none:"+
+			" nobody withdrew her access, she has not logged in yet.\nteam card = %q",
+			onInvited, cardText)
 	}
 	if total != 1 {
 		t.Errorf("%d row(s) carry the mark across the card, want exactly 1.\nteam card = %q",
 			total, cardText)
 	}
-	if !strings.Contains(cardText, "Cannot sign in") {
+	if !strings.Contains(cardText, "Deactivated") {
 		t.Errorf("the mark carries no words: a dot nobody can read is not a label.\nteam card = %q",
 			cardText)
 	}
 
-	// The same fact in the one place an admin acts on it. The selector reads the account roster
-	// rather than the member rows, so this is a second code path showing the same thing and it can
-	// regress on its own. Only the mark is asserted: whether the checkbox should also be disabled
-	// is the open question this task's report raises, and a test either way would prejudge it.
-	selectorRow := func(userID string) string {
-		return fmt.Sprintf(`document.querySelectorAll('dialog[data-section="members"][open]`+
-			` tr[data-user-id="%s"] .peart-status-dot--inactive').length`, userID)
-	}
-	var onGoneInSelector, onStillHereInSelector int
+	// Criterion 4, the same distinction where an admin acts on it. The selector reads the account
+	// roster rather than the member rows, so it is a second code path and regresses on its own.
+	// Present and disabled are asserted separately on purpose: hiding a row and disabling its
+	// checkbox are indistinguishable to an assertion that only counts options.
+	var goneRow, invitedRow selectorRow
 	if err := browserrun.Run(ctx,
 		OpenEngagementMembers(),
 		WaitFor("the member selector to list both accounts", fmt.Sprintf(`(() => {
 			const rows = [...document.querySelectorAll('dialog[data-section="members"][open]'+
 				" tr[data-user-id]")].map((r) => r.getAttribute("data-user-id"));
 			return {done: rows.includes(%q) && rows.includes(%q), seen: {rows}};
-		})()`, gone.UserID, app.Demo.Pentester.UserID)),
-		chromedp.Evaluate(selectorRow(gone.UserID), &onGoneInSelector),
-		chromedp.Evaluate(selectorRow(app.Demo.Pentester.UserID), &onStillHereInSelector),
+		})()`, gone.UserID, invited.UserID)),
+		chromedp.Evaluate(selectorRowState(gone.UserID), &goneRow),
+		chromedp.Evaluate(selectorRowState(invited.UserID), &invitedRow),
 	); err != nil {
 		t.Fatalf("read the member selector: %v", err)
 	}
-	if onGoneInSelector != 1 {
-		t.Errorf("the deactivated account's selector row carries %d mark(s), want 1: an admin"+
-			" assigning work is who most needs to know", onGoneInSelector)
+
+	if !goneRow.Present {
+		t.Error("the deactivated account is missing from the selector: it is withheld, not refused," +
+			" and a name that vanishes asks where the person went instead of saying")
 	}
-	if onStillHereInSelector != 0 {
-		t.Errorf("the account that can still sign in carries %d mark(s) in the selector, want none",
-			onStillHereInSelector)
+	if goneRow.Marks != 1 {
+		t.Errorf("the deactivated account's selector row carries %d mark(s), want 1", goneRow.Marks)
+	}
+	if goneRow.Disabled == nil || !*goneRow.Disabled {
+		t.Errorf("the deactivated account's checkbox is disabled = %v, want true: the form should"+
+			" not offer work to somebody whose access was withdrawn", goneRow.Disabled)
+	}
+	if !invitedRow.Present {
+		t.Error("the invited account is missing from the selector")
+	}
+	if invitedRow.Marks != 0 {
+		t.Errorf("the invited account's selector row carries %d mark(s), want none", invitedRow.Marks)
+	}
+	if invitedRow.Disabled == nil || *invitedRow.Disabled {
+		t.Errorf("the invited account's checkbox is disabled = %v, want false: assigning a new hire"+
+			" before their first login is the ordinary way a team is set up", invitedRow.Disabled)
 	}
 
 	watcher.Assert(t)
 }
 
-// TestTheTeamCardMarksAnInactiveLeadThroughTheMemberList is criterion 5 of the same task. The lead
-// needs no field and no read of its own: store.SetEngagementMembers refuses a lead who is not one
-// of the members (ErrLeadNotMember), so the lead is always in this list and is marked by the same
-// pass that marks everyone else. This test is what keeps that reasoning honest -- if the lead ever
-// stops being a member, or the card ever renders the lead from somewhere else, it goes red.
-func TestTheTeamCardMarksAnInactiveLeadThroughTheMemberList(t *testing.T) {
+// TestTheTeamCardMarksADeactivatedLeadThroughTheMemberList is criterion 5 of the original ticket,
+// unchanged by the addendum except in its predicate. The lead needs no field and no read of its
+// own: store.SetEngagementMembers refuses a lead who is not one of the members
+// (ErrLeadNotMember), so the lead is always in this list and is marked by the same pass that marks
+// everyone else. This test is what keeps that reasoning honest -- if the lead ever stops being a
+// member, or the card ever renders the lead from somewhere else, it goes red.
+func TestTheTeamCardMarksADeactivatedLeadThroughTheMemberList(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 	seed := context.Background()
@@ -391,9 +413,6 @@ func TestTheTeamCardMarksAnInactiveLeadThroughTheMemberList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the account that will lead: %v", err)
 	}
-	activateDemoAccount(t, app, app.Demo.Admin.UserID)
-	activateDemoAccount(t, app, app.Demo.Pentester.UserID)
-	activateDemoAccount(t, app, lead.UserID)
 
 	if _, err := app.Store.SetEngagementMembers(seed, app.Demo.EngagementID,
 		[]string{app.Demo.Pentester.UserID, lead.UserID}, &lead.UserID); err != nil {
@@ -418,11 +437,11 @@ func TestTheTeamCardMarksAnInactiveLeadThroughTheMemberList(t *testing.T) {
 	defer cancel()
 	watcher := NewWatcher(ctx, t)
 
-	_, leadMarks := inactiveMarksOnTeamCard(lead.UserID)
+	_, leadMarks := teamCardMarks(lead.UserID)
 	// The other member is read too, and the reason is a measured one: with only the lead asserted,
-	// this test stayed green against a response that had lost is_active altogether, because an
-	// absent field is falsy and the card then marked every row including the lead's.
-	_, otherMarks := inactiveMarksOnTeamCard(app.Demo.Pentester.UserID)
+	// this test stayed green against a response that had lost the field altogether, because an
+	// absent value marked every row including the lead's.
+	_, otherMarks := teamCardMarks(app.Demo.Pentester.UserID)
 
 	var onLead, onOther int
 	var cardText string

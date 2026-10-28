@@ -70,8 +70,13 @@ type userResponse struct {
 	TOTPEnabled bool    `json:"totp_enabled"`
 	HasAvatar   bool    `json:"has_avatar"`
 	IsActive    bool    `json:"is_active"`
-	LastLoginAt *string `json:"last_login_at"`
-	CreatedAt   string  `json:"created_at"`
+	// DeactivatedAt answers the question is_active cannot: whether an administrator withdrew this
+	// account's access, as opposed to it being invited and not enrolled yet, or mid-recovery from a
+	// lost device (ADR 0025). The member selector gates on this one -- offering a new hire and
+	// refusing a deactivated colleague -- which it could not do from is_active alone.
+	DeactivatedAt *string `json:"deactivated_at"`
+	LastLoginAt   *string `json:"last_login_at"`
+	CreatedAt     string  `json:"created_at"`
 }
 
 func newUserResponse(a auth.Account) userResponse {
@@ -81,11 +86,17 @@ func newUserResponse(a auth.Account) userResponse {
 		s := a.LastLoginAt.Format(time.RFC3339)
 		lastLoginAt = &s
 	}
+	var deactivatedAt *string
+	if a.DeactivatedAt != nil {
+		s := a.DeactivatedAt.Format(time.RFC3339)
+		deactivatedAt = &s
+	}
 	return userResponse{
 		ID: a.ID, Kind: "internal", Role: &role, ClientID: nil,
 		Email: a.Email, DisplayName: a.DisplayName, Locale: a.Locale,
 		TOTPEnabled: a.TOTPEnabled, HasAvatar: a.AvatarPath != nil, IsActive: a.IsActive,
-		LastLoginAt: lastLoginAt, CreatedAt: a.CreatedAt.Format(time.RFC3339),
+		DeactivatedAt: deactivatedAt, LastLoginAt: lastLoginAt,
+		CreatedAt: a.CreatedAt.Format(time.RFC3339),
 	}
 }
 

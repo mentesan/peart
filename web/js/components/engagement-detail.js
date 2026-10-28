@@ -547,13 +547,20 @@ export class PeartEngagementDetail extends BaseElement {
   /** Internal accounts only: a portal account cannot hold an internal session, so it cannot be a
    * member, and the server refuses one with a field error rather than silently dropping it.
    *
-   * An account that cannot sign in is offered all the same, marked rather than withheld (task
-   * THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE). is_active = 0 is where CreateInternalAccount leaves
-   * an invited pentester until they enroll, and where ResetSecondFactor leaves a lost device, so
-   * withholding it would make assigning a new hire before their first login impossible -- which is
-   * the ordinary way a team is set up, and the reason store.requireInternalMember deliberately does
-   * not check this column either. The mark says what the roster knows; the decision stays with the
-   * person reading it. */
+   * A deactivated account is offered all the same, marked and with its checkbox refusing the
+   * gesture, rather than withheld: in a small consultancy the name is known, and a silent absence
+   * asks "where did so-and-so go" instead of answering it.
+   *
+   * The predicate is deactivated_at, never is_active (ADR 0025). An invited pentester is inactive
+   * until they enroll and a lost device puts an enrolled one back there, so gating on is_active
+   * would make assigning a new hire before their first login impossible -- the ordinary way a team
+   * is set up, and the reason store.requireInternalMember deliberately does not check that column
+   * either. Those two are offered unmarked and tickable; only the withdrawn account is refused.
+   *
+   * Unticking is not what this blocks, because a disabled checkbox keeps its state and _memberIds
+   * is what the save sends: somebody already assigned stays assigned, which is the contract. What
+   * it blocks is adding them to a new engagement. Removing them is the members list's own gesture
+   * and is not this control. */
   _assignableUsers() {
     return this._users.filter((u) => u.kind === "internal");
   }
@@ -630,10 +637,10 @@ export class PeartEngagementDetail extends BaseElement {
             ${this._members.map(
               (m) => html`<li data-user-id=${m.user_id}>
                 ${m.display_name}
-                ${m.is_active
+                ${m.deactivated_at === null
                   ? ""
                   : html`<span class="peart-status-dot peart-status-dot--inactive"
-                      >${this.t("members.inactiveLabel")}</span
+                      >${this.t("members.deactivatedLabel")}</span
                     >`}
               </li>`,
             )}
@@ -673,17 +680,17 @@ export class PeartEngagementDetail extends BaseElement {
                 <td>
                   <input
                     type="checkbox" name="member" value=${u.id} .checked=${this._memberIds.has(u.id)}
-                    aria-label=${u.display_name}
+                    ?disabled=${u.deactivated_at !== null} aria-label=${u.display_name}
                     @change=${(/** @type {Event} */ ev) =>
                       this._toggleMember(u.id, /** @type {HTMLInputElement} */ (ev.target).checked)}
                   />
                 </td>
                 <td>${u.display_name}</td>
                 <td>
-                  ${u.is_active
+                  ${u.deactivated_at === null
                     ? ""
                     : html`<span class="peart-status-dot peart-status-dot--inactive"
-                        >${this.t("members.inactiveLabel")}</span
+                        >${this.t("members.deactivatedLabel")}</span
                       >`}
                 </td>
                 <td>

@@ -36,3 +36,4 @@ abaixo, leia o ADR correspondente.
 | [0022](0022-vocabulario-de-mapeamento-do-achado.md) | Vocabulário de mapeamento do achado | Aceito |
 | [0023](0023-corpo-estrito-recusa-campo-nao-declarado.md) | Corpo de requisição recusa campo não declarado | Aceito |
 | [0024](0024-excecao-datada-no-portao-de-vulnerabilidade.md) | Exceção datada no portão de vulnerabilidade | Aceito |
+| [0025](0025-desativacao-nao-mexe-na-participacao.md) | A desativação não mexe na participação; as leituras dizem quem está desativado | Aceito |

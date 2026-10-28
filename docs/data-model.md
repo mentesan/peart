@@ -487,6 +487,23 @@ NULL`, então esse placeholder é o que torna "conta convidada, sem senha ainda"
 senha de verdade e a inscrição de TOTP chegam juntas, na conclusão do vínculo de
 `account_enrollment_token`, na mesma escrita que ativa a conta.
 
+**Acesso retirado (`user_account.deactivated_at`, migração 0033).** `is_active` responde "consegue
+abrir sessão agora", e três escritas a zeram: a criação da conta convidada, o reset de segundo fator
+(dispositivo perdido) e a desativação. Só a terceira significa que alguém retirou o acesso, e
+nenhuma leitura conseguia distingui-las, o que fazia o elenco do engajamento chamar de desativada
+toda pessoa recém-contratada. `deactivated_at` é esse fato e nada mais: escrito pela
+`DeactivateAccount` no mesmo `UPDATE` que zera `is_active`, nunca pela `ResetSecondFactor`, e limpo
+pelas três escritas que ativam a conta. Nulo significa que nenhum administrador retirou o acesso.
+Toda leitura que decide se uma pessoa ainda pode receber trabalho usa esta coluna; `is_active`
+continua respondendo só sobre sessão. A decisão, os três produtores medidos e a razão pela qual
+derivar de `account_enrollment_token` ou de `totp_enabled` não funciona estão na ADR 0025.
+
+Reativar é inscrever de novo: não existe verbo de reativação, a rota `PATCH /users/{userId}` recusa
+`is_active: true` em texto, e limpar `deactivated_at` na conclusão da inscrição é o que impede a
+coluna de sobreviver ao acesso que descreve. Conta de portal não entra: a `DeactivateAccount` é
+`kind = 'internal'`, e a `SetPortalAccountActive` tem a sua própria revogação com reativação por
+botão, então `deactivated_at` permanece nulo para elas.
+
 **Plano de execução: técnicas e metodologias (migrações 0017, 0018, 0019, 0026 e 0027).**
 `technique` guarda a espinha congelada de um procedimento de teste — `external_id`, título,
 `applies_to`, `keywords` (siglas e sinônimos que não aparecem no id nem no título, ex. "XSS", "IDOR"

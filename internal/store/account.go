@@ -269,8 +269,11 @@ func (s *Store) CompletePortalEnrollment(ctx context.Context, userID, tokenHash,
 			return err
 		}
 
+		// Clearing deactivated_at here is what makes reactivation exist: there is no separate
+		// reactivate verb, and enrolling again is the only way back in, so the column that says an
+		// administrator withdrew access has to stop saying it at exactly this write.
 		res, err = tx.ExecContext(ctx, `
-			UPDATE user_account SET password_hash = ?, is_active = 1, updated_at = ?
+			UPDATE user_account SET password_hash = ?, is_active = 1, deactivated_at = NULL, updated_at = ?
 			WHERE id = ? AND kind = 'client'`,
 			passwordHash, formatTime(now), userID,
 		)
@@ -314,9 +317,13 @@ func (s *Store) CompleteEnrollment(ctx context.Context, userID, tokenHash, passw
 			return err
 		}
 
+		// Clearing deactivated_at here is what makes reactivation exist: there is no separate
+		// reactivate verb, and enrolling again is the only way back in, so the column that says an
+		// administrator withdrew access has to stop saying it at exactly this write.
 		res, err = tx.ExecContext(ctx, `
 			UPDATE user_account
-			SET password_hash = ?, totp_secret_enc = ?, totp_enabled = 1, is_active = 1, updated_at = ?
+			SET password_hash = ?, totp_secret_enc = ?, totp_enabled = 1, is_active = 1,
+			    deactivated_at = NULL, updated_at = ?
 			WHERE id = ? AND kind = 'internal'`,
 			passwordHash, totpSecret, formatTime(now), userID,
 		)
@@ -441,6 +448,20 @@ func (s *Store) ConsumeRecoveryCode(ctx context.Context, userID, presented strin
 	return consumed, nil
 }
 
+// parseNullableTime turns a nullable RFC3339 column into the *time.Time the account shape uses,
+// nil for SQL NULL. Shared by the two account reads because they scan the same two such columns
+// and a second hand-rolled copy is where the two would drift.
+func parseNullableTime(v sql.NullString) (*time.Time, error) {
+	if !v.Valid {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, v.String)
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
 // ListAccounts implements auth.AccountStore.
 func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err error) {
 	// created_at has only second precision (formatTime uses time.RFC3339), so two accounts created
@@ -449,8 +470,8 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 	// See TestListAccountsReturnsOnlyInternalAccountsMostRecentFirst, which failed without this the
 	// first time it ran.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, email, display_name, role, locale, is_active, totp_enabled, avatar_path, avatar_mime,
-		       created_at, last_login_at
+		SELECT id, email, display_name, role, locale, is_active, deactivated_at, totp_enabled,
+		       avatar_path, avatar_mime, created_at, last_login_at
 		FROM user_account
 		WHERE kind = 'internal'
 		ORDER BY created_at DESC, id DESC`)
@@ -463,14 +484,15 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 
 	for rows.Next() {
 		var (
-			a           auth.Account
-			role        string
-			createdAt   string
-			lastLoginAt sql.NullString
+			a             auth.Account
+			role          string
+			createdAt     string
+			lastLoginAt   sql.NullString
+			deactivatedAt sql.NullString
 		)
 		err := rows.Scan(
-			&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled,
-			&a.AvatarPath, &a.AvatarMime, &createdAt, &lastLoginAt,
+			&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &deactivatedAt,
+			&a.TOTPEnabled, &a.AvatarPath, &a.AvatarMime, &createdAt, &lastLoginAt,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("store: list accounts: %w", err)
@@ -481,12 +503,11 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 		if err != nil {
 			return nil, fmt.Errorf("store: list accounts: parse created_at: %w", err)
 		}
-		if lastLoginAt.Valid {
-			t, err := time.Parse(time.RFC3339, lastLoginAt.String)
-			if err != nil {
-				return nil, fmt.Errorf("store: list accounts: parse last_login_at: %w", err)
-			}
-			a.LastLoginAt = &t
+		if a.LastLoginAt, err = parseNullableTime(lastLoginAt); err != nil {
+			return nil, fmt.Errorf("store: list accounts: parse last_login_at: %w", err)
+		}
+		if a.DeactivatedAt, err = parseNullableTime(deactivatedAt); err != nil {
+			return nil, fmt.Errorf("store: list accounts: parse deactivated_at: %w", err)
 		}
 		accounts = append(accounts, a)
 	}
@@ -506,18 +527,19 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 // is ready to support.
 func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, error) {
 	var (
-		a           auth.Account
-		role        string
-		createdAt   string
-		lastLoginAt sql.NullString
+		a             auth.Account
+		role          string
+		createdAt     string
+		lastLoginAt   sql.NullString
+		deactivatedAt sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, email, display_name, role, locale, is_active, totp_enabled, avatar_path, avatar_mime,
-		       created_at, last_login_at
+		SELECT id, email, display_name, role, locale, is_active, deactivated_at, totp_enabled,
+		       avatar_path, avatar_mime, created_at, last_login_at
 		FROM user_account WHERE id = ? AND kind = 'internal'`, userID,
 	).Scan(
-		&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled,
-		&a.AvatarPath, &a.AvatarMime, &createdAt, &lastLoginAt,
+		&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &deactivatedAt,
+		&a.TOTPEnabled, &a.AvatarPath, &a.AvatarMime, &createdAt, &lastLoginAt,
 	)
 	if err != nil {
 		return auth.Account{}, fmt.Errorf("store: get account %s: %w", userID, wrapNotFound(err))
@@ -528,12 +550,11 @@ func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, er
 	if err != nil {
 		return auth.Account{}, fmt.Errorf("store: get account %s: parse created_at: %w", userID, err)
 	}
-	if lastLoginAt.Valid {
-		t, err := time.Parse(time.RFC3339, lastLoginAt.String)
-		if err != nil {
-			return auth.Account{}, fmt.Errorf("store: get account %s: parse last_login_at: %w", userID, err)
-		}
-		a.LastLoginAt = &t
+	if a.LastLoginAt, err = parseNullableTime(lastLoginAt); err != nil {
+		return auth.Account{}, fmt.Errorf("store: get account %s: parse last_login_at: %w", userID, err)
+	}
+	if a.DeactivatedAt, err = parseNullableTime(deactivatedAt); err != nil {
+		return auth.Account{}, fmt.Errorf("store: get account %s: parse deactivated_at: %w", userID, err)
 	}
 	return a, nil
 }
@@ -699,9 +720,15 @@ func refuseIfLastActiveAdmin(ctx context.Context, tx *sql.Tx, userID string) err
 	return nil
 }
 
-// DeactivateAccount implements auth.AccountStore: sets is_active = 0 and revokes every session,
-// together, then records an audit event. Refused with ErrLastActiveAdmin
+// DeactivateAccount implements auth.AccountStore: sets is_active = 0 and deactivated_at and
+// revokes every session, together, then records an audit event. Refused with ErrLastActiveAdmin
 // (refuseIfLastActiveAdmin) when userID is the installation's only active administrator.
+//
+// deactivated_at travels in the same statement as is_active and that is the point rather than a
+// convenience: is_active = 0 is also where CreateInternalAccount leaves an invited account and
+// where ResetSecondFactor leaves a lost device, so this column is the only thing that says an
+// administrator withdrew the access. Two writers, or two statements, would let the two disagree,
+// and a reader cannot tell a missing timestamp from a never-deactivated account.
 func (s *Store) DeactivateAccount(ctx context.Context, actor domain.AuditActor, userID string) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
@@ -711,8 +738,9 @@ func (s *Store) DeactivateAccount(ctx context.Context, actor domain.AuditActor, 
 		}
 
 		res, err := tx.ExecContext(ctx, `
-			UPDATE user_account SET is_active = 0, updated_at = ? WHERE id = ? AND kind = 'internal'`,
-			formatTime(now), userID,
+			UPDATE user_account SET is_active = 0, deactivated_at = ?, updated_at = ?
+			WHERE id = ? AND kind = 'internal'`,
+			formatTime(now), formatTime(now), userID,
 		)
 		if err != nil {
 			return fmt.Errorf("deactivate user_account: %w", err)
@@ -779,6 +807,11 @@ func (s *Store) DeleteAccount(ctx context.Context, actor domain.AuditActor, user
 // ResetSecondFactor implements auth.AccountStore: deactivates the account, clears its TOTP
 // enrolment, revokes every session and saves a fresh enrollment token, together, then records an
 // audit event. docs/adr/0009's lost-device flow.
+//
+// deactivated_at is deliberately not written here, and that absence is the whole distinction ADR
+// 0025 records: nobody withdrew this person's access, they lost a phone and are about to enrol
+// again. Writing it would make the roster call them deactivated and the member selector refuse to
+// assign them, for an account that is mid-recovery on the ordinary path.
 func (s *Store) ResetSecondFactor(
 	ctx context.Context, actor domain.AuditActor, userID, newTokenHash string, expiresAt time.Time,
 ) error {
@@ -1009,9 +1042,12 @@ func (s *Store) ActivateAdminWithTOTP(
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 
+		// Clearing deactivated_at here is what makes reactivation exist: there is no separate
+		// reactivate verb, and enrolling again is the only way back in, so the column that says an
+		// administrator withdrew access has to stop saying it at exactly this write.
 		res, err := tx.ExecContext(ctx, `
 			UPDATE user_account
-			SET totp_secret_enc = ?, totp_enabled = 1, is_active = 1, updated_at = ?
+			SET totp_secret_enc = ?, totp_enabled = 1, is_active = 1, deactivated_at = NULL, updated_at = ?
 			WHERE id = ? AND kind = 'internal'`,
 			secret, formatTime(now), id,
 		)

@@ -1102,101 +1102,75 @@ func TestSetEngagementMembersReplacesWholeList(t *testing.T) {
 	}
 }
 
-// mustActivateUser puts an account where CompleteEnrollment would leave it. CreateInternalAccount
-// writes is_active = 0, so every account these tests make starts inactive, and a test that did not
-// activate anybody would read "every member is inactive" as agreement.
-func mustActivateUser(t *testing.T, s *Store, userID string) {
+// mustEnrolUser takes an account through the enrolment mustCreateInternalUser only invites it to.
+// CreateInternalAccount leaves is_active = 0 and deactivated_at NULL, which is the invited state;
+// this is what the ordinary working account looks like afterwards.
+func mustEnrolUser(t *testing.T, s *Store, email, userID string) {
 	t.Helper()
-	_, err := s.db.ExecContext(context.Background(),
-		`UPDATE user_account SET is_active = 1, totp_enabled = 1 WHERE id = ?`, userID)
+	err := s.CompleteEnrollment(context.Background(), userID, "token-hash-"+email,
+		"real-password-hash", []byte("secret"), []string{"rc-" + userID})
 	if err != nil {
-		t.Fatalf("activate %s: %v", userID, err)
+		t.Fatalf("CompleteEnrollment(%s): %v", email, err)
 	}
 }
 
-// TestListEngagementMembersReportsWhoCannotSignIn is criterion 1 of task
-// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE: the roster read has to say which members cannot hold a
-// session, because deactivating an account deliberately leaves engagement_member and
-// lead_user_id alone (ADR pending, see the task report) and nothing else in the read said so.
+// TestListEngagementMembersReportsWhoWasDeactivated is criterion 1 of task
+// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE read at the membership level, and the three members are
+// the three states that share is_active = 0 or differ from it only by enrolment.
 //
-// Both members in one engagement, and both states asserted, because a read that returned the same
-// value for everyone would satisfy either half alone. Deactivation goes through DeactivateAccount
-// rather than an UPDATE, so what this pins is the state the product can actually reach.
-func TestListEngagementMembersReportsWhoCannotSignIn(t *testing.T) {
+// The invited member is the case the first version of this task got wrong. Labelling on is_active
+// would have marked her, and she is a new hire who simply has not logged in yet; only the member
+// whose access an administrator withdrew carries deactivated_at. Deactivation goes through
+// DeactivateAccount rather than an UPDATE, so what this pins is the state the product can reach.
+func TestListEngagementMembersReportsWhoWasDeactivated(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	alice := mustCreateInternalUser(t, s, "alice@example.com")
-	bob := mustCreateInternalUser(t, s, "bob@example.com")
-	mustActivateUser(t, s, alice)
-	mustActivateUser(t, s, bob)
 
-	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{alice, bob}, nil); err != nil {
+	working := mustCreateInternalUser(t, s, "working@example.com")
+	gone := mustCreateInternalUser(t, s, "gone@example.com")
+	invited := mustCreateInternalUser(t, s, "invited@example.com")
+	mustEnrolUser(t, s, "working@example.com", working)
+	mustEnrolUser(t, s, "gone@example.com", gone)
+
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{working, gone, invited}, nil); err != nil {
 		t.Fatalf("SetEngagementMembers: %v", err)
 	}
-	if err := s.DeactivateAccount(ctx, CLIActor(), bob); err != nil {
-		t.Fatalf("DeactivateAccount(bob): %v", err)
+	if err := s.DeactivateAccount(ctx, CLIActor(), gone); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
 	}
 
 	members, err := s.ListEngagementMembers(ctx, e.ID)
 	if err != nil {
 		t.Fatalf("ListEngagementMembers: %v", err)
 	}
-	if len(members) != 2 {
-		t.Fatalf("members = %+v, want both: deactivation does not remove a membership row", members)
+	if len(members) != 3 {
+		t.Fatalf("members = %+v, want all three: deactivation does not remove a membership row", members)
 	}
 
-	active := make(map[string]bool, len(members))
+	byID := make(map[string]EngagementMember, len(members))
 	for _, m := range members {
-		active[m.UserID] = m.IsActive
+		byID[m.UserID] = m
 	}
 	for _, tc := range []struct {
-		name   string
-		userID string
-		want   bool
+		name          string
+		userID        string
+		wantWithdrawn bool
 	}{
-		{"the member who can still sign in", alice, true},
-		{"the member who was deactivated", bob, false},
+		{"the member still working", working, false},
+		{"the member whose access was withdrawn", gone, true},
+		{"the member invited and not enrolled yet", invited, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := active[tc.userID]
+			m, ok := byID[tc.userID]
 			if !ok {
 				t.Fatalf("%s is missing from %+v", tc.userID, members)
 			}
-			if got != tc.want {
-				t.Errorf("IsActive = %v, want %v", got, tc.want)
+			if got := m.DeactivatedAt != nil; got != tc.wantWithdrawn {
+				t.Errorf("DeactivatedAt set = %v, want %v (value %v)", got, tc.wantWithdrawn, m.DeactivatedAt)
 			}
 		})
-	}
-}
-
-// TestListEngagementMembersCallsAnInvitedAccountInactiveToo is the other half of the same field,
-// and the reason the label it feeds does not say "deactivated". CreateInternalAccount writes
-// is_active = 0 (account.go) and requireInternalMember deliberately allows that account to be
-// assigned, because putting a newly invited pentester on an engagement before they enroll is the
-// ordinary way a team is set up. So is_active = 0 means "cannot hold a session now" and nothing
-// stored tells an invitation apart from a deactivation.
-func TestListEngagementMembersCallsAnInvitedAccountInactiveToo(t *testing.T) {
-	ctx := context.Background()
-	s := newTestStoreWithSchema(t)
-	c := mustCreateClient(t, s)
-	e := mustCreateEngagement(t, s, c.ID)
-	invited := mustCreateInternalUser(t, s, "invited@example.com")
-
-	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{invited}, nil); err != nil {
-		t.Fatalf("SetEngagementMembers: %v", err)
-	}
-	members, err := s.ListEngagementMembers(ctx, e.ID)
-	if err != nil {
-		t.Fatalf("ListEngagementMembers: %v", err)
-	}
-	if len(members) != 1 {
-		t.Fatalf("members = %+v, want the invited account assigned", members)
-	}
-	if members[0].IsActive {
-		t.Error("IsActive = true for an account that has not enrolled: the field reports whether" +
-			" the account can sign in, and an invitation has not been accepted yet")
 	}
 }
 

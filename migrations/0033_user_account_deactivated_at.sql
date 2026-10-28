@@ -1,0 +1,24 @@
+-- Why an account cannot sign in, which is_active never said.
+--
+-- is_active = 0 has three producers and they mean different things: CreateInternalAccount writes
+-- it on an invited account that has not enrolled yet, ResetSecondFactor writes it on an enrolled
+-- account whose owner lost their device, and DeactivateAccount writes it when an administrator
+-- withdraws access. Task THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE needed to tell the third apart
+-- from the first two -- a roster that labels an invited pentester "deactivated" is a false label,
+-- and a member selector that refuses to assign one breaks the ordinary way a team is set up -- and
+-- there was nothing stored to read.
+--
+-- Derivation was tried first and does not work in either direction. A live enrollment token is not
+-- the predicate: DeactivateAccount does not invalidate a pending token, so a deactivated account
+-- can still have one, and ResetSecondFactor clears the second factor without issuing a token yet,
+-- so an account mid-recovery has none. totp_enabled is not the predicate either, for the same
+-- reason: ResetSecondFactor zeroes it alongside is_active, leaving a lost-device account byte for
+-- byte like a never-enrolled one.
+--
+-- NULL means no administrator has withdrawn access. Every existing row gets NULL, which is correct
+-- for the installation as it stands: an account deactivated before this migration is indeed
+-- inactive, and the moment is simply not recorded, so it reads as "cannot sign in, reason not
+-- known" rather than as a date invented here. Reactivation is enrollment -- the three writes that
+-- set is_active = 1 clear this column -- so the value never lingers past the access it describes.
+
+ALTER TABLE user_account ADD COLUMN deactivated_at TEXT;

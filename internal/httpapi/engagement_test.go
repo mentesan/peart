@@ -764,39 +764,32 @@ func TestEngagementMembersRoundTrip(t *testing.T) {
 	}
 }
 
-// TestEngagementMembersReportIsActive is criterion 2 of task
-// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE: the field has to reach the client on the member row
+// TestEngagementMembersReportWhoWasDeactivated is criterion 2 of task
+// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE: the fact has to reach the client on the member row
 // itself. Crossing this list with GET /users in the browser would have avoided the contract
 // change and was refused for a measured reason -- a label resolved from a second response shows
 // the wrong label, or none, depending on which request lands first.
 //
-// Two members, both states, in one response: a handler that hard-coded either value would satisfy
-// a single-member assertion.
-func TestEngagementMembersReportIsActive(t *testing.T) {
+// Three members, because two would not separate the question this field answers from the one
+// is_active answers: the invited account is inactive and must still come back with
+// deactivated_at null.
+func TestEngagementMembersReportWhoWasDeactivated(t *testing.T) {
 	ctx := context.Background()
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
 	e := mustCreateTestEngagement(t, st)
 	admin := adminActor()
-	staying := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
-	leaving := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
-
-	// CreateInternalAccount leaves an account inactive until it enrolls, so both are activated
-	// first and only one deactivated: without this the response is uniformly false and the
-	// assertion below would pass against a handler that never read the column.
-	for _, id := range []string{staying.UserID, leaving.UserID} {
-		if err := st.ActivateAdminWithTOTP(ctx, id, []byte("totp-secret"), nil); err != nil {
-			t.Fatalf("activate %s: %v", id, err)
-		}
-	}
+	working := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+	gone := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+	invited := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
 
 	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
-		"user_ids": []string{staying.UserID, leaving.UserID},
+		"user_ids": []string{working.UserID, gone.UserID, invited.UserID},
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	if err := st.DeactivateAccount(ctx, store.CLIActor(), leaving.UserID); err != nil {
+	if err := st.DeactivateAccount(ctx, store.CLIActor(), gone.UserID); err != nil {
 		t.Fatalf("DeactivateAccount: %v", err)
 	}
 
@@ -804,13 +797,13 @@ func TestEngagementMembersReportIsActive(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
 	}
-	got := decodeBody[[]engagementMemberResponse](t, rec)
-	if len(got) != 2 {
-		t.Fatalf("members = %+v, want both: deactivating an account does not unassign it", got)
+	if got := decodeBody[[]engagementMemberResponse](t, rec); len(got) != 3 {
+		t.Fatalf("members = %+v, want all three: deactivating an account does not unassign it", got)
 	}
 
-	// Read back out of the raw JSON too, not just the decoded struct: a field that lost its tag,
-	// or gained omitempty, decodes into this type perfectly well and still never reaches a client.
+	// Read the raw JSON, not just the decoded struct: a field that lost its tag, or gained
+	// omitempty, decodes into this type perfectly well and still never reaches a client -- and
+	// omitempty would be especially invisible here, because null is the common case.
 	var raw []map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("unmarshal the members body: %v", err)
@@ -821,24 +814,25 @@ func TestEngagementMembersReportIsActive(t *testing.T) {
 		byID[id] = m
 	}
 	for _, tc := range []struct {
-		name   string
-		userID string
-		want   bool
+		name          string
+		userID        string
+		wantWithdrawn bool
 	}{
-		{"the member who can still sign in", staying.UserID, true},
-		{"the member who was deactivated", leaving.UserID, false},
+		{"the member still working", working.UserID, false},
+		{"the member whose access was withdrawn", gone.UserID, true},
+		{"the member invited and not enrolled yet", invited.UserID, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, ok := byID[tc.userID]
 			if !ok {
 				t.Fatalf("%s is missing from %+v", tc.userID, raw)
 			}
-			active, present := m["is_active"]
+			value, present := m["deactivated_at"]
 			if !present {
-				t.Fatalf("the member row carries no is_active key: %+v", m)
+				t.Fatalf("the member row carries no deactivated_at key: %+v", m)
 			}
-			if active != tc.want {
-				t.Errorf("is_active = %v, want %v", active, tc.want)
+			if got := value != nil; got != tc.wantWithdrawn {
+				t.Errorf("deactivated_at set = %v, want %v (value %v)", got, tc.wantWithdrawn, value)
 			}
 		})
 	}

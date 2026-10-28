@@ -80,6 +80,7 @@ mappings:
   - { schema: EngagementMember, field: user_id, table: engagement_member, column: user_id }
   - { schema: EngagementMember, field: added_at, table: engagement_member, column: added_at }
   - { schema: EngagementMember, field: display_name, table: user_account, column: display_name }
+  - { schema: EngagementMember, field: deactivated_at, table: user_account, column: deactivated_at }
 
   # --- Asset / AssetInput -> asset ----------------------------------------------------------------
   - { schema: Asset, field: engagement_id, table: asset, column: engagement_id }
@@ -104,6 +105,7 @@ mappings:
   - { schema: User, field: locale, table: user_account, column: locale }
   - { schema: User, field: totp_enabled, table: user_account, column: totp_enabled }
   - { schema: User, field: is_active, table: user_account, column: is_active }
+  - { schema: User, field: deactivated_at, table: user_account, column: deactivated_at }
   - { schema: User, field: last_login_at, table: user_account, column: last_login_at }
   - { schema: User, field: created_at, table: user_account, column: created_at }
   - { schema: UserInput, field: role, table: user_account, column: role }

@@ -1134,22 +1134,23 @@ func updateEngagementHandler(st *store.Store) http.HandlerFunc {
 // pentester decides nothing about who else is on their own engagement.
 // ---------------------------------------------------------------------------------------------
 
-// engagementMemberResponse is api/openapi.yaml's EngagementMember schema. IsActive rides on the
-// member row rather than being crossed against GET /users by the client, for the reason
+// engagementMemberResponse is api/openapi.yaml's EngagementMember schema. DeactivatedAt rides on
+// the member row rather than being crossed against GET /users by the client, for the reason
 // store.EngagementMember's own comment gives: a label resolved from a second response is a label
-// that depends on which request landed first.
+// that depends on which request landed first. It is not is_active, which answers a different
+// question and would call an invited account deactivated (ADR 0025).
 type engagementMemberResponse struct {
-	UserID      string `json:"user_id"`
-	DisplayName string `json:"display_name"`
-	IsActive    bool   `json:"is_active"`
-	AddedAt     string `json:"added_at"`
+	UserID        string  `json:"user_id"`
+	DisplayName   string  `json:"display_name"`
+	DeactivatedAt *string `json:"deactivated_at"`
+	AddedAt       string  `json:"added_at"`
 }
 
 func newEngagementMemberResponses(members []store.EngagementMember) []engagementMemberResponse {
 	resp := make([]engagementMemberResponse, len(members))
 	for i, m := range members {
 		resp[i] = engagementMemberResponse{
-			UserID: m.UserID, DisplayName: m.DisplayName, IsActive: m.IsActive, AddedAt: m.AddedAt,
+			UserID: m.UserID, DisplayName: m.DisplayName, DeactivatedAt: m.DeactivatedAt, AddedAt: m.AddedAt,
 		}
 	}
 	return resp

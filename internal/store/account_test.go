@@ -248,6 +248,119 @@ func TestDeactivateAccountRevokesSessionsAndPreservesRow(t *testing.T) {
 	}
 }
 
+// deactivatedAtOf reads the column straight out of the row, not through GetAccount: the three
+// assertions below are about what each write leaves in the database, and reading them back through
+// a mapper that could itself be wrong would make a defect in the mapper look like agreement.
+func deactivatedAtOf(t *testing.T, s *Store, userID string) sql.NullString {
+	t.Helper()
+	var got sql.NullString
+	err := s.db.QueryRowContext(context.Background(),
+		`SELECT deactivated_at FROM user_account WHERE id = ?`, userID).Scan(&got)
+	if err != nil {
+		t.Fatalf("read deactivated_at of %s: %v", userID, err)
+	}
+	return got
+}
+
+// TestDeactivatedAtSeparatesWithdrawnAccessFromTheOtherTwoWaysIn is criterion 1 of task
+// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE (adendo), and the reason the column exists at all.
+//
+// is_active = 0 has three producers -- CreateInternalAccount for an invited account,
+// ResetSecondFactor for a lost device, DeactivateAccount for withdrawn access -- so reading
+// is_active cannot tell a new hire from somebody who was shown the door. The three assertions here
+// are the three transitions that column has to get right, and each one has its own: the
+// deactivation writes it, the second-factor reset does not, and finishing enrolment clears it.
+//
+// Not a table test: the three are different verbs with different setups, and forcing them into one
+// row shape would make each case carry the other two's fields unused.
+func TestDeactivatedAtSeparatesWithdrawnAccessFromTheOtherTwoWaysIn(t *testing.T) {
+	ctx := context.Background()
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	enrolled := func(t *testing.T) (*Store, string) {
+		t.Helper()
+		s := newTestStoreWithSchema(t)
+		id, err := s.CreateInternalAccount(
+			ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+		if err != nil {
+			t.Fatalf("CreateInternalAccount: %v", err)
+		}
+		// An invited account carries no deactivated_at, which is the whole point: it is inactive
+		// and nobody withdrew anything. Asserted here so the three cases below start from a state
+		// this test has checked rather than assumed.
+		if got := deactivatedAtOf(t, s, id); got.Valid {
+			t.Fatalf("an invited account has deactivated_at = %q, want NULL: nobody withdrew its"+
+				" access, it has not enrolled yet", got.String)
+		}
+		if err := s.CompleteEnrollment(ctx, id, "t1", "real-hash", []byte("secret"), []string{"rc1"}); err != nil {
+			t.Fatalf("CompleteEnrollment: %v", err)
+		}
+		return s, id
+	}
+
+	t.Run("deactivating writes it", func(t *testing.T) {
+		s, id := enrolled(t)
+		if err := s.DeactivateAccount(ctx, CLIActor(), id); err != nil {
+			t.Fatalf("DeactivateAccount: %v", err)
+		}
+		got := deactivatedAtOf(t, s, id)
+		if !got.Valid {
+			t.Fatal("deactivated_at is NULL after DeactivateAccount: nothing records that an" +
+				" administrator withdrew the access, which is the fact is_active cannot carry")
+		}
+		if _, err := time.Parse(time.RFC3339, got.String); err != nil {
+			t.Errorf("deactivated_at = %q, which does not parse as RFC3339: %v", got.String, err)
+		}
+	})
+
+	t.Run("resetting the second factor does not write it", func(t *testing.T) {
+		s, id := enrolled(t)
+		if err := s.ResetSecondFactor(ctx, CLIActor(), id, "t2", expiresAt); err != nil {
+			t.Fatalf("ResetSecondFactor: %v", err)
+		}
+		// The account is inactive now, and that is correct: it cannot sign in until it enrols
+		// again. What it must not be is deactivated, because nobody took anything away.
+		var isActive bool
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT is_active FROM user_account WHERE id = ?`, id).Scan(&isActive); err != nil {
+			t.Fatalf("query is_active: %v", err)
+		}
+		if isActive {
+			t.Fatal("ResetSecondFactor left the account active: the premise of this case is gone," +
+				" and the assertion below would pass for the wrong reason")
+		}
+		if got := deactivatedAtOf(t, s, id); got.Valid {
+			t.Errorf("deactivated_at = %q after ResetSecondFactor, want NULL: losing a device is"+
+				" not being deactivated, and a roster that confuses the two labels somebody who is"+
+				" mid-recovery as gone", got.String)
+		}
+	})
+
+	t.Run("finishing enrolment clears it", func(t *testing.T) {
+		s, id := enrolled(t)
+		if err := s.DeactivateAccount(ctx, CLIActor(), id); err != nil {
+			t.Fatalf("DeactivateAccount: %v", err)
+		}
+		if !deactivatedAtOf(t, s, id).Valid {
+			t.Fatal("deactivated_at is NULL before the re-enrolment: there is nothing left to" +
+				" clear, so this case would pass against an UPDATE that clears nothing")
+		}
+		// Reactivation is enrolment: there is no reactivate verb, so the administrator issues a
+		// fresh token and the person enrols again. That write is the one that has to clear it.
+		if err := s.ResetSecondFactor(ctx, CLIActor(), id, "t3", expiresAt); err != nil {
+			t.Fatalf("ResetSecondFactor: %v", err)
+		}
+		if err := s.CompleteEnrollment(ctx, id, "t3", "new-hash", []byte("secret2"), []string{"rc2"}); err != nil {
+			t.Fatalf("CompleteEnrollment: %v", err)
+		}
+		if got := deactivatedAtOf(t, s, id); got.Valid {
+			t.Errorf("deactivated_at = %q after re-enrolment, want NULL: the account is back in,"+
+				" and a stale timestamp would keep the roster calling it deactivated forever",
+				got.String)
+		}
+	})
+}
+
 // TestDeactivateAccountDoesNotRevokeAnotherAccountsSessions guards the precision of the session
 // revocation UPDATE: it must be scoped to the one account being deactivated, never every session in
 // the table.

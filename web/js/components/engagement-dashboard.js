@@ -754,8 +754,10 @@ export class PeartEngagementDashboard extends BaseElement {
     `;
     // The row carries data-user-id so a reader -- a person scanning the card, or a test asserting
     // the label landed on the right person -- names the member rather than counting rows. The
-    // inactive mark is the same peart-status-dot the user roster uses for the same fact, because
-    // the two screens are answering the same question about the same account.
+    // mark is the same peart-status-dot the user roster uses, and the predicate is deactivated_at
+    // rather than is_active: the roster asks "can this person sign in", which an invited account
+    // and a lost device also answer no to, while this card asks "did somebody take their access
+    // away", which is the only one of the three that means stop assigning them work (ADR 0025).
     //
     // It sits beside the title rather than inside it, in the row's own meta slot: the title is the
     // person's name and nothing else, which is what the card has always promised and what the
@@ -765,10 +767,10 @@ export class PeartEngagementDashboard extends BaseElement {
       : this._members.map(
           (m) => html`<div class="peart-card-row" data-user-id=${m.user_id}>
             <div class="peart-card-row-title">${m.display_name}</div>
-            ${m.is_active
+            ${m.deactivated_at === null
               ? ""
               : html`<span class="peart-card-row-meta peart-status-dot peart-status-dot--inactive"
-                  >${this.t("members.inactiveLabel")}</span
+                  >${this.t("members.deactivatedLabel")}</span
                 >`}
           </div>`,
         );

@@ -3877,6 +3877,15 @@ components:
           readOnly: true
           description: Whether an avatar is stored (PUT/GET/DELETE /users/{userId}/avatar). Internal accounts only.
         is_active: { type: boolean }
+        deactivated_at:
+          type: [string, "null"]
+          format: date-time
+          readOnly: true
+          description: >
+            When an administrator withdrew this account's access, or null when none has. Distinct
+            from is_active = false, which an invited account and a lost-device reset also produce.
+            Written by the deactivation and cleared by enrolment, which is the only way back in:
+            there is no reactivate route. See ADR 0025.
         last_login_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
 
@@ -4038,14 +4047,19 @@ components:
       properties:
         user_id: { type: string }
         display_name: { type: string }
-        is_active:
-          type: boolean
+        deactivated_at:
+          type: [string, "null"]
+          format: date-time
+          readOnly: true
           description: >
-            Whether the account can hold a session right now, denormalised onto the membership row
-            so a reader never has to cross this list with GET /users to know. False is not the same
-            as deactivated: an invited account is inactive until it enrolls, and a lost-device reset
-            puts an enrolled one back there, and nothing stored tells the three apart. Deactivating
-            an account changes nothing about its membership; this field is how that shows.
+            When an administrator withdrew this account's access, or null when none has. It is
+            denormalised onto the membership row so a reader never has to cross this list with GET
+            /users, which would make the label depend on which request landed first. Deliberately
+            not is_active, which answers a different question: an invited account is inactive until
+            it enrolls, and a lost-device reset puts an enrolled one back there, so is_active = 0
+            covers three situations and only this one of them means the person is gone. See ADR
+            0025. Deactivating an account changes nothing about its membership or about who leads
+            the engagement; this field is how that shows on screen.
         added_at: { type: string, format: date-time }
 
     Engagement:
