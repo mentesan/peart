@@ -268,6 +268,93 @@ check-log: ## make check into a timestamped log git will not track; verdict name
 	echo "$$verdict"; \
 	exit $$status
 
+# The vulnerability database changes under a tree that is standing still. Three times in October the
+# check-vuln group went red on an advisory nobody here had caused, and all three were discovered by
+# collision with whatever task was in flight. Each was detectable in the sixty-one seconds that group
+# costs, and the last one spent a full 1892-second gate to deliver the same two advisory ids
+# (task THE-DATABASE-CHANGES-UNDER-THE-TREE). Three occurrences of one shape in one month is a
+# missing mechanism, not inattention.
+#
+# Asking on a cadence is not the same as asking more often. What is wanted is that the answer already
+# exists when a task begins, and that going stale is visible. So this is not a target somebody has to
+# remember to run; it is a target that says when it last ran.
+#
+# A scheduled CI workflow is the obvious instrument and is the wrong one here: this tree pushes rarely
+# and works locally, so a nightly run would answer about a commit that is not the one on the desk. The
+# cadence has to be local, which is why the record is local too.
+#
+# Outside check, and check-vuln is untouched: the gate goes on asking exactly what it asked. The risk
+# this carries is becoming ritual, because a target nobody runs is worse than none at all -- it reads
+# as coverage. Two things answer that. The empty state announces itself instead of printing zero days,
+# since "never asked" and "asked today" are opposite facts and zero is the reading that loses the
+# difference, the same distinction merge-screen's exit 2 exists for. And the age is printed before the
+# scan runs, where whoever typed the command is still looking.
+#
+# The age comes from a plain YYYY-MM-DD date converted by a days-from-civil routine in awk, not from
+# an epoch stamp and not from `date -d`. Two reasons, and they point the same way: `date -d` is GNU
+# and this tree is developed on macOS, and the date is the field a person reads, so it is the field
+# they can edit when they want to exercise the staleness path.
+#
+# One surprise worth writing down, met while building this: `make -n vuln-watch` runs the recipe
+# instead of printing it. That is make's documented treatment of any recipe line containing $(MAKE),
+# which it executes even under -n so that a recursive build can be dry-run end to end. check-log has
+# the same property through CHECK_LOG_CMD. So -n is not the way to inspect this target, and a run
+# that looks like a dry run still writes the record.
+VULN_WATCH_DIR ?= $(HOME)/peart-vuln-watch
+
+.PHONY: vuln-watch
+vuln-watch: ## Ask the vulnerability database on its own cadence, printing how long since the last time
+	@mkdir -p "$(VULN_WATCH_DIR)" || exit 2; \
+	dir=$$(cd "$(VULN_WATCH_DIR)" && pwd -P); repo=$$(pwd -P); \
+	case "$$dir/" in "$$repo"/*) \
+		if ! git check-ignore -q "$$dir"; then \
+			rmdir "$(VULN_WATCH_DIR)" 2>/dev/null; \
+			echo "vuln-watch: VULN_WATCH_DIR ($$dir) is versioned, so the record would be committed;" \
+				"point it at a directory the repository ignores, or outside it"; exit 2; \
+		fi;; \
+	esac; \
+	record="$$dir/last-run"; \
+	today=$$(date '+%Y-%m-%d'); \
+	here=$$(git rev-parse --short HEAD 2>/dev/null); \
+	if [ ! -f "$$record" ]; then \
+		echo "vuln-watch: nothing on record, so there is no age to report. This is the first time the"; \
+		echo "  question is asked here, which is not the same fact as having asked it today."; \
+	else \
+		was=$$(sed -n 's/^last-run: //p' "$$record"); \
+		was_commit=$$(sed -n 's/^commit: //p' "$$record"); \
+		was_verdict=$$(sed -n 's/^verdict: //p' "$$record"); \
+		case "$$was" in \
+		[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) \
+			age=$$(awk -v a="$$was" -v b="$$today" \
+				'function days(s,   y,m,d,era,yoe,doy,doe) { \
+					y = substr(s,1,4)+0; m = substr(s,6,2)+0; d = substr(s,9,2)+0; \
+					if (m <= 2) { y--; m += 12 } \
+					era = int((y >= 0 ? y : y - 399) / 400); \
+					yoe = y - era * 400; \
+					doy = int((153 * (m - 3) + 2) / 5) + d - 1; \
+					doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy; \
+					return era * 146097 + doe - 719468; \
+				} \
+				BEGIN { print days(b) - days(a) }'); \
+			echo "vuln-watch: last asked $$age day(s) ago, on $$was at $${was_commit:-an unrecorded commit}," \
+				"verdict $${was_verdict:-unrecorded}";; \
+		*) \
+			echo "vuln-watch: there is a record at $$record but its last-run field does not read as a"; \
+			echo "  YYYY-MM-DD date, so the age is unknown. Saying so beats computing an age from it.";; \
+		esac; \
+	fi; \
+	echo "vuln-watch: asking now, at $${here:-an unknown commit}"; \
+	$(MAKE) --no-print-directory check-vuln; status=$$?; \
+	verdict=pass; [ $$status -eq 0 ] || verdict=fail; \
+	{ echo "# Written by 'make vuln-watch'; the repository does not track this file."; \
+		echo "# last-run is the field the age is computed from, and the one to edit by hand to"; \
+		echo "# exercise the staleness path."; \
+		echo "last-run: $$today"; \
+		echo "commit: $${here:-unknown}"; \
+		echo "verdict: $$verdict"; } > "$$record"; \
+	echo "vuln-watch: recorded $$today at $${here:-unknown}, verdict $$verdict, in $$record"; \
+	exit $$status
+
 # Pre-merge triage, and deliberately outside check (task THE-TRIAL-MERGE-RUNS-THE-GUARDS). On
 # 2026-10-15 two branches that were green apart failed together: one added a bare chromedp.Run in a
 # test file, the other added the guard that refuses exactly that, and neither could see the other.
