@@ -421,6 +421,16 @@ continua extraível mecanicamente de qualquer forma.
   a instalação guarda.
 - `binary-guard`: nenhum arquivo versionado é executável compilado, ELF, Mach-O ou PE, qualquer que
   seja o tamanho ou o nome.
+- `sign-off-guard`: todo commit que não seja merge em `origin/main..HEAD` carrega `Signed-off-by`. A
+  regra sempre esteve no `CONTRIBUTING.md` e no checklist daqui, e a única coisa que a verificava era
+  um job da CI preso em `if: github.event_name == 'pull_request'`, num fluxo que empurra direto para
+  a `main` e nunca abre PR: o job jamais rodou, e cinco commits chegaram à `origin/main` sem o
+  trailer. A janela é `origin/main..HEAD` porque é onde o conserto custa um `--amend -s`, e porque
+  dez commits de agosto e setembro não o têm e reescrever história empurrada não está em questão.
+  Merge é pulado por `--no-merges`, não por lista de hash: um merge não traz declaração de autoria de
+  ninguém, o conteúdo veio dos dois pais e cada um foi assinado por quem o escreveu. Janela que não
+  resolve é vermelho e não passe livre: em clone novo, ou com o ref podado, `origin/main` não nomeia
+  nada, e medir o intervalo vazio anunciaria que está tudo assinado sem ter lido um commit.
 
 **Front-end e documentação.**
 

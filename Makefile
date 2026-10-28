@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -2453,6 +2453,58 @@ binary-guard: ## No tracked file is a compiled executable (ELF, Mach-O or PE), w
 .PHONY: undeclared-guard
 undeclared-guard: ## Refuse a JS name referenced and declared nowhere. Not a type checker, and an imported name the source module does not export passes.
 	@$(GO) run ./cmd/peart undeclared-check
+
+.PHONY: sign-off-guard
+# The DCO is regulation here, not style: the tree is AGPL-3.0-only and docs/prd.md records sign-off
+# as part of the licence arrangement, so a commit without the trailer is a defect in the record of
+# provenance. CONTRIBUTING.md states the rule and CLAUDE.md's pre-PR checklist repeats it, and the
+# only thing enforcing it was the ci.yml job `DCO sign-off`, held behind
+# `if: github.event_name == 'pull_request'`. This tree pushes straight to main, so that job had
+# never run once, and five commits reached origin/main unsigned before anybody looked (task
+# THE-SIGN-OFF-IS-CHECKED-WHERE-IT-IS-WRITTEN). A check that lives on an event the workflow does not
+# produce is a check that is off. This target is the half that runs where the work happens, in the
+# window where the repair is one `git commit --amend -s`.
+#
+# Two properties of the window decide the shape, and each one rules out the obvious implementation:
+#
+# A merge commit is skipped, by --no-merges and not by a list of exempt hashes. A merge carries no
+# declaration of authorship from anyone: what it contains came from two parents, each signed by
+# whoever wrote it, and there is no author of the merge to certify anything. Six of them sit in this
+# history, all from September, and a guard that swept the whole tree would refuse them for ever --
+# along with four single-parent commits from August and September that predate the rule. Rewriting
+# history pushed two months ago is not on the table, which is the other reason the window is the
+# window and not the tree.
+#
+# A window that does not resolve is a red, never a pass. In a fresh clone, or with the remote ref
+# pruned, `origin/main` names nothing; a target that then measured an empty range would announce
+# that every commit is signed about a set it never built. That is the exact failure this month was
+# spent on, in the CI parity guard and in merge-screen's three exit statuses: "I measured and it is
+# clean" and "I could not measure" are opposite facts, and only one of them is green.
+sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-off-by; refuses to guess when the window does not resolve
+	@if ! base=$$(git rev-parse --verify --quiet refs/remotes/origin/main^{commit}); then \
+		echo "sign-off-guard: the window could not be determined, so nothing was measured."; \
+		echo "  refs/remotes/origin/main does not resolve to a commit, and origin/main..HEAD is the"; \
+		echo "  range this guard checks. An unresolved boundary makes that range empty, and an empty"; \
+		echo "  range would report every commit signed without having read one, so this is a red."; \
+		echo "  Fix it with 'git fetch origin main', then run this again."; \
+		exit 1; \
+	fi; \
+	total=$$(git rev-list --count --no-merges "$$base..HEAD"); \
+	merges=$$(git rev-list --count --merges "$$base..HEAD"); \
+	missing=$$(git rev-list --no-merges "$$base..HEAD" | while read -r sha; do \
+		git show -s --format=%B "$$sha" | grep -qiE '^Signed-off-by: .+ <.+@.+>' \
+			|| git show -s --format='%h %s' "$$sha"; \
+	done); \
+	if [ -n "$$missing" ]; then \
+		echo "sign-off-guard: commit(s) in origin/main..HEAD with no Signed-off-by trailer:"; \
+		printf '%s\n' "$$missing" | sed 's/^/  /'; \
+		echo "  Use 'git commit -s', or 'git commit --amend -s' for the tip. See CONTRIBUTING.md."; \
+		echo "  The trailer is the Developer Certificate of Origin: it is the record that whoever"; \
+		echo "  wrote the commit had the right to contribute it under AGPL-3.0-only."; \
+		exit 1; \
+	fi; \
+	echo "sign-off-guard: $$total commit(s) in origin/main..HEAD, every one carrying Signed-off-by;" \
+		"$$merges merge(s) skipped, which certify nothing of their own"
 
 .PHONY: sbom
 sbom: ## Generate the SBOM published with each release
