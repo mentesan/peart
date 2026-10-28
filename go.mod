@@ -199,7 +199,26 @@ require github.com/oklog/ulid/v2 v2.1.2
 // that document. internal/report's corpus suite is the detector, and it parses rendered output rather
 // than matching patterns against it, which is why it can see such a change at all; it was run
 // uncached against this bump before the bump was committed.
-require golang.org/x/net v0.61.0
+//
+// v0.62.0 now (task THE-NET-PIN-FOLLOWS-THE-PATCH), closing GO-2026-6860 and GO-2026-6866. Unlike
+// the five advisories of the paragraph above, these two have no standard library half to fall to:
+// they are x/net/html's own symbols, reached at symbol level from internal/report/html.go's
+// resolveEvidenceImages, which calls html.ParseFragment (-6860, quadratic complexity coalescing
+// text nodes) and html.Render (-6866, ancestor namespace transitions not checked when rendering raw
+// text). With nowhere for them to fall, a dated exception would be suppression rather than a
+// judgement that the defect cannot be reached, which is why ADR 0024 reserves the exception for
+// when no fix exists and this bump is the instrument instead. -6866 is the one that matters: it is
+// an escaping defect in the PDF-intermediate HTML context of docs/security.md section 4.2, the
+// context whose own rule forbids any external reference, and resolveEvidenceImages feeds it content
+// that came from pentest evidence, which is to say from outside.
+//
+// Neither advisory followed a change in this tree. They arrived from the vulnerability database
+// against code that had been sitting still: `make vuln` in a detached worktree at 194040a, the
+// unmodified main of the time, failed on the same two ids.
+//
+// The parser risk the paragraph above names is unchanged by this bump and was measured the same
+// way: internal/report's corpus suite was run uncached against it before it was committed.
+require golang.org/x/net v0.62.0
 
 // Task 7.3's sidecar client (internal/report/render.go) normalises the PDF WeasyPrint returns
 // before it ever reaches a caller, docs/security.md section 6.3: "os metadados do PDF gerado são
