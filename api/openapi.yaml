@@ -4038,6 +4038,14 @@ components:
       properties:
         user_id: { type: string }
         display_name: { type: string }
+        is_active:
+          type: boolean
+          description: >
+            Whether the account can hold a session right now, denormalised onto the membership row
+            so a reader never has to cross this list with GET /users to know. False is not the same
+            as deactivated: an invited account is inactive until it enrolls, and a lost-device reset
+            puts an enrolled one back there, and nothing stored tells the three apart. Deactivating
+            an account changes nothing about its membership; this field is how that shows.
         added_at: { type: string, format: date-time }
 
     Engagement:

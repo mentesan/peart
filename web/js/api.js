@@ -429,6 +429,9 @@ export async function collectAllPages(pager) {
  * @typedef {Object} EngagementMember
  * @property {string} user_id
  * @property {string} display_name
+ * @property {boolean} is_active Whether the account can sign in now, not whether it was
+ *   deactivated: an invited account is inactive until it enrolls. Carried on the member row so a
+ *   list never has to wait on GET /users to know what to label.
  * @property {string} added_at
  */
 

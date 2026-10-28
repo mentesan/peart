@@ -545,7 +545,15 @@ export class PeartEngagementDetail extends BaseElement {
   }
 
   /** Internal accounts only: a portal account cannot hold an internal session, so it cannot be a
-   * member, and the server refuses one with a field error rather than silently dropping it. */
+   * member, and the server refuses one with a field error rather than silently dropping it.
+   *
+   * An account that cannot sign in is offered all the same, marked rather than withheld (task
+   * THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE). is_active = 0 is where CreateInternalAccount leaves
+   * an invited pentester until they enroll, and where ResetSecondFactor leaves a lost device, so
+   * withholding it would make assigning a new hire before their first login impossible -- which is
+   * the ordinary way a team is set up, and the reason store.requireInternalMember deliberately does
+   * not check this column either. The mark says what the roster knows; the decision stays with the
+   * person reading it. */
   _assignableUsers() {
     return this._users.filter((u) => u.kind === "internal");
   }
@@ -619,7 +627,16 @@ export class PeartEngagementDetail extends BaseElement {
       return this._members.length === 0
         ? html`<peart-list-state state="empty" message=${this.t("members.empty")}></peart-list-state>`
         : html`<ul class="peart-member-list">
-            ${this._members.map((m) => html`<li>${m.display_name}</li>`)}
+            ${this._members.map(
+              (m) => html`<li data-user-id=${m.user_id}>
+                ${m.display_name}
+                ${m.is_active
+                  ? ""
+                  : html`<span class="peart-status-dot peart-status-dot--inactive"
+                      >${this.t("members.inactiveLabel")}</span
+                    >`}
+              </li>`,
+            )}
           </ul>`;
     }
     const users = this._assignableUsers();
@@ -631,6 +648,7 @@ export class PeartEngagementDetail extends BaseElement {
           <tr>
             <th scope="col">${this.t("members.columnMember")}</th>
             <th scope="col">${this.t("members.columnName")}</th>
+            <th scope="col">${this.t("members.columnStatus")}</th>
             <th scope="col">${this.t("panel.leadLabel")}</th>
           </tr>
         </thead>
@@ -638,6 +656,7 @@ export class PeartEngagementDetail extends BaseElement {
           <tr>
             <td></td>
             <td>${this.t("panel.leadUnassigned")}</td>
+            <td></td>
             <td>
               <input
                 type="radio" name="lead" value="" .checked=${this._leadId === null}
@@ -660,6 +679,13 @@ export class PeartEngagementDetail extends BaseElement {
                   />
                 </td>
                 <td>${u.display_name}</td>
+                <td>
+                  ${u.is_active
+                    ? ""
+                    : html`<span class="peart-status-dot peart-status-dot--inactive"
+                        >${this.t("members.inactiveLabel")}</span
+                      >`}
+                </td>
                 <td>
                   <input
                     type="radio" name="lead" value=${u.id} .checked=${this._leadId === u.id}

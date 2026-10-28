@@ -1250,9 +1250,18 @@ func (s *Store) IsEngagementMember(ctx context.Context, engagementID, userID str
 // inside the internal surface, per docs/security.md section 3.4. DisplayName is denormalised from
 // user_account via join, matching api/openapi.yaml's EngagementMember schema, the same reason
 // coverage.go's Coverage carries TestCaseCode and finding.go's list responses carry their own joins.
+//
+// IsActive is denormalised from the same join, and travels with the row rather than being crossed
+// against a separate account list by the caller (task THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE): a
+// list that labels a member from a second response can show the wrong label, or none, depending on
+// which request landed first, which is docs/stale-write-inventory.md's own family of defect. It
+// means the account cannot hold a session right now, not that it was deactivated -- is_active = 0
+// is also where an invited account sits before CompleteEnrollment and where ResetSecondFactor
+// leaves a lost-device account, and nothing stored distinguishes the three.
 type EngagementMember struct {
 	UserID      string
 	DisplayName string
+	IsActive    bool
 	AddedAt     string
 }
 
@@ -1321,7 +1330,7 @@ func insertEngagementMember(ctx context.Context, tx *sql.Tx, engagementID, userI
 // ListEngagementMembers returns every pentester assigned to engagementID, oldest assignment first.
 func (s *Store) ListEngagementMembers(ctx context.Context, engagementID string) (members []EngagementMember, err error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT em.user_id, u.display_name, em.added_at
+		SELECT em.user_id, u.display_name, u.is_active, em.added_at
 		FROM engagement_member em JOIN user_account u ON u.id = em.user_id
 		WHERE em.engagement_id = ?
 		ORDER BY em.added_at, em.user_id`, engagementID)
@@ -1334,7 +1343,7 @@ func (s *Store) ListEngagementMembers(ctx context.Context, engagementID string) 
 
 	for rows.Next() {
 		var m EngagementMember
-		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.AddedAt); err != nil {
+		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.IsActive, &m.AddedAt); err != nil {
 			return nil, fmt.Errorf("store: list members of engagement %s: %w", engagementID, err)
 		}
 		members = append(members, m)

@@ -764,6 +764,86 @@ func TestEngagementMembersRoundTrip(t *testing.T) {
 	}
 }
 
+// TestEngagementMembersReportIsActive is criterion 2 of task
+// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE: the field has to reach the client on the member row
+// itself. Crossing this list with GET /users in the browser would have avoided the contract
+// change and was refused for a measured reason -- a label resolved from a second response shows
+// the wrong label, or none, depending on which request lands first.
+//
+// Two members, both states, in one response: a handler that hard-coded either value would satisfy
+// a single-member assertion.
+func TestEngagementMembersReportIsActive(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+	staying := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+	leaving := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+
+	// CreateInternalAccount leaves an account inactive until it enrolls, so both are activated
+	// first and only one deactivated: without this the response is uniformly false and the
+	// assertion below would pass against a handler that never read the column.
+	for _, id := range []string{staying.UserID, leaving.UserID} {
+		if err := st.ActivateAdminWithTOTP(ctx, id, []byte("totp-secret"), nil); err != nil {
+			t.Fatalf("activate %s: %v", id, err)
+		}
+	}
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{staying.UserID, leaving.UserID},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if err := st.DeactivateAccount(ctx, store.CLIActor(), leaving.UserID); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/members", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[[]engagementMemberResponse](t, rec)
+	if len(got) != 2 {
+		t.Fatalf("members = %+v, want both: deactivating an account does not unassign it", got)
+	}
+
+	// Read back out of the raw JSON too, not just the decoded struct: a field that lost its tag,
+	// or gained omitempty, decodes into this type perfectly well and still never reaches a client.
+	var raw []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("unmarshal the members body: %v", err)
+	}
+	byID := make(map[string]map[string]any, len(raw))
+	for _, m := range raw {
+		id, _ := m["user_id"].(string)
+		byID[id] = m
+	}
+	for _, tc := range []struct {
+		name   string
+		userID string
+		want   bool
+	}{
+		{"the member who can still sign in", staying.UserID, true},
+		{"the member who was deactivated", leaving.UserID, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, ok := byID[tc.userID]
+			if !ok {
+				t.Fatalf("%s is missing from %+v", tc.userID, raw)
+			}
+			active, present := m["is_active"]
+			if !present {
+				t.Fatalf("the member row carries no is_active key: %+v", m)
+			}
+			if active != tc.want {
+				t.Errorf("is_active = %v, want %v", active, tc.want)
+			}
+		})
+	}
+}
+
 // TestEngagementMembershipGrantsAndRevokesVisibility is the test task 5.12 asks for by name,
 // backed by real data rather than the synthetic pentesterActor(memberOf(...)) closure the other
 // negation-by-default tests in this file use: a pentester with a real user_account row, wired to

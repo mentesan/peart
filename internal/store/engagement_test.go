@@ -1102,6 +1102,104 @@ func TestSetEngagementMembersReplacesWholeList(t *testing.T) {
 	}
 }
 
+// mustActivateUser puts an account where CompleteEnrollment would leave it. CreateInternalAccount
+// writes is_active = 0, so every account these tests make starts inactive, and a test that did not
+// activate anybody would read "every member is inactive" as agreement.
+func mustActivateUser(t *testing.T, s *Store, userID string) {
+	t.Helper()
+	_, err := s.db.ExecContext(context.Background(),
+		`UPDATE user_account SET is_active = 1, totp_enabled = 1 WHERE id = ?`, userID)
+	if err != nil {
+		t.Fatalf("activate %s: %v", userID, err)
+	}
+}
+
+// TestListEngagementMembersReportsWhoCannotSignIn is criterion 1 of task
+// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE: the roster read has to say which members cannot hold a
+// session, because deactivating an account deliberately leaves engagement_member and
+// lead_user_id alone (ADR pending, see the task report) and nothing else in the read said so.
+//
+// Both members in one engagement, and both states asserted, because a read that returned the same
+// value for everyone would satisfy either half alone. Deactivation goes through DeactivateAccount
+// rather than an UPDATE, so what this pins is the state the product can actually reach.
+func TestListEngagementMembersReportsWhoCannotSignIn(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	alice := mustCreateInternalUser(t, s, "alice@example.com")
+	bob := mustCreateInternalUser(t, s, "bob@example.com")
+	mustActivateUser(t, s, alice)
+	mustActivateUser(t, s, bob)
+
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{alice, bob}, nil); err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+	if err := s.DeactivateAccount(ctx, CLIActor(), bob); err != nil {
+		t.Fatalf("DeactivateAccount(bob): %v", err)
+	}
+
+	members, err := s.ListEngagementMembers(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListEngagementMembers: %v", err)
+	}
+	if len(members) != 2 {
+		t.Fatalf("members = %+v, want both: deactivation does not remove a membership row", members)
+	}
+
+	active := make(map[string]bool, len(members))
+	for _, m := range members {
+		active[m.UserID] = m.IsActive
+	}
+	for _, tc := range []struct {
+		name   string
+		userID string
+		want   bool
+	}{
+		{"the member who can still sign in", alice, true},
+		{"the member who was deactivated", bob, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := active[tc.userID]
+			if !ok {
+				t.Fatalf("%s is missing from %+v", tc.userID, members)
+			}
+			if got != tc.want {
+				t.Errorf("IsActive = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestListEngagementMembersCallsAnInvitedAccountInactiveToo is the other half of the same field,
+// and the reason the label it feeds does not say "deactivated". CreateInternalAccount writes
+// is_active = 0 (account.go) and requireInternalMember deliberately allows that account to be
+// assigned, because putting a newly invited pentester on an engagement before they enroll is the
+// ordinary way a team is set up. So is_active = 0 means "cannot hold a session now" and nothing
+// stored tells an invitation apart from a deactivation.
+func TestListEngagementMembersCallsAnInvitedAccountInactiveToo(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	invited := mustCreateInternalUser(t, s, "invited@example.com")
+
+	if _, err := s.SetEngagementMembers(ctx, e.ID, []string{invited}, nil); err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+	members, err := s.ListEngagementMembers(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListEngagementMembers: %v", err)
+	}
+	if len(members) != 1 {
+		t.Fatalf("members = %+v, want the invited account assigned", members)
+	}
+	if members[0].IsActive {
+		t.Error("IsActive = true for an account that has not enrolled: the field reports whether" +
+			" the account can sign in, and an invitation has not been accepted yet")
+	}
+}
+
 func TestSetEngagementMembersDedupesInput(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

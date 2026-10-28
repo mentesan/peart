@@ -5,11 +5,13 @@ package webtest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/browserrun"
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // TestMembersSeeTheEngagementAndANonMemberDoesNot is criterion 4 of task
@@ -227,6 +229,229 @@ func TestAdminAssignsMembersAndLeadInOneRequest(t *testing.T) {
 	if engagement.LeadUserID == nil || *engagement.LeadUserID != newcomer.UserID {
 		t.Errorf("lead_user_id = %v, want %s: the lead is written by the same request as the list",
 			engagement.LeadUserID, newcomer.UserID)
+	}
+
+	watcher.Assert(t)
+}
+
+// activateDemoAccount puts a demo account where CompleteEnrollment would leave it. The harness
+// skips enrolment (session.go mints the session directly), so every account New(t) makes is born
+// with is_active = 0 -- attribution_record_test.go hit the same trap and names it the same way.
+// Without this, a screen that marked every row would pass the "and not the other" half below.
+func activateDemoAccount(t *testing.T, app *App, userID string) {
+	t.Helper()
+	if _, err := app.DB.ExecContext(context.Background(),
+		`UPDATE user_account SET is_active = 1, totp_enabled = 1 WHERE id = ?`, userID); err != nil {
+		t.Fatalf("activate %s: %v", userID, err)
+	}
+}
+
+// inactiveMarksOnTeamCard counts the rows of the engagement's team card carrying the mark, and the
+// marks on one named member's row, in one evaluation. Both numbers, because "the label is on the
+// right row" and "the label is only there" are different claims and a test that read one would
+// pass on a screen that marked everybody.
+//
+// The row is addressed by data-user-id rather than by position or by closest(): position changes
+// with assignment order, and the task this test belongs to is about a specific person.
+func inactiveMarksOnTeamCard(userID string) (allRows, oneRow string) {
+	const mark = " .peart-status-dot--inactive"
+	allRows = `document.querySelectorAll(".peart-card-row[data-user-id]` + mark + `").length`
+	oneRow = fmt.Sprintf(`document.querySelectorAll(".peart-card-row[data-user-id=\"%s\"]%s").length`,
+		userID, mark)
+	return allRows, oneRow
+}
+
+// TestTheTeamCardMarksTheMemberWhoCannotSignIn is criterion 3 of task
+// THE-ROSTER-SAYS-WHO-CANNOT-WORK-ANY-MORE. Deactivating an account deliberately leaves its
+// membership rows alone, so before this the engagement screen showed a deactivated pentester
+// exactly as it showed a working one, and the next person to pick up the engagement had no way to
+// know who could still open it.
+//
+// Two members with opposite states in the same card, because a screen that marked every row and a
+// screen that marked the right one are indistinguishable with a single member.
+func TestTheTeamCardMarksTheMemberWhoCannotSignIn(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seed := context.Background()
+
+	gone, err := createDemoUser(seed, app.Store,
+		"gone@webtest.peart.invalid", "Pentester desativada", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the account to deactivate: %v", err)
+	}
+	activateDemoAccount(t, app, app.Demo.Admin.UserID)
+	activateDemoAccount(t, app, app.Demo.Pentester.UserID)
+	activateDemoAccount(t, app, gone.UserID)
+
+	if _, err := app.Store.SetEngagementMembers(seed, app.Demo.EngagementID,
+		[]string{app.Demo.Pentester.UserID, gone.UserID}, nil); err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+	// Through DeactivateAccount, not an UPDATE: what this test is about is what that command leaves
+	// behind, and a hand-written UPDATE would prove nothing about the command.
+	if err := app.Store.DeactivateAccount(seed, store.CLIActor(), gone.UserID); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+
+	allMarks, goneMarks := inactiveMarksOnTeamCard(gone.UserID)
+	_, stillHereMarks := inactiveMarksOnTeamCard(app.Demo.Pentester.UserID)
+
+	var total, onGone, onStillHere int
+	var cardText string
+	if err := browserrun.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		// Waiting for both rows, not for the mark: waiting for the mark would let a card that
+		// never renders the other member pass, and a count read before the members request lands
+		// is zero for everybody.
+		WaitFor("the team card to list both members", `(() => {
+			const rows = [...document.querySelectorAll(".peart-card-row[data-user-id]")].map((r) => ({
+				id: r.getAttribute("data-user-id"),
+				text: r.textContent.replace(/\s+/g, " ").trim(),
+			}));
+			return {done: rows.length === 2, seen: {rows}};
+		})()`),
+		chromedp.Evaluate(allMarks, &total),
+		chromedp.Evaluate(goneMarks, &onGone),
+		chromedp.Evaluate(stillHereMarks, &onStillHere),
+		chromedp.Evaluate(`[...document.querySelectorAll(".peart-card-row[data-user-id]")]`+
+			`.map((r) => r.textContent.replace(/\s+/g, " ").trim()).join(" | ")`, &cardText),
+	); err != nil {
+		t.Fatalf("read the team card: %v", err)
+	}
+
+	if onGone != 1 {
+		t.Errorf("the deactivated member's row carries %d mark(s), want 1.\nteam card = %q",
+			onGone, cardText)
+	}
+	if onStillHere != 0 {
+		t.Errorf("the member who can still sign in carries %d mark(s), want none: a card that marks"+
+			" everybody says nothing.\nteam card = %q", onStillHere, cardText)
+	}
+	if total != 1 {
+		t.Errorf("%d row(s) carry the mark across the card, want exactly 1.\nteam card = %q",
+			total, cardText)
+	}
+	if !strings.Contains(cardText, "Cannot sign in") {
+		t.Errorf("the mark carries no words: a dot nobody can read is not a label.\nteam card = %q",
+			cardText)
+	}
+
+	// The same fact in the one place an admin acts on it. The selector reads the account roster
+	// rather than the member rows, so this is a second code path showing the same thing and it can
+	// regress on its own. Only the mark is asserted: whether the checkbox should also be disabled
+	// is the open question this task's report raises, and a test either way would prejudge it.
+	selectorRow := func(userID string) string {
+		return fmt.Sprintf(`document.querySelectorAll('dialog[data-section="members"][open]`+
+			` tr[data-user-id="%s"] .peart-status-dot--inactive').length`, userID)
+	}
+	var onGoneInSelector, onStillHereInSelector int
+	if err := browserrun.Run(ctx,
+		OpenEngagementMembers(),
+		WaitFor("the member selector to list both accounts", fmt.Sprintf(`(() => {
+			const rows = [...document.querySelectorAll('dialog[data-section="members"][open]'+
+				" tr[data-user-id]")].map((r) => r.getAttribute("data-user-id"));
+			return {done: rows.includes(%q) && rows.includes(%q), seen: {rows}};
+		})()`, gone.UserID, app.Demo.Pentester.UserID)),
+		chromedp.Evaluate(selectorRow(gone.UserID), &onGoneInSelector),
+		chromedp.Evaluate(selectorRow(app.Demo.Pentester.UserID), &onStillHereInSelector),
+	); err != nil {
+		t.Fatalf("read the member selector: %v", err)
+	}
+	if onGoneInSelector != 1 {
+		t.Errorf("the deactivated account's selector row carries %d mark(s), want 1: an admin"+
+			" assigning work is who most needs to know", onGoneInSelector)
+	}
+	if onStillHereInSelector != 0 {
+		t.Errorf("the account that can still sign in carries %d mark(s) in the selector, want none",
+			onStillHereInSelector)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestTheTeamCardMarksAnInactiveLeadThroughTheMemberList is criterion 5 of the same task. The lead
+// needs no field and no read of its own: store.SetEngagementMembers refuses a lead who is not one
+// of the members (ErrLeadNotMember), so the lead is always in this list and is marked by the same
+// pass that marks everyone else. This test is what keeps that reasoning honest -- if the lead ever
+// stops being a member, or the card ever renders the lead from somewhere else, it goes red.
+func TestTheTeamCardMarksAnInactiveLeadThroughTheMemberList(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seed := context.Background()
+
+	lead, err := createDemoUser(seed, app.Store,
+		"lead@webtest.peart.invalid", "Responsável desativada", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the account that will lead: %v", err)
+	}
+	activateDemoAccount(t, app, app.Demo.Admin.UserID)
+	activateDemoAccount(t, app, app.Demo.Pentester.UserID)
+	activateDemoAccount(t, app, lead.UserID)
+
+	if _, err := app.Store.SetEngagementMembers(seed, app.Demo.EngagementID,
+		[]string{app.Demo.Pentester.UserID, lead.UserID}, &lead.UserID); err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+	if err := app.Store.DeactivateAccount(seed, store.CLIActor(), lead.UserID); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	engagement, err := app.Store.GetEngagement(seed, app.Demo.EngagementID)
+	if err != nil {
+		t.Fatalf("GetEngagement: %v", err)
+	}
+	if engagement.LeadUserID == nil || *engagement.LeadUserID != lead.UserID {
+		t.Fatalf("lead_user_id = %v, want %s still: deactivating an account does not clear the lead",
+			engagement.LeadUserID, lead.UserID)
+	}
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+
+	_, leadMarks := inactiveMarksOnTeamCard(lead.UserID)
+	// The other member is read too, and the reason is a measured one: with only the lead asserted,
+	// this test stayed green against a response that had lost is_active altogether, because an
+	// absent field is falsy and the card then marked every row including the lead's.
+	_, otherMarks := inactiveMarksOnTeamCard(app.Demo.Pentester.UserID)
+
+	var onLead, onOther int
+	var cardText string
+	if err := browserrun.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		WaitFor("the team card to list both members", `(() => {
+			const rows = [...document.querySelectorAll(".peart-card-row[data-user-id]")].map((r) => ({
+				id: r.getAttribute("data-user-id"),
+				text: r.textContent.replace(/\s+/g, " ").trim(),
+			}));
+			return {done: rows.length === 2, seen: {rows}};
+		})()`),
+		chromedp.Evaluate(leadMarks, &onLead),
+		chromedp.Evaluate(otherMarks, &onOther),
+		chromedp.Evaluate(`[...document.querySelectorAll(".peart-card-row[data-user-id]")]`+
+			`.map((r) => r.textContent.replace(/\s+/g, " ").trim()).join(" | ")`, &cardText),
+	); err != nil {
+		t.Fatalf("read the team card: %v", err)
+	}
+
+	if onOther != 0 {
+		t.Errorf("the member who is not the lead carries %d mark(s), want none.\nteam card = %q",
+			onOther, cardText)
+	}
+	if onLead != 1 {
+		t.Errorf("the deactivated lead's row carries %d mark(s), want 1: an engagement led by"+
+			" somebody who cannot open it is the state this exists to show.\nteam card = %q",
+			onLead, cardText)
 	}
 
 	watcher.Assert(t)
