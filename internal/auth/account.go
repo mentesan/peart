@@ -141,10 +141,14 @@ type AccountStore interface {
 	// ListAccounts returns every internal account, most recently created first.
 	ListAccounts(ctx context.Context) ([]Account, error)
 
-	// DeactivateAccount sets is_active = 0 for userID and revokes every one of its sessions,
-	// together: docs/security.md section 3.3's "toda sessão do usuário é invalidada em... desativação
-	// da conta," and this task's own "desative por is_active, o que revoga todas as sessões." There
-	// is no delete: the row stays, preserving authorship on findings, revisions and the audit trail.
+	// DeactivateAccount sets is_active = 0 for userID and revokes every one of its credentials --
+	// every session and every unredeemed enrollment token -- together: docs/security.md section
+	// 3.3's "toda sessão do usuário é invalidada em... desativação da conta," and this task's own
+	// "desative por is_active, o que revoga todas as sessões." The token travels with the session
+	// because redeeming one writes is_active = 1, so a token issued before the withdrawal would let
+	// its holder undo the withdrawal. A token issued afterwards still works, and that is the way
+	// back in: it is necessarily a deliberate administrative act. There is no delete: the row
+	// stays, preserving authorship on findings, revisions and the audit trail.
 	DeactivateAccount(ctx context.Context, actor domain.AuditActor, userID string) error
 
 	// ResetSecondFactor deactivates userID (a lost device means the account cannot authenticate

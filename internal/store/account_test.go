@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -1813,5 +1814,279 @@ func TestAccountAvatarExcludesPortalAccounts(t *testing.T) {
 	_, err := s.SetAccountAvatar(ctx, "portal-user-1", samplePNGForLogo(t, 4, 4), t.TempDir())
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("SetAccountAvatar(portal account): err = %v, want ErrNotFound", err)
+	}
+}
+
+// unredeemedTokenCount is how the criteria below ask the question the column answers: how many
+// enrollment tokens of this account can still be redeemed. Counted rather than listed because
+// several unused tokens can coexist for one account -- an invite and a later password reset both
+// insert without clearing what came before -- so the fix has to be by user_id, and a test that
+// looked at one token would pass while a sibling stayed alive.
+func unredeemedTokenCount(t *testing.T, s *Store, userID string) int {
+	t.Helper()
+	return countRows(t, s,
+		`SELECT count(*) FROM account_enrollment_token WHERE user_id = ? AND used_at IS NULL`, userID)
+}
+
+func usedAtOfToken(t *testing.T, s *Store, tokenHash string) sql.NullString {
+	t.Helper()
+	var got sql.NullString
+	err := s.db.QueryRowContext(context.Background(),
+		`SELECT used_at FROM account_enrollment_token WHERE token_hash = ?`, tokenHash).Scan(&got)
+	if err != nil {
+		t.Fatalf("read used_at of token %s: %v", tokenHash, err)
+	}
+	return got
+}
+
+// TestTheTokenIssuedBeforeTheWithdrawalIsRefusedAfterIt is criterion 2 of task
+// THE-INVITE-DIES-WITH-THE-WITHDRAWAL, and the one that judges the defect rather than the column.
+//
+// A session and an enrollment token are credentials of the same class, and deactivation had
+// already decided, for the session, that a credential issued before the revocation does not
+// survive it. The token did survive, and redeeming one writes is_active = 1 and
+// deactivated_at = NULL: the holder undid the withdrawal with no administrator involved, and the
+// same UPDATE erased the record that it had ever happened.
+//
+// Asserted through the error BeginAccountEnrollment returns, never through used_at, so the
+// assertion stays true to what the person holding the token experiences even if the mechanism
+// changes. The two cases are the two ways a token can be pending when the withdrawal lands.
+func TestTheTokenIssuedBeforeTheWithdrawalIsRefusedAfterIt(t *testing.T) {
+	ctx := context.Background()
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	tests := []struct {
+		name  string
+		token string
+		setup func(t *testing.T, s *Store, tokenHash string) string
+	}{
+		{
+			name:  "invite never redeemed",
+			token: "invite-token",
+			setup: func(t *testing.T, s *Store, tokenHash string) string {
+				t.Helper()
+				id, err := s.CreateInternalAccount(ctx, CLIActor(), "new@example.com", "New Hire",
+					domain.UserRolePentester, "h1", tokenHash, expiresAt)
+				if err != nil {
+					t.Fatalf("CreateInternalAccount: %v", err)
+				}
+				return id
+			},
+		},
+		{
+			name:  "password reset issued to an enrolled account",
+			token: "recovery-token",
+			setup: func(t *testing.T, s *Store, tokenHash string) string {
+				t.Helper()
+				admin := mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+				id := mustCreateActiveAccount(t, s, "alice@example.com", domain.UserRolePentester)
+				if err := s.ResetPassword(ctx, id, admin, tokenHash, expiresAt); err != nil {
+					t.Fatalf("ResetPassword: %v", err)
+				}
+				return id
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStoreWithSchema(t)
+			id := tt.setup(t, s, auth.HashEnrollmentToken(tt.token))
+			now := time.Now().UTC()
+
+			// The premise, checked and not assumed: the token works before the withdrawal. A token
+			// that was never redeemable -- expired, hashed with the wrong function, belonging to
+			// another account -- is refused for reasons that have nothing to do with this task, and
+			// the assertion below would go green against it while proving nothing.
+			if _, _, _, _, err := auth.BeginAccountEnrollment(ctx, s, tt.token, now); err != nil {
+				t.Fatalf("BeginAccountEnrollment before the deactivation = %v, want nil: the token"+
+					" this case is about was not redeemable to begin with", err)
+			}
+
+			insertRawSession(t, s, "sess-before", id)
+			if err := s.DeactivateAccount(ctx, CLIActor(), id); err != nil {
+				t.Fatalf("DeactivateAccount: %v", err)
+			}
+
+			_, _, _, _, err := auth.BeginAccountEnrollment(ctx, s, tt.token, now)
+			if !errors.Is(err, auth.ErrEnrollmentTokenInvalid) {
+				t.Errorf("BeginAccountEnrollment after the deactivation = %v, want %v: the holder of"+
+					" a token issued before the withdrawal can still redeem it, and redemption"+
+					" writes is_active = 1 and deactivated_at = NULL, so the subject of the"+
+					" withdrawal undoes it and erases the record of it", err, auth.ErrEnrollmentTokenInvalid)
+			}
+
+			// Criterion 6, asserted here rather than somewhere quieter: the new write shares the
+			// transaction with these two, so a mistake in it takes them down with it, and the
+			// regression would otherwise surface as a failure about tokens.
+			if !sessionRevokedAt(t, s, "sess-before") {
+				t.Error("the open session survived the deactivation: the new token write broke the" +
+					" revocation that was already there")
+			}
+			if n := countRows(t, s,
+				`SELECT count(*) FROM audit_event WHERE action = 'account.deactivated' AND subject_id = ?`,
+				id); n != 1 {
+				t.Errorf("account.deactivated entries for %s = %d, want 1", id, n)
+			}
+		})
+	}
+}
+
+// TestTheWithdrawalInvalidatesOnlyTheTokensStillRedeemable is criteria 1 and 5 together, because
+// they are the two halves of one WHERE clause: every unredeemed token of the account stops being
+// redeemable, and a token already redeemed keeps the used_at it has. That date is when somebody
+// came in, not when the access was taken away, and overwriting it would make the trail say the
+// person enrolled at the moment they were shown the door.
+func TestTheWithdrawalInvalidatesOnlyTheTokensStillRedeemable(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	admin := mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+
+	redeemed := auth.HashEnrollmentToken("invite-token")
+	id, err := s.CreateInternalAccount(
+		ctx, CLIActor(), "alice@example.com", "Alice", domain.UserRolePentester, "h1", redeemed, expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, redeemed, "real-hash", []byte("secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	pending := auth.HashEnrollmentToken("recovery-token")
+	if err := s.ResetPassword(ctx, id, admin, pending, expiresAt); err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+
+	// Back-dated on purpose, and the test does not work without it: formatTime writes RFC3339 to
+	// the second, so an enrolment and a deactivation that happen in the same test produce the same
+	// string, and the comparison below would hold against an UPDATE that rewrote the column. Under
+	// the mutation that drops "AND used_at IS NULL" this test went green until the date was moved
+	// out of the deactivation's own second. A redeemed token's date is in the past in any real
+	// installation, so this is the realistic state, not a contrivance.
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE account_enrollment_token SET used_at = ? WHERE token_hash = ?`,
+		formatTime(time.Now().UTC().Add(-48*time.Hour)), redeemed); err != nil {
+		t.Fatalf("back-date the redeemed token: %v", err)
+	}
+
+	redeemedBefore := usedAtOfToken(t, s, redeemed)
+	if !redeemedBefore.Valid {
+		t.Fatal("the redeemed token has no used_at before the deactivation: there is nothing for" +
+			" the preservation assertion to be about")
+	}
+	if n := unredeemedTokenCount(t, s, id); n != 1 {
+		t.Fatalf("unredeemed tokens before the deactivation = %d, want 1: the account this test is"+
+			" about does not have the pending token it is about", n)
+	}
+
+	if err := s.DeactivateAccount(ctx, CLIActor(), id); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	if n := unredeemedTokenCount(t, s, id); n != 0 {
+		t.Errorf("unredeemed tokens after the deactivation = %d, want 0: a token left redeemable is"+
+			" a way back in that no administrator granted", n)
+	}
+	if got := usedAtOfToken(t, s, redeemed); got != redeemedBefore {
+		t.Errorf("used_at of the already-redeemed token = %v, want the %v it had: that column is"+
+			" when the person enrolled, and the withdrawal is not allowed to rewrite it",
+			got, redeemedBefore)
+	}
+}
+
+// TestTheWithdrawalSucceedsWhenNoTokenIsPending is criterion 4: zero rows affected by the new
+// UPDATE is the ordinary case, not a failure. An account with no invite outstanding is what most
+// deactivations run against, so requireRowsAffected on that write would break the common path to
+// protect the rare one.
+func TestTheWithdrawalSucceedsWhenNoTokenIsPending(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+	id := mustCreateActiveAccount(t, s, "alice@example.com", domain.UserRolePentester)
+
+	if n := unredeemedTokenCount(t, s, id); n != 0 {
+		t.Fatalf("unredeemed tokens = %d, want 0: this case is about the account that has none, and"+
+			" the setup gave it one", n)
+	}
+	if err := s.DeactivateAccount(ctx, CLIActor(), id); err != nil {
+		t.Fatalf("DeactivateAccount with no pending token: %v", err)
+	}
+}
+
+// TestTheWayBackInIsATokenIssuedAfterTheWithdrawal is criterion 3, and the reason this change does
+// not lock anybody out permanently. ADR 0025 decided that reactivation is enrolment; this task only
+// adds that the token which reactivates has to postdate the withdrawal, which makes it necessarily
+// a deliberate administrative act rather than something the subject kept in an old email.
+func TestTheWayBackInIsATokenIssuedAfterTheWithdrawal(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	admin := mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+	id := mustCreateActiveAccount(t, s, "alice@example.com", domain.UserRolePentester)
+
+	if err := s.DeactivateAccount(ctx, CLIActor(), id); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+	if !deactivatedAtOf(t, s, id).Valid {
+		t.Fatal("deactivated_at is NULL after the deactivation: there is nothing for the re-entry" +
+			" to clear, and the final assertion would pass against a write that clears nothing")
+	}
+
+	fresh := "second-chance-token"
+	if err := s.ResetPassword(ctx, id, admin, auth.HashEnrollmentToken(fresh), expiresAt); err != nil {
+		t.Fatalf("ResetPassword after the deactivation: %v", err)
+	}
+	userID, requiresTOTP, _, _, err := auth.BeginAccountEnrollment(ctx, s, fresh, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment with a token issued after the withdrawal = %v, want nil:"+
+			" the way back in stopped existing", err)
+	}
+	if userID != id || !requiresTOTP {
+		t.Errorf("BeginAccountEnrollment = (%q, %v), want (%q, true): a deactivated account enrols"+
+			" afresh, password and second factor together", userID, requiresTOTP, id)
+	}
+	if err := s.CompleteEnrollment(ctx, id, auth.HashEnrollmentToken(fresh),
+		"new-hash", []byte("secret2"), []string{"rc2"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+
+	var isActive bool
+	if err := s.db.QueryRowContext(ctx, `SELECT is_active FROM user_account WHERE id = ?`, id).Scan(&isActive); err != nil {
+		t.Fatalf("query is_active: %v", err)
+	}
+	if !isActive {
+		t.Error("is_active = 0 after the re-enrolment: the account did not come back")
+	}
+	if got := deactivatedAtOf(t, s, id); got.Valid {
+		t.Errorf("deactivated_at = %q after the re-enrolment, want NULL: the roster would keep"+
+			" calling a working account deactivated", got.String)
+	}
+}
+
+// TestTheTokensSurviveADeactivationThatWasRefused is the cheap proof that the new UPDATE lives
+// inside the transaction, following the shape TestDeactivateAccountRevokesSessionsOnlyWhenItSucceeds
+// already uses for the session revocation. refuseIfLastActiveAdmin rolls the whole call back, so an
+// UPDATE moved outside WithTx would cancel the pending invite of an account that was never
+// deactivated: the refusal would do damage while reporting that it did nothing.
+func TestTheTokensSurviveADeactivationThatWasRefused(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	onlyAdmin := mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+	if err := s.ResetPassword(ctx, onlyAdmin, onlyAdmin, auth.HashEnrollmentToken("pending"), expiresAt); err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+	if n := unredeemedTokenCount(t, s, onlyAdmin); n != 1 {
+		t.Fatalf("unredeemed tokens before the refused call = %d, want 1", n)
+	}
+
+	err := s.DeactivateAccount(ctx, CLIActor(), onlyAdmin)
+	if !errors.Is(err, ErrLastActiveAdmin) {
+		t.Fatalf("DeactivateAccount of the only active admin = %v, want %v: the refusal this case"+
+			" is built on did not happen", err, ErrLastActiveAdmin)
+	}
+	if n := unredeemedTokenCount(t, s, onlyAdmin); n != 1 {
+		t.Errorf("unredeemed tokens after the refused call = %d, want 1: the refusal invalidated"+
+			" the token anyway, so the write is outside the transaction", n)
 	}
 }

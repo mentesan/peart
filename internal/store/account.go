@@ -720,8 +720,9 @@ func refuseIfLastActiveAdmin(ctx context.Context, tx *sql.Tx, userID string) err
 	return nil
 }
 
-// DeactivateAccount implements auth.AccountStore: sets is_active = 0 and deactivated_at and
-// revokes every session, together, then records an audit event. Refused with ErrLastActiveAdmin
+// DeactivateAccount implements auth.AccountStore: sets is_active = 0 and deactivated_at, revokes
+// every session and invalidates every unredeemed enrollment token, together, then records an audit
+// event. Refused with ErrLastActiveAdmin
 // (refuseIfLastActiveAdmin) when userID is the installation's only active administrator.
 //
 // deactivated_at travels in the same statement as is_active and that is the point rather than a
@@ -754,6 +755,20 @@ func (s *Store) DeactivateAccount(ctx context.Context, actor domain.AuditActor, 
 			formatTime(now), userID,
 		); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		// A pending enrolment token is a credential of the same class as a session, and redeeming
+		// one writes is_active = 1 and deactivated_at = NULL: left alive, it hands the holder a way
+		// to undo the withdrawal with no administrator involved, erasing the record that it ever
+		// happened. used_at IS NULL is part of the contract rather than an optimisation -- a token
+		// already redeemed keeps the used_at it has, because that date is when somebody came in and
+		// not when the access was taken away. No requireRowsAffected: an account with no pending
+		// token is the ordinary case, and zero rows here is success.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE account_enrollment_token SET used_at = ? WHERE user_id = ? AND used_at IS NULL`,
+			formatTime(now), userID,
+		); err != nil {
+			return fmt.Errorf("invalidate pending enrollment tokens: %w", err)
 		}
 
 		_, err = recordAuditEvent(ctx, tx, s, applyActor(actor, AuditEventInput{
