@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
@@ -462,6 +464,8 @@ func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T)
 // administrator withdrew its access (the deactivate button and the attribution note).
 type rosterRowState struct {
 	Status           string `json:"status"`
+	StatusInactive   bool   `json:"statusInactive"`
+	TokenButton      string `json:"tokenButton"`
 	DeactivateButton bool   `json:"deactivateButton"`
 	NoteRowFound     bool   `json:"noteRowFound"`
 	Note             bool   `json:"note"`
@@ -477,10 +481,12 @@ func rosterRowStateExpr(email string) string {
 		if (!row) { return null; }
 		const next = row.nextElementSibling;
 		const noteRow = next && next.classList.contains("peart-user-attribution-row") ? next : null;
+		const buttons = Array.from(row.querySelectorAll(".peart-user-row-actions button"));
 		return {
 			status: row.querySelector(".peart-status-dot")?.textContent.trim() ?? "",
-			deactivateButton: Array.from(row.querySelectorAll("button"))
-				.some((b) => b.textContent.trim() === "Deactivate"),
+			statusInactive: row.querySelector(".peart-status-dot--inactive") !== null,
+			tokenButton: buttons.length > 0 ? buttons[0].textContent.trim() : "",
+			deactivateButton: buttons.some((b) => b.textContent.trim() === "Deactivate"),
 			noteRowFound: noteRow !== null,
 			note: noteRow !== null && noteRow.querySelector("em") !== null,
 		};
@@ -565,10 +571,14 @@ func TestTheRosterScreenAsksTheRightQuestionInEachRow(t *testing.T) {
 	// Criterion 3: the status dot keeps asking its own question, which is the one is_active really
 	// answers. Both accounts are inactive, and a change made by swapping the predicate everywhere
 	// at once would show the invited one as active here.
-	if goneRow.Status != "Inactive" || invitedRow.Status != "Inactive" {
-		t.Errorf("status dots = %q (withdrawn) and %q (invited), want Inactive for both: neither"+
-			" account can open a session, which is the only thing this dot claims",
-			goneRow.Status, invitedRow.Status)
+	//
+	// Asserted on the class and not on the word since the addendum: the word now separates the two
+	// inactive states by name, which is that task's own subject, while the class stays two-valued
+	// because it carries only "can this account open a session".
+	if !goneRow.StatusInactive || !invitedRow.StatusInactive {
+		t.Errorf("status dots inactive = %v (withdrawn) and %v (invited), want both: neither"+
+			" account can open a session, which is the only thing this dot's own class claims",
+			goneRow.StatusInactive, invitedRow.StatusInactive)
 	}
 }
 
@@ -639,4 +649,183 @@ func webtestDeactivatedAt(t *testing.T, app *App, userID string) sql.NullString 
 		t.Fatalf("read deactivated_at of %s: %v", userID, err)
 	}
 	return got
+}
+
+// tokenRequestRecorder records every password-reset request this browser context sends, by method
+// and by the account it names. Through CDP network events, never by wrapping window.fetch, for the
+// reason createRequestCounter (finding_create_single_post_test.go) already wrote down: the wrapper
+// installs on this codebase and counts nothing.
+type tokenRequestRecorder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func watchTokenRequests(ctx context.Context) *tokenRequestRecorder {
+	r := &tokenRequestRecorder{}
+	chromedp.ListenTarget(ctx, func(ev any) {
+		sent, ok := ev.(*network.EventRequestWillBeSent)
+		if !ok || !strings.HasSuffix(sent.Request.URL, "/password-reset") {
+			return
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.calls = append(r.calls, sent.Request.Method+" "+sent.Request.URL)
+	})
+	return r
+}
+
+func (r *tokenRequestRecorder) seen() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.calls...)
+}
+
+// TestTheRosterScreenNamesTheThreeStatesItHas is the addendum's criteria 1 to 5, with one account
+// of each state on the same screen, because it is the comparison between the three rows that
+// proves the decision order rather than three separate lookups that a single wrong label would
+// still satisfy.
+//
+// The three states come from real commands and not from UPDATEs: the active one enrols, the
+// awaiting one is left exactly as the harness creates it (un-enrolled is the state), and the
+// withdrawn one goes through DeactivateAccount. A hand-written row would prove the screen reads
+// two columns, never that those columns are what the product writes.
+func TestTheRosterScreenNamesTheThreeStatesItHas(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seed := context.Background()
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	const activeEmail = "ativa@webtest.peart.invalid"
+	const awaitingEmail = "aguardando@webtest.peart.invalid"
+	const withdrawnEmail = "retirada@webtest.peart.invalid"
+
+	active, err := createDemoUser(seed, app.Store, activeEmail, "Pentester ativa", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the active account: %v", err)
+	}
+	tokenHash := auth.HashEnrollmentToken("enrol-the-active-one")
+	if err := app.Store.ResetPassword(seed, active.UserID, app.Demo.Admin.UserID, tokenHash, expiresAt); err != nil {
+		t.Fatalf("issue the enrolment token: %v", err)
+	}
+	if err := app.Store.CompleteEnrollment(seed, active.UserID, tokenHash,
+		"webtest-hash", []byte("secret"), []string{"rc"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	if _, err := createDemoUser(seed, app.Store, awaitingEmail, "Pentester aguardando",
+		domain.UserRolePentester); err != nil {
+		t.Fatalf("create the awaiting account: %v", err)
+	}
+	withdrawn, err := createDemoUser(seed, app.Store, withdrawnEmail, "Pentester retirada", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the withdrawn account: %v", err)
+	}
+	if err := app.Store.DeactivateAccount(seed, store.CLIActor(), withdrawn.UserID); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+	requests := watchTokenRequests(ctx)
+
+	var activeRow, awaitingRow, withdrawnRow rosterRowState
+	if err := browserrun.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/users.html"),
+		chromedp.WaitVisible(`peart-user-list table tbody tr`, chromedp.ByQuery),
+		EvalFound("the active account's row", rosterRowStateExpr(activeEmail), &activeRow),
+		EvalFound("the awaiting account's row", rosterRowStateExpr(awaitingEmail), &awaitingRow),
+		EvalFound("the withdrawn account's row", rosterRowStateExpr(withdrawnEmail), &withdrawnRow),
+	); err != nil {
+		t.Fatalf("browserrun.Run (read the three rows): %v", err)
+	}
+
+	// Criteria 1 to 3, one row each. The premise of all three is that the harness really produced
+	// three different states, and the labels below are the only place that shows.
+	if activeRow.Status != "Active" || activeRow.TokenButton != "Reset password" {
+		t.Errorf("active row: status %q, button %q; want Active / Reset password",
+			activeRow.Status, activeRow.TokenButton)
+	}
+	if awaitingRow.Status != "Awaiting enrolment" || awaitingRow.TokenButton != "Resend invitation" {
+		t.Errorf("awaiting row: status %q, button %q; want Awaiting enrolment / Resend invitation:"+
+			" nobody withdrew this access, the person simply has not enrolled",
+			awaitingRow.Status, awaitingRow.TokenButton)
+	}
+	if withdrawnRow.Status != "Deactivated" || withdrawnRow.TokenButton != "Reactivate" {
+		t.Errorf("withdrawn row: status %q, button %q; want Deactivated / Reactivate: this account"+
+			" also has is_active false, so a decision order that asked that column first would file"+
+			" it under awaiting enrolment", withdrawnRow.Status, withdrawnRow.TokenButton)
+	}
+
+	// Criterion 4, as a comparison and not as three equalities: a label that collapsed onto one of
+	// its neighbours would satisfy every assertion above that still mentioned it, and only counting
+	// the distinct values catches the collapse itself.
+	for _, group := range []struct {
+		what string
+		got  [3]string
+	}{
+		{"status words", [3]string{activeRow.Status, awaitingRow.Status, withdrawnRow.Status}},
+		{"button names", [3]string{activeRow.TokenButton, awaitingRow.TokenButton, withdrawnRow.TokenButton}},
+	} {
+		distinct := map[string]bool{}
+		for _, v := range group.got {
+			distinct[v] = true
+		}
+		if len(distinct) != 3 {
+			t.Errorf("the three %s are %q, %q and %q: %d distinct, want 3 -- two states sharing a"+
+				" name is the defect this task exists for",
+				group.what, group.got[0], group.got[1], group.got[2], len(distinct))
+		}
+	}
+
+	// Criterion 5: three names, one action. Each button is clicked and the request it sends is
+	// compared with the other two -- same verb, same route shape, only the account differing.
+	// The barrier after each click is the banner's own value changing, not the banner existing:
+	// the banner stays on screen between clicks, so waiting for its presence would be satisfied by
+	// the previous click's and let the next assertion read a request that has not been sent.
+	previousToken := ""
+	for _, email := range []string{activeEmail, awaitingEmail, withdrawnEmail} {
+		if err := browserrun.Run(ctx,
+			ClickRowChild("peart-user-list table tbody tr", email, ".peart-user-row-actions button"),
+			WaitFor("a new one-time link in the banner", fmt.Sprintf(`(() => {
+				const v = document.querySelector("peart-user-list .peart-pending-link input")?.value ?? "";
+				return {done: v !== "" && v !== %q, seen: v};
+			})()`, previousToken)),
+			chromedp.Evaluate(
+				`document.querySelector("peart-user-list .peart-pending-link input")?.value ?? ""`,
+				&previousToken),
+		); err != nil {
+			t.Fatalf("browserrun.Run (click the token button in the %s row): %v", email, err)
+		}
+	}
+	watcher.Assert(t)
+
+	seen := requests.seen()
+	want := []string{
+		"POST " + app.BaseURL() + "/api/v1/users/" + active.UserID + "/password-reset",
+		"POST " + app.BaseURL() + "/api/v1/users/" + awaitingUserID(t, app, awaitingEmail) + "/password-reset",
+		"POST " + app.BaseURL() + "/api/v1/users/" + withdrawn.UserID + "/password-reset",
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("password-reset requests = %v, want exactly three (one per row): the action is the"+
+			" one thing this task promised not to change", seen)
+	}
+	for i, w := range want {
+		if seen[i] != w {
+			t.Errorf("request %d = %q, want %q: the three names have to reach the same route with"+
+				" the same verb", i, seen[i], w)
+		}
+	}
+}
+
+func awaitingUserID(t *testing.T, app *App, email string) string {
+	t.Helper()
+	var id string
+	if err := app.DB.QueryRowContext(context.Background(),
+		`SELECT id FROM user_account WHERE email = ?`, email).Scan(&id); err != nil {
+		t.Fatalf("read the id of %s: %v", email, err)
+	}
+	return id
 }

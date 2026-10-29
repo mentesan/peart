@@ -50,6 +50,12 @@ import "./list-state.js";
  * and the note called every new hire deactivated. The store never required is_active to deactivate;
  * only this screen did.
  *
+ * Task THE-ROSTER-SCREEN-ASKS-THE-SAME-QUESTION-THREE-TIMES (adendo) names the three states the
+ * two columns already describe, in _rowState. Nothing new is read and no action changes: what
+ * changes is that "Inactive" stops covering both the person who has not enrolled yet and the person
+ * whose access was withdrawn, and that the button issuing the enrolment token stops calling itself
+ * "reset password" in the two rows where that is not what redeeming it does.
+ *
  * The confirmation arrives with that change and not later: the button now appears on rows carrying
  * a pending invite, and since THE-INVITE-DIES-WITH-THE-WITHDRAWAL a withdrawal cancels that invite,
  * so a stray click costs a re-invitation. Native window.confirm(), the same gate _delete already
@@ -229,6 +235,50 @@ export class PeartUserList extends BaseElement {
       ? { label, url }
       : { label, url: token, note: fallbackNote ?? this.t("userList.noPublicURLNote") };
     this._copied = false;
+  }
+
+  /** Which of the three states this account is in. The order is the contract and not a style: a
+   * withdrawn account also has is_active false, so asking that column first would file it under
+   * awaiting enrolment, which is the conflation this whole pair of tasks exists to end.
+   *
+   * There is no fourth state to find. ResetSecondFactor zeroes is_active, totp_enabled and the
+   * secret, leaving a lost-device account byte for byte like one that never enrolled -- which is
+   * why the label is "awaiting enrolment" and not "invitation pending", true of the first and false
+   * of the second.
+   * @param {import("../api.js").User} u
+   * @returns {"deactivated" | "active" | "awaiting"} */
+  _rowState(u) {
+    if (u.deactivated_at !== null) return "deactivated";
+    return u.is_active ? "active" : "awaiting";
+  }
+
+  /** @param {import("../api.js").User} u */
+  _statusLabel(u) {
+    switch (this._rowState(u)) {
+      case "deactivated":
+        return this.t("userList.statusDeactivated");
+      case "active":
+        return this.t("clientList.activeLabel");
+      default:
+        return this.t("userList.statusAwaitingEnrolment");
+    }
+  }
+
+  /** The name of the button that issues an enrolment token. One action, one route, three names,
+   * because what redeeming that token does depends on the state it is redeemed from: an active
+   * account changes its password (CompletePasswordReset), an inactive one enrols afresh with a new
+   * second factor (CompleteEnrollment), and for a withdrawn account that enrolment is the only way
+   * back in there is (ADR 0025). Calling all three "reset password" was true of one.
+   * @param {import("../api.js").User} u */
+  _tokenButtonLabel(u) {
+    switch (this._rowState(u)) {
+      case "deactivated":
+        return this.t("userList.reactivateButton");
+      case "active":
+        return this.t("userList.resetPasswordButton");
+      default:
+        return this.t("userList.resendInviteButton");
+    }
   }
 
   /** @param {string} userId */
@@ -465,19 +515,23 @@ export class PeartUserList extends BaseElement {
                   </span>
                 </td>
                 <td>
+                  <!-- The class stays on is_active because it carries the two-valued fact (can this
+                       account open a session) and nothing else; the word is where the three states
+                       are told apart. -->
                   <span
                     class="peart-status-dot ${u.is_active ? "peart-status-dot--active" : "peart-status-dot--inactive"}"
                   >
-                    ${u.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}
+                    ${this._statusLabel(u)}
                   </span>
                 </td>
                 <td>
                   <div class="peart-user-row-actions">
                     <button
                       class="peart-button peart-button--secondary" type="button"
+                      title=${this._rowState(u) === "deactivated" ? this.t("userList.reactivateHint") : ""}
                       @click=${() => this._resetPassword(u.id)}
                     >
-                      ${this.t("userList.resetPasswordButton")}
+                      ${this._tokenButtonLabel(u)}
                     </button>
                     <button
                       class="peart-button peart-button--secondary" type="button"
