@@ -996,6 +996,7 @@
   "userList.copied": "Copied",
   "userList.copyButton": "Copy link",
   "userList.deactivateButton": "Deactivate",
+  "userList.deactivateConfirm": "Withdraw this account's access? Every open session ends, and any invitation or reset link already sent stops working: giving the access back means issuing a new one.",
   "userList.deleteButton": "Delete",
   "userList.deleteConfirm": "Delete this account permanently? This is only possible for an account with no history (no engagement lead assignment, no finding authorship, and so on) and cannot be undone.",
   "userList.empty": "No user found.",

@@ -4,6 +4,7 @@ package webtest
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/browserrun"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // TestInviteUserAndRedeemOverBrowser is task 10.2's own end-to-end proof: PeartUserList really
@@ -291,7 +294,10 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 	// first version of this test that used button:last-of-type, exactly the fragility a positional
 	// selector risks the moment a sibling button's own order changes.
 
+	// The confirmation arrived with task THE-ROSTER-SCREEN-ASKS-THE-SAME-QUESTION-THREE-TIMES:
+	// without this stub the click opens a native dialog nobody answers and the PATCH never leaves.
 	if err := browserrun.Run(ctx,
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		ClickRowButton("peart-user-list table tbody tr", admin.Email, "Deactivate"),
 		chromedp.WaitVisible(".peart-setup-error", chromedp.ByQuery),
 	); err != nil {
@@ -448,4 +454,189 @@ func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T)
 		t.Errorf("separator index %d is not before the delete button's own index %d", state.SepIndex, state.DeleteIndex)
 	}
 	watcher.Assert(t)
+}
+
+// rosterRowState is what the roster screen says about one account, read in one evaluation so the
+// three answers are about the same render. The three fields are the three questions the screen was
+// asking of one column: whether this account can open a session now (the status dot), whether an
+// administrator withdrew its access (the deactivate button and the attribution note).
+type rosterRowState struct {
+	Status           string `json:"status"`
+	DeactivateButton bool   `json:"deactivateButton"`
+	NoteRowFound     bool   `json:"noteRowFound"`
+	Note             bool   `json:"note"`
+}
+
+// rosterRowStateExpr finds the row by the account's own email and reports it. Optional-chained at
+// every step and never chained straight off the predicate search, so a row that has not rendered
+// yields null and EvalFound keeps waiting instead of the next link throwing.
+func rosterRowStateExpr(email string) string {
+	return fmt.Sprintf(`(() => {
+		const row = Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
+			.find((r) => r.textContent.includes(%q));
+		if (!row) { return null; }
+		const next = row.nextElementSibling;
+		const noteRow = next && next.classList.contains("peart-user-attribution-row") ? next : null;
+		return {
+			status: row.querySelector(".peart-status-dot")?.textContent.trim() ?? "",
+			deactivateButton: Array.from(row.querySelectorAll("button"))
+				.some((b) => b.textContent.trim() === "Deactivate"),
+			noteRowFound: noteRow !== null,
+			note: noteRow !== null && noteRow.querySelector("em") !== null,
+		};
+	})()`, email)
+}
+
+// TestTheRosterScreenAsksTheRightQuestionInEachRow is criteria 1, 2 and 3 of task
+// THE-ROSTER-SCREEN-ASKS-THE-SAME-QUESTION-THREE-TIMES, and the two accounts are on the same screen
+// on purpose: it is the comparison between the rows that proves a predicate, since a screen that
+// answered the same way everywhere would satisfy either row read on its own.
+//
+// is_active = 0 has three producers (ADR 0025), so an invited account and a withdrawn one are
+// indistinguishable through it. On that column the deactivate button was missing from exactly the
+// two rows where withdrawal is most urgent -- the invitation in the wrong inbox, the device that
+// may have been taken -- and the attribution note called every new hire deactivated.
+func TestTheRosterScreenAsksTheRightQuestionInEachRow(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seed := context.Background()
+
+	const goneEmail, invitedEmail = "gone@webtest.peart.invalid", "invited@webtest.peart.invalid"
+	gone, err := createDemoUser(seed, app.Store, goneEmail, "Pentester desativada", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the account to deactivate: %v", err)
+	}
+	if _, err := createDemoUser(seed, app.Store, invitedEmail, "Pentester convidada",
+		domain.UserRolePentester); err != nil {
+		t.Fatalf("create the invited account: %v", err)
+	}
+	// Nothing enrols the invited account: the harness creates every demo account un-enrolled
+	// (session.go), which is precisely the invited state this case is about. Only the withdrawal
+	// goes through the real command, because what the screen reads is what that command leaves.
+	if err := app.Store.DeactivateAccount(seed, store.CLIActor(), gone.UserID); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+
+	var goneRow, invitedRow rosterRowState
+	if err := browserrun.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/users.html"),
+		chromedp.WaitVisible(`peart-user-list table tbody tr`, chromedp.ByQuery),
+		EvalFound("the withdrawn account's row", rosterRowStateExpr(goneEmail), &goneRow),
+		EvalFound("the invited account's row", rosterRowStateExpr(invitedEmail), &invitedRow),
+	); err != nil {
+		t.Fatalf("browserrun.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !goneRow.NoteRowFound || !invitedRow.NoteRowFound {
+		t.Fatalf("the attribution row is missing (withdrawn: %v, invited: %v): the note assertions"+
+			" below would read false for a row that is simply not there",
+			goneRow.NoteRowFound, invitedRow.NoteRowFound)
+	}
+
+	// Criterion 1: the account whose access an administrator withdrew.
+	if !goneRow.Note {
+		t.Error("the withdrawn account carries no attribution note, want it: that account is the" +
+			" one the note is about")
+	}
+	if goneRow.DeactivateButton {
+		t.Error("the withdrawn account still offers Deactivate, want it gone: there is nothing left" +
+			" to withdraw")
+	}
+
+	// Criterion 2, the one that judges the defect, on both sides at once.
+	if invitedRow.Note {
+		t.Error("the invited account is labelled as deactivated, want no note: nobody withdrew" +
+			" anything, the person has simply not enrolled yet")
+	}
+	if !invitedRow.DeactivateButton {
+		t.Error("the invited account offers no Deactivate button, want it: an invitation in the" +
+			" wrong inbox is exactly when withdrawing is urgent, and the store never required" +
+			" is_active to withdraw -- only this screen did")
+	}
+
+	// Criterion 3: the status dot keeps asking its own question, which is the one is_active really
+	// answers. Both accounts are inactive, and a change made by swapping the predicate everywhere
+	// at once would show the invited one as active here.
+	if goneRow.Status != "Inactive" || invitedRow.Status != "Inactive" {
+		t.Errorf("status dots = %q (withdrawn) and %q (invited), want Inactive for both: neither"+
+			" account can open a session, which is the only thing this dot claims",
+			goneRow.Status, invitedRow.Status)
+	}
+}
+
+// TestTheRosterScreenConfirmsBeforeWithdrawingAccess is criterion 4. The confirmation arrives with
+// the predicate change and not after it: the button now appears on rows carrying a pending
+// invitation, and since task THE-INVITE-DIES-WITH-THE-WITHDRAWAL a withdrawal cancels that
+// invitation, so a stray click costs a re-invitation.
+//
+// "Refusing does not call the API" is asserted against the row in the database, never against the
+// absence of an error on screen, and the ordering is what makes that honest: the refused click
+// happens first, the accepted one second, and the assertion runs only once the accepted one has
+// visibly landed. A PATCH escaping the refused click would have been issued before the accepted
+// one and would have been recorded by then.
+func TestTheRosterScreenConfirmsBeforeWithdrawingAccess(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seed := context.Background()
+
+	const refusedEmail, acceptedEmail = "refused@webtest.peart.invalid", "accepted@webtest.peart.invalid"
+	refused, err := createDemoUser(seed, app.Store, refusedEmail, "Pentester poupada", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the account whose confirmation is refused: %v", err)
+	}
+	accepted, err := createDemoUser(seed, app.Store, acceptedEmail, "Pentester retirada", domain.UserRolePentester)
+	if err != nil {
+		t.Fatalf("create the account whose confirmation is accepted: %v", err)
+	}
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+
+	if err := browserrun.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/users.html"),
+		chromedp.WaitVisible(`peart-user-list table tbody tr`, chromedp.ByQuery),
+		chromedp.Evaluate(`window.confirm = () => false`, nil),
+		ClickRowButton("peart-user-list table tbody tr", refusedEmail, "Deactivate"),
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		ClickRowButton("peart-user-list table tbody tr", acceptedEmail, "Deactivate"),
+		WaitFor("the accepted row to lose its Deactivate button and gain the note",
+			fmt.Sprintf(`(() => {
+				const s = %s;
+				return {done: s !== null && !s.deactivateButton && s.note, seen: s};
+			})()`, rosterRowStateExpr(acceptedEmail))),
+	); err != nil {
+		t.Fatalf("browserrun.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if at := webtestDeactivatedAt(t, app, accepted.UserID); !at.Valid {
+		t.Error("the confirmed withdrawal did not reach the server: deactivated_at is still NULL")
+	}
+	if at := webtestDeactivatedAt(t, app, refused.UserID); at.Valid {
+		t.Errorf("deactivated_at = %q for the account whose confirmation was refused, want NULL:"+
+			" the click went to the API anyway, so the confirmation is decoration", at.String)
+	}
+}
+
+func webtestDeactivatedAt(t *testing.T, app *App, userID string) sql.NullString {
+	t.Helper()
+	var got sql.NullString
+	err := app.DB.QueryRowContext(context.Background(),
+		`SELECT deactivated_at FROM user_account WHERE id = ?`, userID).Scan(&got)
+	if err != nil {
+		t.Fatalf("read deactivated_at of %s: %v", userID, err)
+	}
+	return got
 }

@@ -996,6 +996,7 @@
   "userList.copied": "Copiado",
   "userList.copyButton": "Copiar link",
   "userList.deactivateButton": "Desativar",
+  "userList.deactivateConfirm": "Retirar o acesso desta conta? Toda sessão aberta termina, e qualquer convite ou link de redefinição já enviado deixa de funcionar: devolver o acesso significa emitir um novo.",
   "userList.deleteButton": "Excluir",
   "userList.deleteConfirm": "Excluir esta conta permanentemente? Só é possível para uma conta sem histórico (sem liderança de engajamento, sem autoria de achado, e assim por diante) e não pode ser desfeito.",
   "userList.empty": "Nenhum usuário encontrado.",

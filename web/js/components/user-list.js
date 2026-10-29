@@ -35,10 +35,25 @@ import "./list-state.js";
  * Task 14.3 adds a per-row deactivate button, calling PATCH /users/{id} with is_active: false
  * (existing, tested, since task 5.12). The real protection against locking the installation out by
  * deactivating its last administrator lives on the server (store.DeactivateAccount's own
- * transaction, task 14.3); this element shows the button on every active row unconditionally and
- * surfaces whatever error the server returns rather than trying to predict the answer itself, which
- * would need this element to know the full roster's live active-admin count, information it does
- * not otherwise need to hold.
+ * transaction, task 14.3); this element shows the button on every row whose access has not already
+ * been withdrawn and surfaces whatever error the server returns rather than trying to predict the
+ * answer itself, which would need this element to know the full roster's live active-admin count,
+ * information it does not otherwise need to hold.
+ *
+ * Task THE-ROSTER-SCREEN-ASKS-THE-SAME-QUESTION-THREE-TIMES: this screen reads the roster for three
+ * different questions and two of them were asking the wrong column. is_active = 0 has three
+ * producers (ADR 0025 measures them: a fresh invite, a lost-device reset, a withdrawal), so only
+ * the status dot -- which asks "can this account open a session right now" -- belongs on it. The
+ * deactivate button and the attribution note ask "did an administrator withdraw this access", and
+ * that is deactivated_at. On is_active the button was missing from exactly the two rows where
+ * withdrawal is most urgent, the invite in the wrong inbox and the device that may have been taken,
+ * and the note called every new hire deactivated. The store never required is_active to deactivate;
+ * only this screen did.
+ *
+ * The confirmation arrives with that change and not later: the button now appears on rows carrying
+ * a pending invite, and since THE-INVITE-DIES-WITH-THE-WITHDRAWAL a withdrawal cancels that invite,
+ * so a stray click costs a re-invitation. Native window.confirm(), the same gate _delete already
+ * uses.
  *
  * Task 14.4 adds a per-row delete button (DELETE /users/{id}, new), the same "show it, let the
  * server decide" shape as deactivate: this element does not try to guess whether an account has
@@ -239,6 +254,7 @@ export class PeartUserList extends BaseElement {
 
   /** @param {string} userId */
   async _deactivate(userId) {
+    if (!window.confirm(this.t("userList.deactivateConfirm"))) return;
     this._rowActionError = "";
     try {
       await api.updateUser(userId, { is_active: false });
@@ -469,7 +485,7 @@ export class PeartUserList extends BaseElement {
                     >
                       ${this.t("userList.resetTotpButton")}
                     </button>
-                    ${u.is_active
+                    ${u.deactivated_at === null
                       ? html`
                           <button
                             class="peart-button peart-button--secondary" type="button"
@@ -493,7 +509,9 @@ export class PeartUserList extends BaseElement {
                 <td colspan="6">
                   <span class="peart-attribution-caption">
                     ${this.t("attribution.createdByCaption")}
-                    ${u.is_active ? "" : html`<em>${this.t("attribution.deactivatedNote")}</em>`}
+                    ${u.deactivated_at === null
+                      ? ""
+                      : html`<em>${this.t("attribution.deactivatedNote")}</em>`}
                   </span>
                   <peart-attribution-record
                     .counts=${this._attribution[u.id] || []}

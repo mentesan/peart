@@ -135,8 +135,12 @@ func TestUserListShowsAttributionPerAccountOverBrowser(t *testing.T) {
 		app.Demo.Admin.UserID); err != nil {
 		t.Fatalf("activate the admin: %v", err)
 	}
-	if _, err := app.DB.ExecContext(context.Background(),
-		`UPDATE user_account SET is_active = 0 WHERE id = ?`, app.Demo.Pentester.UserID); err != nil {
+	// Through DeactivateAccount, not an UPDATE of is_active: since task
+	// THE-ROSTER-SCREEN-ASKS-THE-SAME-QUESTION-THREE-TIMES the note asks deactivated_at, which only
+	// that command writes. An UPDATE would leave this test asserting a mark the screen no longer
+	// has any reason to draw.
+	if err := app.Store.DeactivateAccount(context.Background(), store.CLIActor(),
+		app.Demo.Pentester.UserID); err != nil {
 		t.Fatalf("deactivate the pentester: %v", err)
 	}
 
