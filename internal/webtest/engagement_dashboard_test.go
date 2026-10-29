@@ -314,6 +314,11 @@ func TestEngagementDrawersAreFocusedAndFitTheirPanel(t *testing.T) {
 		}
 		if err := browserrun.Run(ctx,
 			OpenEngagementDrawer(section),
+			// The drawer's own heading is up before the session answers, and since task
+			// THE-CONTROL-ASKS-WHAT-THE-ROUTE-REQUIRES (etapa 2) the creation form waits for that
+			// answer the same way the import, clone and danger-zone blocks already did. Reading
+			// without this found an empty form for an administrator, one render too early.
+			waitForEngagementDetailRole(),
 			chromedp.Evaluate(`(() => {
 				const drawer = document.querySelector("dialog.peart-drawer[open]");
 				const body = drawer.querySelector(".peart-drawer-body");

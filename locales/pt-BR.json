@@ -492,6 +492,7 @@
   "findingCreate.assetNameLabel": "Nome do ativo",
   "findingCreate.assetSwitcherNoMatch": "Nenhum ativo corresponde a essa busca.",
   "findingCreate.assetSwitcherSearchPlaceholder": "Buscar ativos…",
+  "findingCreate.assetsAreAdminOnly": "Este engajamento ainda não tem ativo, e só um administrador pode criar um. Peça a criação do ativo: todo achado pertence a um.",
   "findingCreate.assetsLoadFailed": "Não foi possível ler os ativos do engajamento, então ainda não dá para criar um achado.",
   "findingCreate.assetsRetry": "Tentar carregar os ativos de novo",
   "findingCreate.cancelButton": "Cancelar e apagar tudo",

@@ -144,6 +144,7 @@ export class PeartEngagementDetail extends BaseElement {
     _narrativeFieldValues: { state: true },
     _installationDefaults: { state: true },
     _isAdmin: { state: true },
+    _roleKnown: { state: true },
     _cloning: { state: true },
     _cloneError: { state: true },
     _purgeCode: { state: true },
@@ -214,6 +215,7 @@ export class PeartEngagementDetail extends BaseElement {
     /** @type {import("../api.js").InstallationSettings | null} */
     this._installationDefaults = null;
     this._isAdmin = false;
+    this._roleKnown = false;
     this._cloning = false;
     this._cloneError = "";
     this._purgeCode = "";
@@ -400,6 +402,10 @@ export class PeartEngagementDetail extends BaseElement {
     } catch {
       this._isAdmin = false;
     }
+    // Set on both paths: "the role is known" and "the role is admin" are different facts, and the
+    // sections this element conditions are drawn from the second while only the first says the
+    // question has been asked at all.
+    this._roleKnown = true;
     // Task ENGAGEMENT-EDIT-DRAWER-RESET: the "edit" drawer's own default is the form, but only once
     // _isAdmin is actually known, and only for an admin -- a non-admin has no route to a successful
     // save (PATCH /engagements is AdminOnly()), so defaulting them into an editable-looking form
@@ -927,7 +933,14 @@ export class PeartEngagementDetail extends BaseElement {
     `;
   }
 
-  /** Scope: the assets in it, and the form that adds one. */
+  /** Scope: the assets in it, and, for an administrator, the form that adds one.
+   *
+   * The reading stays for every role and only the writing goes (task
+   * THE-CONTROL-ASKS-WHAT-THE-ROUTE-REQUIRES, etapa 2): GET .../assets is Authenticated() and
+   * knowing what is in scope is the pentester's own business, while POST, PATCH and DELETE on the
+   * same path are all AdminOnly(). Hiding the section would take away information the read route
+   * grants on purpose; leaving the controls promises three verbs the server refuses. Same shape
+   * _renderMembersBody and _renderFrameworks already use in this file. */
   _renderAssetsSection() {
     return html`
       <h3>${this.t("engagementEdit.assetsHeading")}</h3>
@@ -945,7 +958,7 @@ export class PeartEngagementDetail extends BaseElement {
         ? html`<peart-list-state state="empty" message=${this.t("engagementEdit.assetsEmpty")}></peart-list-state>`
         : ""}
       ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
-      ${this._renderCreateAssetForm()}
+      ${this._isAdmin ? this._renderCreateAssetForm() : ""}
     `;
   }
 
@@ -1569,6 +1582,11 @@ export class PeartEngagementDetail extends BaseElement {
    * above. No override uploaded means the engagement's report uses the installation's own default,
    * made explicit in each hint's own copy rather than left to be discovered at generation time.
    */
+  /** The engagement's own cover and header images: previews and hint for every role, the five
+   * writes for an administrator only (task THE-CONTROL-ASKS-WHAT-THE-ROUTE-REQUIRES, etapa 2).
+   * PUT and DELETE on .../cover-image and .../header-image, and PATCH .../header-image-position,
+   * are all AdminOnly(); the images themselves are served to any session, and a pentester seeing
+   * which ones the report will carry is the point of showing them. */
   _renderReportImages() {
     const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
     return html`
@@ -1581,12 +1599,16 @@ export class PeartEngagementDetail extends BaseElement {
             ${e.has_cover_image
               ? html`<img class="installation-settings-preview" src="${api.engagementCoverImageURL(this._engagementId)}?v=${this._coverBust}" alt="">`
               : ""}
-            <input id="engagement-cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCoverImage}>
-            <button type="button" class="peart-button peart-button--secondary"
-              @click=${() => this.querySelector("#engagement-cover-image-upload")?.click()}>
-              ${this.t("installationSettings.uploadButton")}
-            </button>
-            ${e.has_cover_image
+            ${this._isAdmin
+              ? html`
+                  <input id="engagement-cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCoverImage}>
+                  <button type="button" class="peart-button peart-button--secondary"
+                    @click=${() => this.querySelector("#engagement-cover-image-upload")?.click()}>
+                    ${this.t("installationSettings.uploadButton")}
+                  </button>
+                `
+              : ""}
+            ${this._isAdmin && e.has_cover_image
               ? html`
                   <button class="peart-button peart-button--secondary" type="button" @click=${this._removeCoverImage}>
                     ${this.t("installationSettings.removeButton")}
@@ -1602,12 +1624,16 @@ export class PeartEngagementDetail extends BaseElement {
             ${e.has_header_image
               ? html`<img class="installation-settings-preview" src="${api.engagementHeaderImageURL(this._engagementId)}?v=${this._headerBust}" alt="">`
               : ""}
-            <input id="engagement-header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeaderImage}>
-            <button type="button" class="peart-button peart-button--secondary"
-              @click=${() => this.querySelector("#engagement-header-image-upload")?.click()}>
-              ${this.t("installationSettings.uploadButton")}
-            </button>
-            ${e.has_header_image
+            ${this._isAdmin
+              ? html`
+                  <input id="engagement-header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeaderImage}>
+                  <button type="button" class="peart-button peart-button--secondary"
+                    @click=${() => this.querySelector("#engagement-header-image-upload")?.click()}>
+                    ${this.t("installationSettings.uploadButton")}
+                  </button>
+                `
+              : ""}
+            ${this._isAdmin && e.has_header_image
               ? html`
                   <button class="peart-button peart-button--secondary" type="button" @click=${this._removeHeaderImage}>
                     ${this.t("installationSettings.removeButton")}
@@ -1617,17 +1643,21 @@ export class PeartEngagementDetail extends BaseElement {
           </div>
         </div>
 
-        <div class="peart-field">
-          <label for="engagement-header-image-position">${this.t("installationSettings.headerPositionLabel")}</label>
-          <select
-            id="engagement-header-image-position" ?disabled=${this._positionSaving}
-            @change=${this._changeHeaderPosition}
-          >
-            <option value="" ?selected=${e.header_image_position === null}>${this.t("engagementEdit.headerPositionInherit")}</option>
-            <option value="left" ?selected=${e.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
-            <option value="right" ?selected=${e.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
-          </select>
-        </div>
+        ${this._isAdmin
+          ? html`
+              <div class="peart-field">
+                <label for="engagement-header-image-position">${this.t("installationSettings.headerPositionLabel")}</label>
+                <select
+                  id="engagement-header-image-position" ?disabled=${this._positionSaving}
+                  @change=${this._changeHeaderPosition}
+                >
+                  <option value="" ?selected=${e.header_image_position === null}>${this.t("engagementEdit.headerPositionInherit")}</option>
+                  <option value="left" ?selected=${e.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
+                  <option value="right" ?selected=${e.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
+                </select>
+              </div>
+            `
+          : ""}
       </div>
     `;
   }
@@ -1806,18 +1836,22 @@ export class PeartEngagementDetail extends BaseElement {
         <td>${asset.kind === "other" ? asset.kind_other : kinds[asset.kind]}</td>
         <td>${asset.test_type ? testTypes[asset.test_type] : "—"}</td>
         <td>
-          <button
-            class="peart-button peart-button--secondary" type="button"
-            @click=${() => this._startEditAsset(asset)}
-          >
-            ${this.t("common.edit")}
-          </button>
-          <button
-            class="peart-button peart-button--danger" type="button"
-            @click=${() => this._deleteAsset(asset)}
-          >
-            ${this.t("common.remove")}
-          </button>
+          ${this._isAdmin
+            ? html`
+                <button
+                  class="peart-button peart-button--secondary" type="button"
+                  @click=${() => this._startEditAsset(asset)}
+                >
+                  ${this.t("common.edit")}
+                </button>
+                <button
+                  class="peart-button peart-button--danger" type="button"
+                  @click=${() => this._deleteAsset(asset)}
+                >
+                  ${this.t("common.remove")}
+                </button>
+              `
+            : ""}
         </td>
       </tr>
       ${this._editingAssetId === asset.id ? this._renderAssetEditRow(asset) : ""}

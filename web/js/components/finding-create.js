@@ -152,6 +152,8 @@ export class PeartFindingCreate extends BaseElement {
     _assets: { state: true },
     _libraryItems: { state: true },
     _showAssetForm: { state: true },
+    _isAdmin: { state: true },
+    _roleKnown: { state: true },
     _assetsFailed: { state: true },
     _assetId: { state: true },
     _assetSwitcherOpen: { state: true },
@@ -207,6 +209,11 @@ export class PeartFindingCreate extends BaseElement {
     /** @type {import("../api.js").LibraryItem[]} */
     this._libraryItems = [];
     this._showAssetForm = false;
+    this._isAdmin = false;
+    this._roleKnown = false;
+    /** The session read, awaited by _loadAssets before it decides the zero-asset branch. Resolved
+     * from the start so a path reaching _loadAssets without _loadFormData awaits nothing. */
+    this._sessionLoaded = Promise.resolve();
     this._assetId = "";
     // The chip-or-search switcher (task EDITOR-ADJUST-6): closed by default, and search starts
     // empty every time it opens (see _openAssetSwitcher) so a stale filter never survives a close.
@@ -405,9 +412,36 @@ export class PeartFindingCreate extends BaseElement {
     this.dispatchEvent(new CustomEvent("peart-finding-panel-changed", { bubbles: true, composed: true }));
   }
 
+  /** Whether this session may create an asset. POST /engagements/{id}/assets is AdminOnly(), so a
+   * pentester offered either asset control gets a 403 on submit; in the zero-asset case that is
+   * worse than an ugly message, because the finding form is replaced by the asset form and the
+   * pentester is left with no way forward at all on a route that is theirs (POST .../findings is
+   * Authenticated()). False on failure, deliberately: a session that could not be read offers
+   * nothing, the same degrade every other role check in this codebase uses.
+   *
+   * Hiding a control is courtesy, never authorization. The server still refuses; this only stops
+   * the screen from promising what it will refuse. */
+  async _loadSession() {
+    try {
+      const session = await api.getSession();
+      this._isAdmin = session.role === "admin";
+    } catch {
+      this._isAdmin = false;
+    }
+    // Set on both paths: "the role is known" and "the role is admin" are different facts, and only
+    // the first one says the zero-asset branch may be drawn at all. A reader with just _isAdmin
+    // cannot tell "not an administrator" from "not asked yet".
+    this._roleKnown = true;
+  }
+
   /** @param {string} preselectAssetId @param {string} preselectTestCaseId */
   async _loadFormData(preselectAssetId, preselectTestCaseId) {
     if (!this.engagementId) return;
+    // Started here and awaited inside _loadAssets, never awaited before it: _assetsLoaded has to be
+    // assigned in the same synchronous run as this call, because _ensureDraftFinding awaits that
+    // promise and a title blur landing while it is still undefined creates nothing at all --
+    // task DRAFT-WAITS-FOR-ITS-ASSET's own defect, which an await here reopened.
+    this._sessionLoaded = this._loadSession();
     // Kept as a promise, not merely awaited: _ensureDraftFinding awaits this same one, which is how a
     // gesture that lands before the list arrives waits for it instead of creating without an asset.
     this._preselectAssetId = preselectAssetId;
@@ -425,6 +459,10 @@ export class PeartFindingCreate extends BaseElement {
       this._assetId = (preselectAssetId && this._assets.some((a) => a.id === preselectAssetId))
         ? preselectAssetId
         : (this._assets[0]?.id ?? "");
+      // Awaited here and not in the caller: the next line is the one that can put the zero-asset
+      // branch on screen, and that branch must never be chosen while the role is still the
+      // constructor's default -- it would flash the asset form at a pentester and take it away.
+      await this._sessionLoaded;
       // Never the bootstrap form when the asset came from a seed: that step exists for an engagement
       // with no asset at all, and the cockpit only ever opens this with one already selected.
       this._showAssetForm = this._assets.length === 0 && !this.seedAssetId;
@@ -1020,7 +1058,9 @@ export class PeartFindingCreate extends BaseElement {
               </button>
             `
           : ""}
-        ${this._showAssetForm && this._assets.length === 0 ? this._renderAssetForm() : this._renderFindingForm()}
+        ${this._showAssetForm && this._assets.length === 0
+          ? (this._isAdmin ? this._renderAssetForm() : this._renderNoAssetNotice())
+          : this._renderFindingForm()}
         <!-- Not nested inside _renderFindingForm's own <form>: peart-library-item-dialog.js carries
              its own <form>, and HTML forbids a <form> descendant of another <form> -- the browser's
              own parser silently breaks whichever one loses, which is exactly what made
@@ -1432,34 +1472,7 @@ export class PeartFindingCreate extends BaseElement {
           </div>
         </section>
 
-        <!-- Task EDITOR-ADJUST-4: the asset PICKER moved to the drawer's own header (renderAssetHeader,
-             below) -- the asset is chosen once, for the whole drawer, not a field among the rest of
-             this rail. Only creating a NEW asset stays here, after Library rather than before it, since
-             it is the one asset-related thing that is still this card's own job. -->
-        <section class="peart-card peart-finding-rail-card">
-          <div class="peart-card-head"><h3>${this.t("findingCreate.newAssetButton")}</h3></div>
-          <div class="peart-card-body">
-            <label class="peart-field peart-new-asset-field" for="finding-new-asset-name">
-              <span>${this.t("findingCreate.newAssetButton")}</span>
-              <input
-                id="finding-new-asset-name" type="text"
-                placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
-                .value=${this._assetName}
-                ?readonly=${this._showAssetForm}
-                @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
-                @keydown=${(/** @type {KeyboardEvent} */ e) => {
-                  if (e.key !== "Enter") return;
-                  e.preventDefault();
-                  if (this._assetName.trim()) this._showAssetForm = true;
-                }}
-                @blur=${() => {
-                  if (this._assetName.trim()) this._showAssetForm = true;
-                }}
-              >
-            </label>
-            ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
-          </div>
-        </section>
+        ${this._isAdmin ? this._renderNewAssetCard() : ""}
       </aside>
     `;
   }
@@ -1774,9 +1787,55 @@ export class PeartFindingCreate extends BaseElement {
     `;
   }
 
+  /** The rail's "add another asset" card. Its own method since task
+   * THE-CONTROL-ASKS-WHAT-THE-ROUTE-REQUIRES (etapa 2), because the whole card is admin-only and
+   * not merely its button: the name field is itself the trigger that opens the panel whose submit
+   * calls POST /engagements/{id}/assets, which is AdminOnly().
+   *
+   * Task EDITOR-ADJUST-4 is why only creation lives here: the asset PICKER moved to the drawer's
+   * own header (renderAssetHeader, below), chosen once for the whole drawer rather than being a
+   * field among the rest of this rail. */
+  _renderNewAssetCard() {
+    return html`
+      <section class="peart-card peart-finding-rail-card">
+        <div class="peart-card-head"><h3>${this.t("findingCreate.newAssetButton")}</h3></div>
+        <div class="peart-card-body">
+          <label class="peart-field peart-new-asset-field" for="finding-new-asset-name">
+            <span>${this.t("findingCreate.newAssetButton")}</span>
+            <input
+              id="finding-new-asset-name" type="text"
+              placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
+              .value=${this._assetName}
+              ?readonly=${this._showAssetForm}
+              @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
+              @keydown=${(/** @type {KeyboardEvent} */ e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                if (this._assetName.trim()) this._showAssetForm = true;
+              }}
+              @blur=${() => {
+                if (this._assetName.trim()) this._showAssetForm = true;
+              }}
+            >
+          </label>
+          ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
+        </div>
+      </section>
+    `;
+  }
+
+  /** What a pentester gets in the zero-asset state instead of the bootstrapping form. Without it
+   * the screen is empty: the finding form is not drawn (there is no asset to attach to) and the
+   * asset form is not theirs to use, so hiding the control alone would leave no message, no error
+   * and no next step. The line says who to ask. */
+  _renderNoAssetNotice() {
+    return html`<p class="peart-finding-no-asset-notice">${this.t("findingCreate.assetsAreAdminOnly")}</p>`;
+  }
+
   /** Zero-asset bootstrapping only (_loadFormData sets _showAssetForm when the engagement has none
    * yet): the finding form has no asset to pick from in that state, so this is the only thing on
-   * the page, in its own <form>. */
+   * the page, in its own <form>. Admin only since task
+   * THE-CONTROL-ASKS-WHAT-THE-ROUTE-REQUIRES (etapa 2). */
   _renderAssetForm() {
     return html`
       <form class="peart-finding-form" @submit=${this._submitAsset}>

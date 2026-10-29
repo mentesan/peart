@@ -176,10 +176,19 @@ func TestAdminMenuEntriesFollowTheSameDeclaration(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestARoleRefusalReachesTheScreenInTheCatalogue is criterion 5, driven through an action this task
-// deliberately does not gate: the create-asset form inside an engagement, which every member sees
-// and which POST /engagements/{id}/assets refuses for a pentester. Hiding that form is a separate
-// task; what this one changes is which words the refusal arrives in.
+// TestARoleRefusalReachesTheScreenInTheCatalogue is criterion 5: a 403 from the server reaches the
+// form in the catalogue's own words rather than in the API's English prose.
+//
+// It used to drive that through the create-asset form, which a pentester really was shown. Task
+// THE-CONTROL-ASKS-WHAT-THE-ROUTE-REQUIRES (etapa 2) is the separate task the old comment here
+// pointed at, and it took that form away, leaving this test with no control it could click. So the
+// screen is put back into the state this message exists for, by hand and on purpose: a page that
+// was drawn for an administrator whose session is no longer one. That is a real state, reached
+// whenever a role is withdrawn under an open page, and it is the only one left that can make this
+// particular refusal arrive at a form.
+//
+// Forcing _isAdmin is sound here precisely because the gate is cosmetic. The refusal under test is
+// the server's, and hiding a control never was the thing that produced it.
 func TestARoleRefusalReachesTheScreenInTheCatalogue(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -195,6 +204,16 @@ func TestARoleRefusalReachesTheScreenInTheCatalogue(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementAssets(),
+		// After the session has answered and not before: _loadSession writes _isAdmin when it
+		// resolves, so forcing the flag first is a value the load then overwrites. Setting it
+		// early passed in isolation and timed out inside the full suite, which is the same race
+		// read from the other side.
+		waitForEngagementDetailRole(),
+		chromedp.Evaluate(`(() => {
+			const el = document.querySelector("peart-engagement-detail");
+			if (el) el._isAdmin = true;
+			return el !== null;
+		})()`, nil),
 		chromedp.WaitVisible(`#new-asset-name`, chromedp.ByQuery),
 		setInputValue(`#new-asset-name`, "Ativo que o servidor vai recusar"),
 		ClickWhenStill(`.peart-admin-create-form button[type="submit"]`),
