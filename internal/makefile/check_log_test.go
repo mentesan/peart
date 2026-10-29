@@ -781,3 +781,95 @@ func TestCheckLogSaysSoWhenNothingWasCountedOnEitherSide(t *testing.T) {
 			" that was partly reached, and the two have separate treatments on purpose", verdict)
 	}
 }
+
+// runCheckLogWithFlags is runCheckLog for the cases that are about make's own flags rather than
+// about the verdict: the flags go before the target, which is where make reads them, and the
+// returned list is what the log directory holds afterwards. CHECK_LOG_CMD is a one-word echo so a
+// case that does run costs nothing.
+func runCheckLogWithFlags(t *testing.T, flags []string, logDir string) (code int, output string, files int) {
+	t.Helper()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repository root: %v", err)
+	}
+	// G204: flags and logDir come from this file's own literals and t.TempDir, never from outside.
+	args := append(append([]string{}, flags...), "check-log",
+		"CHECK_LOG_CMD=echo medido", "CHECK_LOG_DIR="+logDir, "CHECK_LOG_ALLOW_DIRTY=1")
+	cmd := exec.Command("make", args...) //nolint:gosec // G204, see above
+	cmd.Dir = root
+	cmd.Env = makeEnv(checkLogEnv...)
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exitErr):
+		code = exitErr.ExitCode()
+	default:
+		t.Fatalf("run make check-log: %v", err)
+	}
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		t.Fatalf("read the log directory: %v", err)
+	}
+	return code, string(out), len(entries)
+}
+
+// TestCheckLogHasNoDryRun is task THE-DRY-RUN-DOES-NOT-PREVIEW-THE-GATE.
+//
+// A recipe line containing $(MAKE) is treated by GNU make as if it carried a '+', so it runs under
+// -n, and this target's whole recipe is one such line. Measured before the refusal existed:
+// `make -n check-log` created a timestamped log, wrote 45 KB into it and printed
+// `PASS exit=0 wall=1s go-test-runs=2/2` for a run that never happened -- the inner $(MAKE)
+// inherits -n through MAKEFLAGS and only prints, so the preview does not cost the suite's half
+// hour, it manufactures a green record of it.
+//
+// The log directory is the oracle, not the printed text: whether a file was written is the
+// difference between running and printing, and it cannot be satisfied by a message.
+//
+// The flags that are not dry runs are in the same table on purpose. Searching MAKEFLAGS as a whole
+// for the letter n matches --no-print-directory, which every other case in this file passes, and
+// matches a command-line variable with an n in its name or value; both would turn an ordinary run
+// into a refusal, which is the opposite failure and just as silent.
+func TestCheckLogHasNoDryRun(t *testing.T) {
+	tests := []struct {
+		name    string
+		flags   []string
+		wantRun bool
+	}{
+		{name: "no flags", flags: nil, wantRun: true},
+		{name: "-n", flags: []string{"-n"}, wantRun: false},
+		{name: "--dry-run", flags: []string{"--dry-run"}, wantRun: false},
+		{name: "-n with a long option", flags: []string{"-n", "--no-print-directory"}, wantRun: false},
+		{name: "-n bundled with -s", flags: []string{"-sn"}, wantRun: false},
+		{name: "--no-print-directory alone", flags: []string{"--no-print-directory"}, wantRun: true},
+		{name: "-s alone", flags: []string{"-s"}, wantRun: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			code, output, files := runCheckLogWithFlags(t, tt.flags, dir)
+			if code != 0 {
+				t.Errorf("exit = %d, want 0: saying there is no preview is the point, refusing the"+
+					" invocation is not.\noutput = %s", code, output)
+			}
+			switch {
+			case tt.wantRun && files != 1:
+				t.Errorf("%d file(s) in the log directory, want 1: this invocation is an ordinary"+
+					" run and the refusal swallowed it.\noutput = %s", files, output)
+			case !tt.wantRun && files != 0:
+				t.Errorf("%d file(s) in the log directory, want none: the dry run executed the"+
+					" recipe and left a run record behind.\noutput = %s", files, output)
+			}
+			if !tt.wantRun && !strings.Contains(output, "check-log: no dry run for this target") {
+				t.Errorf("the dry run printed no line saying this target has no preview.\noutput = %s", output)
+			}
+			if tt.wantRun && !strings.Contains(output, "check-log: PASS") {
+				t.Errorf("an ordinary run produced no verdict.\noutput = %s", output)
+			}
+		})
+	}
+}

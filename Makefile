@@ -193,9 +193,36 @@ CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check TEST_VERBOSE=-v
 CHECK_LOG_ALLOW_DIRTY ?=
 TEST_VERBOSE ?=
 
+# Whether this invocation asked for a dry run. GNU make treats a recipe line containing $(MAKE) as
+# if it carried a '+' prefix, so it runs even under -n, -t and -q ("How the MAKE Variable Works"),
+# and this target's whole recipe is one such line. Measured here before the refusal existed:
+# `make -n check-log` created a timestamped log in CHECK_LOG_DIR, wrote 45 KB to it and printed
+# `PASS exit=0 wall=1s commit=12a7192 go-test-runs=2/2`. The suite itself did not run -- -n reaches
+# the inner $(MAKE) through MAKEFLAGS, so that one only printed its recipes -- and that is what
+# makes it worse rather than better: the preview leaves behind a run record claiming the gate
+# passed in a second, with both go test runs counted off the printed recipe lines that the
+# go-test-runs pattern happens to match. A comment would reach whoever reads this file, and
+# whoever typed -n is exactly the person who did not; hence a refusal.
+#
+# What is searched is the short-option bundle alone, never MAKEFLAGS as a whole, because a long
+# option and a command-line variable both carry letters of their own: ` --no-print-directory` has
+# an n in it and is not a dry run. On GNU Make 3.81 that bundle appears in two shapes, both
+# measured: bare as the first word when no long option is present (`n`, `sn`), and dash-prefixed
+# as its own word when one is (` --no-print-directory -sn`). A variable assignment is excluded by
+# its own '=' and a long option by its second dash.
+CHECK_LOG_SHORT_FLAGS := $(filter-out --% %=%,$(firstword $(MAKEFLAGS))) \
+	$(patsubst -%,%,$(filter-out --%,$(filter -%,$(MAKEFLAGS))))
+CHECK_LOG_DRY_RUN := $(findstring n,$(CHECK_LOG_SHORT_FLAGS))
+
 .PHONY: check-log
 check-log: ## make check into a timestamped log git will not track; verdict names the slowest and any failure
-	@dirty=$$(git status --porcelain); \
+	@if [ -n "$(CHECK_LOG_DRY_RUN)" ]; then \
+		echo "check-log: no dry run for this target -- nothing was run and nothing was written;" \
+			"a recipe line containing \$$(MAKE) runs even under -n, so without this refusal the" \
+			"preview wrote a log and printed a PASS verdict for a run that never happened"; \
+		exit 0; \
+	fi; \
+	dirty=$$(git status --porcelain); \
 	if [ -n "$$dirty" ] && [ -z "$(CHECK_LOG_ALLOW_DIRTY)" ]; then \
 		echo "check-log: the working tree is dirty, so this run could not be attributed to any commit:"; \
 		echo "$$dirty"; \
