@@ -2,7 +2,7 @@
 
 ## Catalogs are global
 
-Techniques and methodology frameworks live in a catalogue that is global to the installation, not
+Techniques, methodologies and frameworks live in a catalogue that is global to the installation, not
 per-engagement. You import a catalogue once and every engagement can adopt from it. This is why editing
 a technique's mapping in the catalogue flows through to every finding that links it: there is one source,
 not a copy per engagement.
@@ -15,12 +15,18 @@ own provenance and licence, so a report can cite which version of each external 
 from. Because techniques carry mappings to WSTG, ASVS and CWE, a well-formed catalogue is what makes the
 compliance derivation possible downstream.
 
-## Adopting a framework in an engagement
+## Binding a methodology, adopting frameworks
 
-An engagement adopts one or more methodology frameworks. Adopting a framework is what populates the
-cockpit's methodology navigator with its steps and techniques, in execution order, so the pentester has
-a plan to work through. An engagement can carry more than one framework when the scope needs it (for
-example a web baseline plus an API-specific set).
+Two different acts, on two different screens, over two different kinds of thing in the catalogue.
+
+An engagement binds one methodology, in the cockpit. That is what populates the cockpit's methodology
+navigator with its steps and techniques, in execution order, so the pentester has a plan to work
+through. Binding another replaces it; there is one plan at a time.
+
+An engagement adopts frameworks, and can carry more than one when the scope needs it (for example a web
+baseline plus an API-specific set). A framework is a checklist of test cases, and what it buys is the
+coverage matrix rather than an order of work. [Methodologies and techniques](../concepts/methodologies.md)
+is where the difference is set out.
 
 ## Keeping the catalogue honest
 

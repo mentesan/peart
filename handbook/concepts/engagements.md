@@ -11,8 +11,8 @@ and appear on the report cover. A client cannot be deleted while any engagement 
 
 An engagement is one pentest against a client. Its **code** is assigned by the server in `YEAR-SEQ`
 form and never changes. It carries a title, a test window (start and end), an optional lead, source IPs
-that appear on the report, its **members** (the accounts allowed to work it), and the methodology
-**frameworks** adopted for it.
+that appear on the report, its **members** (the accounts allowed to work it), the **frameworks** adopted
+for it, and the single **methodology** it is bound to.
 
 The engagement's **status** is an explicit lifecycle: `planning`, `in_progress`, `reporting`, `closed`.
 Much of the portfolio view (the Panel) reads this status directly rather than guessing it. Access to an

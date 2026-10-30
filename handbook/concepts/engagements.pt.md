@@ -12,8 +12,8 @@ enquanto algum engajamento ainda o referenciar.
 
 Um engajamento é um pentest contra um cliente. O **código** dele é atribuído pelo servidor no formato
 `ANO-SEQ` e nunca muda. Ele carrega um título, uma janela de teste (início e fim), um lead opcional, IPs
-de origem que aparecem no relatório, os seus **membros** (as contas autorizadas a trabalhá-lo), e os
-**frameworks** de metodologia adotados.
+de origem que aparecem no relatório, os seus **membros** (as contas autorizadas a trabalhá-lo), os
+**frameworks** adotados, e a única **metodologia** a que ele está vinculado.
 
 O **status** do engajamento é um ciclo de vida explícito: `planning`, `in_progress`, `reporting`,
 `closed`. Boa parte da visão de portfólio (o Painel) lê esse status direto, em vez de adivinhá-lo. O

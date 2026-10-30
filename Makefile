@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1092,6 +1092,10 @@ emdash-guard: ## Fail on an em-dash in Portuguese prose: the handbook outright, 
 .PHONY: handbook-modes-guard
 handbook-modes-guard: ## Fail on a handbook command setting a governed directory to a mode the install does not create
 	@$(GO) run ./cmd/peart handbook-modes-check
+
+.PHONY: handbook-methodology-guard
+handbook-methodology-guard: ## Fail on a handbook page adopting several methodologies, or fusing methodology with framework
+	@$(GO) run ./cmd/peart handbook-methodology-check
 
 .PHONY: group-contract-guard
 group-contract-guard: ## Fail if either deployment stops declaring the group peart and peart-render share
@@ -2262,6 +2266,24 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		red handbook-modes-guard "yielded no 'sudo install -d"; restore $$f; green handbook-modes-guard; \
 	fi; \
 	verdict handbook-modes-guard "the source with no install -d line left in it"; \
+	if ready handbook-methodology-guard; then \
+		f=handbook/concepts/methodologies.md; save $$f; \
+		mutate $$f 's|An engagement binds|An engagement adopts one or more methodology frameworks, that is, binds|'; \
+		red handbook-methodology-guard "fused into one term"; restore $$f; green handbook-methodology-guard; \
+	fi; \
+	verdict handbook-methodology-guard "the handbook calling a methodology a framework"; \
+	if ready handbook-methodology-guard; then \
+		f=handbook/concepts/methodologies.pt.md; save $$f; \
+		mutate $$f 's|Um engajamento vincula|Um engajamento adota um ou mais frameworks de metodologia, ou seja, vincula|'; \
+		red handbook-methodology-guard "more than one methodology adopted"; restore $$f; green handbook-methodology-guard; \
+	fi; \
+	verdict handbook-methodology-guard "a page adopting more than one methodology"; \
+	if ready handbook-methodology-guard; then \
+		f=handbook/concepts/methodologies.md; save $$f; \
+		mutate $$f 's|^## Coverage$$|## Coverage: a methodology is not a framework, and an engagement adopts more than one framework but binds a single methodology|'; \
+		steady handbook-methodology-guard; restore $$f; green handbook-methodology-guard; \
+	fi; \
+	verdict_scope handbook-methodology-guard "a sentence naming both concepts to tell them apart"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-portal$$/d'; \

@@ -441,6 +441,17 @@ continua extraível mecanicamente de qualquer forma.
 - `handbook-modes-guard`: comando do handbook não ensina a pôr diretório governado num modo que a
   instalação não cria. Lê o comando e o caminho que ele de fato toca, não qualquer octal perto de
   qualquer caminho, que era como a versão anterior lia ADR e ano de CVE como modo de diretório.
+- `handbook-methodology-guard`: nenhuma página do handbook diz que um engajamento adota mais de uma
+  metodologia, nem funde os dois conceitos no termo "framework de metodologia". O engajamento adota
+  no máximo uma metodologia (`engagement_methodology` tem chave primária no próprio `engagement_id`)
+  e adota quantos frameworks o escopo pedir (`engagement_framework`), e o manual ensinava a
+  cardinalidade errada em oito linhas de quatro páginas nas duas línguas. A guarda julga a forma do
+  termo e a forma da frase de adoção, nunca a proximidade das palavras, porque a página que existe
+  para distinguir os dois conceitos precisa nomear os dois na mesma sentença. Ela achata a página
+  antes de medir, com fronteira de bloco: termo quebrado por quebra de linha ou vestindo `**` conta
+  (quatro das dez ocorrências eram assim, e busca por linha não achava nenhuma), e título colado no
+  parágrafo seguinte não conta. Negação está fora do alcance dela, e a mensagem diz isso: o limite se
+  escreve pela positiva.
 
 **Suíte de navegador.**
 

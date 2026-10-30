@@ -20,7 +20,9 @@ Add the assets in scope, each with its kind (web, REST API, and so on). Assets a
 worked against and what coverage and findings are recorded on. With at least one asset in place, the
 engagement is ready to work.
 
-## Adopt a methodology
+## Bind the methodology
 
-Adopt one or more methodology frameworks for the engagement. This is what fills the cockpit with the steps
-and techniques to work through, in execution order. Next: [the cockpit](cockpit.md).
+Bind the engagement's methodology, one per engagement. This is what fills the cockpit with the steps and
+techniques to work through, in execution order. Frameworks are a separate act and a different thing: you
+adopt as many as the scope needs, and they are checklists to measure coverage against, not the plan. Next:
+[the cockpit](cockpit.md).

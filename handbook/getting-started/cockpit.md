@@ -3,7 +3,7 @@
 ## The three panels
 
 Open the engagement's cockpit. It is a three-panel screen: the methodology navigator on the left (the
-adopted framework's steps and techniques, in execution order), the technique detail in the centre, and the
+bound methodology's steps and techniques, in execution order), the technique detail in the centre, and the
 execution status control on the right. You work down the navigator, technique by technique.
 
 ## Working a technique

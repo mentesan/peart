@@ -12,8 +12,22 @@ technique that carries no mapping contributes nothing to compliance, which is a 
 ## Methodology
 
 A methodology is an ordered set of **steps**, and each step links a set of techniques in position order.
-It is the plan of what to test and in what sequence. An engagement adopts one or more methodology
-frameworks, and the cockpit renders their steps and techniques in that execution order.
+It is the plan of what to test and in what sequence. An engagement binds **at most one** methodology, and
+the cockpit renders its steps and techniques in that execution order. Binding another replaces it: an
+engagement has one plan at a time, the way a pentest has one.
+
+## A methodology is not a framework
+
+The two words run together easily, and the product keeps them apart. A framework is a taxonomy of test
+cases, published by somebody else (OWASP WSTG, OWASP ASVS) or derived from one for this installation. An
+engagement adopts the frameworks its scope needs, several at a time, and what adopting one buys is the
+coverage matrix: what the checklist expects, against what was actually covered here. A methodology is the
+ordered plan this engagement executes, bound in the cockpit, and there is one of it.
+
+The technique is what joins the two without making them the same thing. A technique carries its own
+mappings to the external standards, so a methodology whose steps run techniques mapped to WSTG is a plan
+aligned with WSTG; the plan is still not the checklist, and binding a different plan does not change
+which standards a finding cites.
 
 ## Coverage
 

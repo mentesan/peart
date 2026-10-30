@@ -13,8 +13,22 @@ enxergar.
 ## Metodologia
 
 Uma metodologia é um conjunto ordenado de **etapas**, e cada etapa vincula um conjunto de técnicas em
-ordem de posição. É o plano do que testar e em que sequência. Um engajamento adota um ou mais frameworks
-de metodologia, e o cockpit renderiza as etapas e técnicas nessa ordem de execução.
+ordem de posição. É o plano do que testar e em que sequência. Um engajamento vincula **no máximo uma**
+metodologia, e o cockpit renderiza as etapas e técnicas dela nessa ordem de execução. Vincular outra
+substitui a anterior: o engajamento tem um plano por vez, como um pentest tem um.
+
+## Metodologia não é framework
+
+As duas palavras se confundem com facilidade, e o produto as mantém separadas. Framework é uma taxonomia
+de casos de teste, publicada por outra gente (OWASP WSTG, OWASP ASVS) ou derivada de uma delas para esta
+instalação. Um engajamento adota os frameworks que o escopo pedir, vários ao mesmo tempo, e o que adotar
+um compra é a matriz de cobertura: o que o checklist espera, contra o que de fato foi coberto aqui.
+Metodologia é o plano ordenado que este engajamento executa, vinculado no cockpit, e dele existe um só.
+
+A técnica é o que une os dois sem torná-los a mesma coisa. Uma técnica carrega os próprios mapeamentos
+para os padrões externos, então uma metodologia cujas etapas executam técnicas mapeadas para o WSTG é um
+plano alinhado ao WSTG; o plano continua não sendo o checklist, e vincular outro plano não muda quais
+padrões um achado cita.
 
 ## Cobertura
 

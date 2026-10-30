@@ -3,7 +3,7 @@
 ## Os três painéis
 
 Abra o cockpit do engajamento. É uma tela de três painéis: o navegador de metodologia à esquerda (as
-etapas e técnicas do framework adotado, em ordem de execução), o detalhe da técnica no centro, e o controle
+etapas e técnicas da metodologia vinculada, em ordem de execução), o detalhe da técnica no centro, e o controle
 de status de execução à direita. Você desce o navegador, técnica a técnica.
 
 ## Trabalhar uma técnica

@@ -113,6 +113,10 @@ var commands = []command{
 		kindChecking, cmdHandbookModesCheck,
 	},
 	{
+		"handbook-methodology-check", "Check the handbook against the one-methodology-per-engagement schema",
+		kindChecking, cmdHandbookMethodologyCheck,
+	},
+	{
 		"vuln-exception-check", "Judge govulncheck's findings against the dated exceptions file",
 		kindChecking, cmdVulnExceptionCheck,
 	},

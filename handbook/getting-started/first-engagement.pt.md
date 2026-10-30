@@ -20,7 +20,9 @@ Adicione os ativos no escopo, cada um com seu tipo (web, REST API, e por aí). A
 metodologia é trabalhada e sobre o que cobertura e achados são registrados. Com pelo menos um ativo no
 lugar, o engajamento está pronto para ser trabalhado.
 
-## Adote uma metodologia
+## Vincule a metodologia
 
-Adote um ou mais frameworks de metodologia para o engajamento. É isso que enche o cockpit com as etapas e
-técnicas a percorrer, em ordem de execução. A seguir: [o cockpit](cockpit.md).
+Vincule a metodologia do engajamento, uma por engajamento. É isso que enche o cockpit com as etapas e
+técnicas a percorrer, em ordem de execução. Framework é outro ato e outra coisa: você adota quantos o
+escopo pedir, e eles são checklists contra os quais medir cobertura, não o plano. A seguir:
+[o cockpit](cockpit.md).
