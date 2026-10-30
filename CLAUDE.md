@@ -451,7 +451,13 @@ continua extraível mecanicamente de qualquer forma.
   antes de medir, com fronteira de bloco: termo quebrado por quebra de linha ou vestindo `**` conta
   (quatro das dez ocorrências eram assim, e busca por linha não achava nenhuma), e título colado no
   parágrafo seguinte não conta. Negação está fora do alcance dela, e a mensagem diz isso: o limite se
-  escreve pela positiva.
+  escreve pela positiva. O conjunto de páginas é `handbook/*.md` mais o `README.md`, nomeados um a
+  um e resolvidos em chamadas separadas, de modo que padrão que não casa nada reprova nomeando o
+  padrão: a primeira página repetia a frase com as duas camadas de uma vez e ficou fora do alcance
+  até THE-FIRST-PAGE-COUNTS-IT-TOO. O `CLAUDE.md` fica de fora por nome, e não por acaso de padrão,
+  porque é onde esta guarda é descrita, com o termo fundido citado de propósito e dentro de uma
+  negação; estender o conjunto para todo markdown da árvore faz a guarda condenar a própria
+  descrição, e o autoteste tem o caso que prova isso.
 
 **Suíte de navegador.**
 

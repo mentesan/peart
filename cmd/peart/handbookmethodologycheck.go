@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -36,7 +37,18 @@ import (
 // Deliberately out of reach: the bare plural noun with no quantifier ("engagements adopt
 // methodologies from the catalogue"), which is ordinary distributive prose and would cost a false
 // positive for a claim nobody has made here.
-const handbookMethodologyGlob = "handbook/*.md"
+//
+// The page set is the handbook plus README.md, named one by one, and not every Markdown file in
+// the tree. README.md is here because it repeated the same sentence the handbook was cleared of,
+// in both layers at once, on the first page anybody reads (task THE-FIRST-PAGE-COUNTS-IT-TOO):
+// leaving the reach at the handbook meant the next rewrite of the product pitch could replant it
+// with nothing to refuse. CLAUDE.md is deliberately not here and must not be added: it describes
+// this guard, so it names the fused term on purpose and inside a denial, and a denial is the one
+// shape this guard cannot read. AGENTS.md is a symbolic link to CLAUDE.md, not a second case.
+// docs/ is a decision for whoever wants it, with its own measurement: those pages use the right
+// term today but argue framework against methodology at length, which is where a denial appears
+// by itself.
+const handbookMethodologyPages = "handbook/*.md README.md"
 
 // fusedTerm matches the term that fuses the two concepts, in either language, including the
 // hyphenated compound. Whitespace here is already normalised to spaces inside a block, so a term
@@ -61,7 +73,8 @@ var pluralAdoption = regexp.MustCompile(`(?i)\b(?:adopt|bind|bound|adot|vincul)[
 func cmdHandbookMethodologyCheck(args []string) int {
 	fs := flag.NewFlagSet("handbook-methodology-check", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	pages := fs.String("pages", handbookMethodologyGlob, "git ls-files pattern for the pages to judge")
+	pages := fs.String("pages", handbookMethodologyPages,
+		"space-separated git ls-files patterns for the pages to judge")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -86,7 +99,7 @@ type methodologyFinding struct {
 // runHandbookMethodologyCheck fails when a handbook page fuses methodology with framework, or says
 // an engagement adopts more than one methodology.
 func runHandbookMethodologyCheck(pages string) error {
-	files, err := handbookPages(pages)
+	files, err := methodologyPages(pages)
 	if err != nil {
 		return err
 	}
@@ -120,6 +133,36 @@ func runHandbookMethodologyCheck(pages string) error {
 		return errors.New(b.String())
 	}
 	return nil
+}
+
+// methodologyPages resolves every pattern in the set, in order, without duplicates.
+//
+// One git ls-files call per pattern and never one call for all of them, because a pattern matching
+// nothing has to be a failure naming that pattern. A set that quietly lost README.md would leave
+// the front page unjudged and still report a clean tree, which is exactly the reach defect the set
+// was widened to fix, and it would report it in the same silence.
+func methodologyPages(set string) ([]string, error) {
+	patterns := strings.Fields(set)
+	if len(patterns) == 0 {
+		return nil, errors.New("the page set is empty, so this guard would judge nothing and pass" +
+			" over any tree whatsoever. Name the pages to judge")
+	}
+	seen := map[string]bool{}
+	var all []string
+	for _, pattern := range patterns {
+		files, err := handbookPages(pattern)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			if !seen[f] {
+				seen[f] = true
+				all = append(all, f)
+			}
+		}
+	}
+	sort.Strings(all)
+	return all, nil
 }
 
 // judgeMethodologyPage reports every occurrence of either form on one page.

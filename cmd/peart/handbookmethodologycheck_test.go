@@ -10,10 +10,25 @@ import (
 	"testing"
 )
 
-// methodologyTree writes a throwaway git repository holding the given handbook pages, because the
-// check discovers pages through git ls-files: a fixture that is not a repository would exercise a
-// code path the guard never takes.
+// methodologyTree writes a throwaway git repository holding the given pages, because the check
+// discovers pages through git ls-files: a fixture that is not a repository would exercise a code
+// path the guard never takes.
+//
+// A benign README.md is written unless the caller supplies one, because the page set names it and
+// a pattern matching nothing is a failure of its own. Every case here would otherwise fail on the
+// missing front page rather than on what it is about.
 func methodologyTree(t *testing.T, pages map[string]string) string {
+	t.Helper()
+	with := map[string]string{"README.md": "# PEART\n\nAn engagement binds one methodology.\n"}
+	for rel, body := range pages {
+		with[rel] = body
+	}
+	return methodologyTreeExactly(t, with)
+}
+
+// methodologyTreeExactly writes the given pages and nothing else, which is what a case about a
+// missing page needs: methodologyTree would put the front page back under it.
+func methodologyTreeExactly(t *testing.T, pages map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
 	for rel, body := range pages {
@@ -53,7 +68,7 @@ func runMethodologyInTree(t *testing.T, root string) error {
 		t.Fatalf("chdir: %v", err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(cwd) })
-	return runHandbookMethodologyCheck(handbookMethodologyGlob)
+	return runHandbookMethodologyCheck(handbookMethodologyPages)
 }
 
 // TestHandbookMethodologyCheck covers both refused forms and, in the cases that want no error, the
@@ -170,15 +185,74 @@ func TestHandbookMethodologyCheck(t *testing.T) {
 	}
 }
 
-// TestHandbookMethodologyCheckRefusesAnEmptySweep is the fence under every case above: a check that
-// read no page at all would report a clean handbook for any handbook whatsoever.
-func TestHandbookMethodologyCheckRefusesAnEmptySweep(t *testing.T) {
-	root := methodologyTree(t, map[string]string{"README.md": "An engagement adopts one or more methodologies.\n"})
+// TestHandbookMethodologyCheckJudgesTheFrontPage is why the page set names README.md. The sentence
+// planted here is the one the real README carried, with both layers at once, and the guard passed
+// over it for as long as its reach stopped at the handbook.
+func TestHandbookMethodologyCheckJudgesTheFrontPage(t *testing.T) {
+	root := methodologyTree(t, map[string]string{
+		"handbook/zz.md": "# P\n\nAn engagement binds at most one methodology.\n",
+		"README.md":      "# PEART\n\n- Engajamentos com multiplos ativos e multiplos frameworks de metodologia\n",
+	})
 	err := runMethodologyInTree(t, root)
 	if err == nil {
-		t.Fatal("a sweep that matched no page passed, so nothing was judged and nobody was told")
+		t.Fatal("the front page said it and nothing refused")
 	}
-	if !strings.Contains(err.Error(), "matched no page") {
-		t.Errorf("the message does not say the sweep was empty:\n%v", err)
+	for _, want := range []string{"README.md:3", "frameworks de metodologia"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the message does not contain %q:\n%v", want, err)
+		}
+	}
+}
+
+// TestHandbookMethodologyCheckLeavesTheGuardsOwnDescriptionAlone is the other half of the page set,
+// and it is the half a pattern would get wrong. CLAUDE.md describes this guard, so it names the
+// fused term on purpose and inside a denial, which is the one shape the guard cannot read. Widening
+// the set to every Markdown file in the tree makes the guard condemn its own documentation.
+func TestHandbookMethodologyCheckLeavesTheGuardsOwnDescriptionAlone(t *testing.T) {
+	root := methodologyTree(t, map[string]string{
+		"handbook/zz.md": "# P\n\nAn engagement binds at most one methodology.\n",
+		"CLAUDE.md": "# Conventions\n\nNenhuma pagina diz que um engajamento adota um ou mais" +
+			" frameworks de metodologia, nem adota mais de uma metodologia.\n",
+	})
+	if err := runMethodologyInTree(t, root); err != nil {
+		t.Fatalf("the page that documents this guard was judged by it: %v", err)
+	}
+}
+
+// TestHandbookMethodologyCheckRefusesAPatternThatMatchesNothing is the fence under every case above.
+// A pattern is resolved on its own so that losing one is a failure naming it: a set that quietly
+// dropped README.md would leave the front page unjudged and still report a clean tree, in the same
+// silence as the reach defect it was widened to fix.
+func TestHandbookMethodologyCheckRefusesAPatternThatMatchesNothing(t *testing.T) {
+	cases := []struct {
+		name  string
+		pages map[string]string
+		want  string
+	}{
+		{
+			name:  "the front page gone from the tree",
+			pages: map[string]string{"handbook/zz.md": "# P\n"},
+			want:  "README.md",
+		},
+		{
+			name:  "the handbook gone from the tree",
+			pages: map[string]string{"notes.md": "# P\n"},
+			want:  "handbook/*.md",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := methodologyTreeExactly(t, tc.pages)
+			err := runMethodologyInTree(t, root)
+			if err == nil {
+				t.Fatal("a pattern matched no page and the guard passed, judging less than it claims")
+			}
+			if !strings.Contains(err.Error(), "matched no page") {
+				t.Errorf("the message does not say the pattern was empty:\n%v", err)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("the message does not name %q:\n%v", tc.want, err)
+			}
+		})
 	}
 }

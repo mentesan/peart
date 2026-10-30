@@ -2284,6 +2284,18 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		steady handbook-methodology-guard; restore $$f; green handbook-methodology-guard; \
 	fi; \
 	verdict_scope handbook-methodology-guard "a sentence naming both concepts to tell them apart"; \
+	if ready handbook-methodology-guard; then \
+		f=README.md; save $$f; \
+		mutate $$f 's|^- Engajamentos com |- Engajamentos que adotam um ou mais frameworks de metodologia, com |'; \
+		red handbook-methodology-guard "README.md:31"; restore $$f; green handbook-methodology-guard; \
+	fi; \
+	verdict handbook-methodology-guard "the front page saying what the handbook stopped saying"; \
+	if ready handbook-methodology-guard; then \
+		f=CLAUDE.md; save $$f; \
+		mutate $$f 's|^## Invariantes$$|## Invariantes\n\nUm engajamento adota um ou mais frameworks de metodologia.|'; \
+		steady handbook-methodology-guard; restore $$f; green handbook-methodology-guard; \
+	fi; \
+	verdict_scope handbook-methodology-guard "the page that documents this guard, which names the term"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-portal$$/d'; \

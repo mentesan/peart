@@ -28,7 +28,8 @@ O cliente acessa um portal somente leitura e acompanha os achados publicados sem
 
 ## O que ele faz
 
-- Engajamentos com múltiplos ativos e múltiplos frameworks de metodologia
+- Engajamentos com múltiplos ativos, vários frameworks de referência adotados e uma metodologia
+  de execução
 - Achados com evidências anotadas, incluindo tarja de redação aplicada de forma destrutiva
 - Publicação por revisão: editar um achado já entregue não altera o que o cliente vê até a
   republicação, e a lista de campos alterados é calculada, não digitada
