@@ -277,6 +277,12 @@ export class PeartFindingCreate extends BaseElement {
     this._draftFindingId = "";
     /** What the server already has of the text; see _writableSnapshot. */
     this._lastWritten = "";
+    /** Whether a person has typed into the title or a content field. Not a reactive property: it
+     * qualifies isDirty for saveIfDirty's own creation branch and is never read by render(). The
+     * cockpit seeds the title and three content fields from the technique
+     * (_loadTechniqueDefaults), which leaves the form dirty with nobody having entered anything,
+     * so isDirty alone cannot tell an untouched form from a worked one. */
+    this._textEntered = false;
     this._draftCreating = false;
     /** @type {Promise<string> | null} not a reactive property: this is bookkeeping for
      * _ensureDraftFinding's own de-duplication, never read by render(). */
@@ -676,6 +682,7 @@ export class PeartFindingCreate extends BaseElement {
     this._originTestCaseId = "";
     this._draftFindingId = "";
     this._lastWritten = "";
+    this._textEntered = false;
     this._error = "";
   }
 
@@ -767,11 +774,22 @@ export class PeartFindingCreate extends BaseElement {
     return this._title.trim() !== "" || CONTENT_FIELD_KEYS.some((key) => (this._content[key] ?? "").trim() !== "");
   }
 
-  /** Writes what has been typed since the draft was created, without submitting: the draft finding
-   * already exists on the server (see _ensureDraftFinding), so closing the drawer has somewhere to
-   * put the text instead of dropping it. A no-op before the draft exists -- there is nothing to PATCH
-   * yet, and creating one here would turn closing an untouched form into a finding -- and a no-op
-   * when nothing changed since the last write.
+  /** Writes what has been typed, without submitting, creating the draft first when the typing never
+   * produced one: closing the form has to have somewhere to put the text instead of dropping it.
+   *
+   * Only four gestures create a draft on their own -- blurring a filled title, pasting a capture,
+   * linking a technique, adjusting the severity -- so a form carrying nothing but a typed content
+   * field reached this with no draft at all, and the early return dropped every word of it. Typed
+   * text is not lesser work than a pasted screenshot, and _ensureDraftFinding already knows how to
+   * name a draft that has no title of its own, so the draft is created here rather than refused
+   * (task THE-ESCAPE-DOES-NOT-TAKE-THE-TITLE-WITH-IT, stage 2).
+   *
+   * Still a no-op on a form nobody worked: isDirty decides whether anything is written at all, and
+   * _textEntered decides whether something may be created, which is the narrower question. They
+   * differ on exactly one surface and it is the busiest one: the cockpit seeds the title and three
+   * content fields from the technique, so an untouched creation drawer is dirty, and creating on
+   * dirty alone would leave a finding behind every time somebody opened that drawer and changed
+   * their mind.
    *
    * Throws on failure, the same contract evidence-annotator.js's own saveIfDirty established, so
    * finding-drawer.js can keep the drawer open rather than close over an error.
@@ -779,7 +797,34 @@ export class PeartFindingCreate extends BaseElement {
    * Only the fields _buildInput carries: nothing here touches publication, the severity adjustment,
    * or anything else the submit does beyond the finding's own content. */
   async saveIfDirty() {
-    if (!this._draftFindingId || !this.isDirty) return;
+    // A title blur fires _ensureDraftFinding without awaiting it, so the id can still be in the air
+    // at this very moment. Reading _draftFindingId before that promise settles is what lost the text
+    // typed after the title: the field read empty, the early return fired, and the POST landed a
+    // moment later carrying only what had been written before it.
+    //
+    // Measured, because it matters to anyone deciding whether this line may go: it and the creation
+    // below each repair that loss on their own, since _ensureDraftFinding joins the very same
+    // promise rather than racing a second POST. Removing either one keeps the in-flight case green
+    // and removing both is the state this task found. What this line adds is that every decision
+    // after it reads a settled element, so the no-op promise below ("nothing changed") is answered
+    // against what the server has rather than against what it is in the middle of being told.
+    if (this._draftCreatingPromise) await this._draftCreatingPromise;
+    if (!this.isDirty) return;
+    if (!this._draftFindingId) {
+      if (!this._textEntered) return;
+      await this._ensureDraftFinding();
+      if (!this._draftFindingId) {
+        // Two silences that are not the same thing. An engagement with no asset has nothing to
+        // attach a finding to, and _ensureDraftFinding saying so by creating nothing is not a
+        // failure anybody needs told. Anything else is a creation that failed with its own message
+        // already on screen, and resolving here would close the drawer over the text this exists to
+        // keep.
+        if (!this._assetId) return;
+        throw new Error("the draft finding could not be created");
+      }
+      // The POST carried the text, so there is nothing left for the PATCH below to write.
+      if (!this.isDirty) return;
+    }
     this._error = "";
     try {
       const input = this._buildInput();
@@ -798,9 +843,18 @@ export class PeartFindingCreate extends BaseElement {
     }
   }
 
+  /** The title as a person typed it, apart from the seed _loadTechniqueDefaults writes: both end in
+   * _title, and only one of them is work that closing the form must not drop.
+   * @param {string} value */
+  _setTitle(value) {
+    this._title = value;
+    this._textEntered = true;
+  }
+
   /** @param {string} key @param {string} value */
   _setContentField(key, value) {
     this._content = { ...this._content, [key]: value };
+    this._textEntered = true;
   }
 
   /** Mirrors finding-editor.js's own _setField: changing severity overwrites remediation_due_days
@@ -1033,6 +1087,7 @@ export class PeartFindingCreate extends BaseElement {
       this._showExtraFields = false;
       this._libraryItemId = "";
       this._originTestCaseId = "";
+      this._textEntered = false;
     } catch (err) {
       this._deleteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -1907,7 +1962,7 @@ export class PeartFindingCreate extends BaseElement {
               <input
                 id="finding-title" name="title" type="text" required
                 .value=${this._title}
-                @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
+                @input=${(/** @type {InputEvent} */ e) => this._setTitle(/** @type {HTMLInputElement} */ (e.target).value)}
                 @blur=${this._onTitleBlur}
               >
             </div>
