@@ -362,3 +362,232 @@ func TestClosingAnUntouchedFormCreatesNothing(t *testing.T) {
 		})
 	}
 }
+
+// ---------------------------------------------------------------------------------------------
+// Stage 2b: the findings list's own creation pane, the other mount of the same element.
+//
+// finding-drawer.js asks whichever panel is mounted to save on the way out. findings-list.js never
+// asked the creation pane anything of the kind -- its only two saveIfDirty calls are the editor's --
+// so text typed there was dropped on every exit rather than only sometimes, which is what stage 1
+// measured as the "always" of the pane against the "two in three" of the drawer.
+
+// paneCreationSteps opens the findings list's creation pane on an engagement that has an asset, and
+// stops once the pane knows which asset it is. Unlike the cockpit's drawer this form opens blank:
+// nothing is seeded, so anything in it afterwards was typed.
+func paneCreationSteps(baseURL, engagementID string, admin DemoUser) []Step {
+	return []Step{
+		{"size the window", chromedp.EmulateViewport(1440, 900)},
+		{"log in", LoginAs(baseURL, admin)},
+		{"open the findings screen", chromedp.Navigate(baseURL + "/findings.html?engagement=" + engagementID)},
+		{"the findings screen is there", chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery)},
+		{"open the creation pane",
+			openFindingCreatePanel("the pane to know which asset it is on", withAssetsSettled)},
+	}
+}
+
+// leavingThePane is the exit under test: the detail pane's own close control, which is
+// findings-list.js's own _closeDetail and one of the six places this host stops creating.
+func leavingThePane() []Step {
+	return []Step{
+		{"leave the creation pane", ClickWhenStill(".peart-findings-detail-close")},
+		{"the pane is gone", WaitFor("the creation pane to be unmounted", `(() => {
+			const el = document.querySelector("peart-finding-create");
+			return {done: el === null, seen: el === null ? "unmounted" : "still mounted"};
+		})()`)},
+	}
+}
+
+// TestLeavingTheCreationPaneKeepsContentTypedAfterTheTitle is criterion 7.
+func TestLeavingTheCreationPaneKeepsContentTypedAfterTheTitle(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	engagementID, _ := newCreateFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+
+	const title = "Título digitado no painel da lista"
+	const summary = "Resumo executivo que o painel sempre descartava."
+	steps := paneCreationSteps(app.BaseURL(), engagementID, app.Demo.Admin)
+	RunSteps(ctx, t, append(steps,
+		Step{"type a title", chromedp.SendKeys(`peart-finding-create input[name="title"]`, title,
+			chromedp.ByQuery)},
+		Step{"leave the title, which creates the draft",
+			chromedp.Evaluate(`document.querySelector('peart-finding-create input[name="title"]').blur()`, nil)},
+		Step{"type an executive summary", chromedp.SendKeys(
+			`peart-finding-create textarea[name="executive_summary"]`, summary, chromedp.ByQuery)},
+	)...)
+	RunSteps(ctx, t, leavingThePane()...)
+	watcher.Assert(t)
+
+	draft := findingCarrying(t, app, engagementID, summary)
+	if draft == nil {
+		t.Fatalf("no finding carries %q: leaving the pane still drops what was typed into it", summary)
+	}
+	if draft.Title != title {
+		t.Errorf("the saved draft is titled %q, want the typed %q", draft.Title, title)
+	}
+}
+
+// TestLeavingTheCreationPaneCreatesTheDraftForContentWithNoTitle is criterion 8, and on this mount
+// it is the cleaner half of criterion 3: the pane opens blank, so the only thing a person entered is
+// the content field itself.
+func TestLeavingTheCreationPaneCreatesTheDraftForContentWithNoTitle(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	engagementID, _ := newCreateFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+
+	const summary = "Resumo executivo de um achado sem título, escrito no painel."
+	var placeholder string
+	steps := paneCreationSteps(app.BaseURL(), engagementID, app.Demo.Admin)
+	RunSteps(ctx, t, append(steps,
+		Step{"type an executive summary and nothing else", chromedp.SendKeys(
+			`peart-finding-create textarea[name="executive_summary"]`, summary, chromedp.ByQuery)},
+		// Recorded, because a pane that had somehow acquired a title would make this a different
+		// test: the whole case is a content field with no title anywhere near it.
+		Step{"the title really is empty", WaitFor("the element to hold no title", `(() => {
+			const el = document.querySelector("peart-finding-create");
+			return {done: !!el && el._title === "", seen: {title: el?._title, draftId: el?._draftFindingId}};
+		})()`)},
+		Step{"read what the catalogue calls an untitled draft", chromedp.Evaluate(
+			`(async () => (await import("/js/i18n.js")).t("findingCreate.untitledPlaceholder"))()`,
+			&placeholder, awaitPromise)},
+	)...)
+	RunSteps(ctx, t, leavingThePane()...)
+	watcher.Assert(t)
+
+	if placeholder == "" {
+		t.Fatal("the catalogue has no findingCreate.untitledPlaceholder, so the title check below " +
+			"would pass for the wrong reason")
+	}
+	draft := findingCarrying(t, app, engagementID, summary)
+	if draft == nil {
+		t.Fatalf("no finding carries %q: content typed with no title is still dropped by the pane",
+			summary)
+	}
+	if draft.Title != placeholder {
+		t.Errorf("the created draft is titled %q, want the catalogue's own %q", draft.Title, placeholder)
+	}
+}
+
+// TestLeavingAnUntouchedCreationPaneCreatesNothing is criterion 9, and the fence on this mount. The
+// pane opens blank, so here it is isDirty alone that refuses -- which is the condition the cockpit's
+// own seeded drawer can never put on trial.
+func TestLeavingAnUntouchedCreationPaneCreatesNothing(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	engagementID, _ := newCreateFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+	requests := watchCreateRequests(ctx)
+
+	RunSteps(ctx, t, paneCreationSteps(app.BaseURL(), engagementID, app.Demo.Admin)...)
+	RunSteps(ctx, t, leavingThePane()...)
+	watcher.Assert(t)
+
+	if got := requests.creates(); got != 0 {
+		t.Errorf("%d creation request(s) went out for a pane nobody typed into, want none", got)
+	}
+	if got := len(storedFindings(t, app, engagementID)); got != 0 {
+		t.Errorf("the engagement holds %d findings after opening and leaving an untouched pane, want "+
+			"none: this fixture starts empty, so every one of them is this test's own doing", got)
+	}
+}
+
+// TestLeavingTheCreationPaneCreatesNothingWithoutAnAsset is criterion 5: a finding has to hang off
+// an asset, and an engagement with none has nothing to attach one to.
+//
+// Reached through the window the form is deliberately typeable in. The asset list is held at the
+// network layer, so the stretch between the form being drawn and the form learning it has no asset
+// is the whole test rather than a few milliseconds; the content is typed inside it. Once the empty
+// list lands the bootstrapping form takes the screen, which is what this engagement needs next, and
+// what was typed is still in the element's own state when the pane is left.
+//
+// It runs on this mount because it is the only one it can: the sole drawer that mounts creation is
+// the cockpit's, and the cockpit always opens it with an asset already chosen.
+func TestLeavingTheCreationPaneCreatesNothingWithoutAnAsset(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	engagementID := newAssetlessFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctx, t)
+	hold := newRequestHold(ctx)
+	requests := watchCreateRequests(ctx)
+
+	const summary = "Resumo digitado antes de a lista de ativos chegar vazia."
+	var state struct {
+		Dirty   bool   `json:"dirty"`
+		Entered bool   `json:"entered"`
+		AssetID string `json:"assetId"`
+		Summary string `json:"summary"`
+	}
+	RunSteps(ctx, t,
+		Step{"size the window", chromedp.EmulateViewport(1440, 900)},
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the findings screen",
+			chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + engagementID)},
+		Step{"the findings screen is there", chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery)},
+		Step{"hold the asset list", hold.holdPatterns(assetsReadPattern(engagementID))},
+		Step{"open the creation pane", ClickWhenStill(".peart-findings-new")},
+		Step{"the content field is there", chromedp.WaitVisible(
+			`peart-finding-create textarea[name="executive_summary"]`, chromedp.ByQuery)},
+		Step{"type an executive summary", chromedp.SendKeys(
+			`peart-finding-create textarea[name="executive_summary"]`, summary, chromedp.ByQuery)},
+		Step{"the form did ask for its assets", hold.waitPausedN(1)},
+		Step{"let the empty list through", hold.release()},
+		Step{"the zero-asset form takes the screen", WaitFor(
+			"the bootstrapping asset form to replace the finding form", `(() => {
+				const bootstrap = document.querySelector("peart-finding-create #asset-name") !== null;
+				const notice = document.querySelector("peart-finding-create .peart-finding-no-asset-notice")
+					!== null;
+				return {done: bootstrap || notice, seen: {bootstrap, notice}};
+			})()`)},
+		// Read before leaving: without this the counts below would be equally true of a pane that
+		// never received the text at all.
+		Step{"record what the element is holding", chromedp.Evaluate(`(() => {
+			const el = document.querySelector("peart-finding-create");
+			return {
+				dirty: el.isDirty, entered: el._textEntered, assetId: el._assetId,
+				summary: el._content.executive_summary,
+			};
+		})()`, &state)},
+	)
+	RunSteps(ctx, t, leavingThePane()...)
+	watcher.Assert(t)
+
+	if state.Summary != summary {
+		t.Fatalf("the element holds %q as its executive summary, want the typed %q: this test never "+
+			"reached the state it is about", state.Summary, summary)
+	}
+	if !state.Dirty || !state.Entered {
+		t.Errorf("the pane was left with isDirty=%v and _textEntered=%v, want both true: with either "+
+			"false the counts below would pass without the asset ever being the reason",
+			state.Dirty, state.Entered)
+	}
+	if state.AssetID != "" {
+		t.Errorf("the pane picked asset %q on an engagement that has none", state.AssetID)
+	}
+	if got := requests.creates(); got != 0 {
+		t.Errorf("%d creation request(s) went out with no asset to attach to, want none", got)
+	}
+	if got := len(storedFindings(t, app, engagementID)); got != 0 {
+		t.Errorf("the engagement holds %d findings, want none: there is no asset for one to hang off", got)
+	}
+}
