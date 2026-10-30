@@ -829,32 +829,57 @@ func runCheckLogWithFlags(t *testing.T, flags []string, logDir string) (code int
 // The log directory is the oracle, not the printed text: whether a file was written is the
 // difference between running and printing, and it cannot be satisfied by a message.
 //
+// All three of make's previews are here, not only -n. The sentence above is true of -t and -q as
+// well, and the first version of this refusal read only the letter somebody types by mistake;
+// measured on GNU Make 3.81 with the refusal reading -n alone, `-t` and `-q` each ran the recipe and
+// left a stamped log printing PASS. Nobody previews a gate with -t or -q on purpose: what is at
+// stake there is not the session of whoever typed it but the record, and a file saying PASS for a
+// suite that never ran is the one thing this log must never hold.
+//
 // The flags that are not dry runs are in the same table on purpose. Searching MAKEFLAGS as a whole
 // for the letter n matches --no-print-directory, which every other case in this file passes, and
 // matches a command-line variable with an n in its name or value; both would turn an ordinary run
-// into a refusal, which is the opposite failure and just as silent.
+// into a refusal, which is the opposite failure and just as silent. The same reasoning is what adds
+// t and q to the letters read: --no-print-directory carries a t as well.
+//
+// The exit status is per case, and -q's is 1 rather than 0, which is make's own answer and not this
+// target's. Under -q make reports whether the target is up to date -- 0 for yes, 1 for no -- and it
+// decides that before the recipe runs and regardless of what the recipe then does. check-log is
+// .PHONY, so the answer is permanently "no". Probed on a makefile of two targets with recipes of
+// nothing but `exit 0` and no $(MAKE) anywhere: `make -q` returned 1 for the phony target and 0 for
+// a real file that was up to date. So "the refusal answers 0" is not something this file can
+// deliver for -q, and asserting it would be asserting a thing make does not do; what the refusal
+// does promise, and what this table measures for all three letters, is that no record is written.
 func TestCheckLogHasNoDryRun(t *testing.T) {
 	tests := []struct {
 		name    string
 		flags   []string
 		wantRun bool
+		// wantCode is make's own exit status, which only -q departs from 0 on. See this test's own
+		// doc comment for why that is not the refusal's doing.
+		wantCode int
 	}{
 		{name: "no flags", flags: nil, wantRun: true},
 		{name: "-n", flags: []string{"-n"}, wantRun: false},
 		{name: "--dry-run", flags: []string{"--dry-run"}, wantRun: false},
 		{name: "-n with a long option", flags: []string{"-n", "--no-print-directory"}, wantRun: false},
 		{name: "-n bundled with -s", flags: []string{"-sn"}, wantRun: false},
+		{name: "-t", flags: []string{"-t"}, wantRun: false},
+		{name: "--touch", flags: []string{"--touch"}, wantRun: false},
+		{name: "-q", flags: []string{"-q"}, wantRun: false, wantCode: 1},
+		{name: "--question", flags: []string{"--question"}, wantRun: false, wantCode: 1},
 		{name: "--no-print-directory alone", flags: []string{"--no-print-directory"}, wantRun: true},
 		{name: "-s alone", flags: []string{"-s"}, wantRun: true},
+		{name: "-s with --no-print-directory", flags: []string{"-s", "--no-print-directory"}, wantRun: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			code, output, files := runCheckLogWithFlags(t, tt.flags, dir)
-			if code != 0 {
-				t.Errorf("exit = %d, want 0: saying there is no preview is the point, refusing the"+
-					" invocation is not.\noutput = %s", code, output)
+			if code != tt.wantCode {
+				t.Errorf("exit = %d, want %d: saying there is no preview is the point, refusing the"+
+					" invocation is not.\noutput = %s", code, tt.wantCode, output)
 			}
 			switch {
 			case tt.wantRun && files != 1:
