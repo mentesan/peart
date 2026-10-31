@@ -190,6 +190,27 @@ func cmdUserList(args []string) int {
 	return runUserList(context.Background(), s, os.Stdout)
 }
 
+// accountState names which of the three situations an account is in, for the state column of
+// `peart user list`. The order of the two reads is the contract and not a style: a withdrawn
+// account also has is_active false, so asking that flag first would file it under awaiting
+// enrollment, which is the conflation ADR 0025 measured and ended for the account screen. The CLI
+// reports the state and never the verb that would change it, because there is no button here to
+// label.
+//
+// "awaiting" covers both the account that has never enrolled and the account whose second factor an
+// administrator just reset, and it covers both because nothing in the row tells them apart:
+// ResetSecondFactor clears is_active, totp_enabled and the secret together, leaving a lost-device
+// account identical to one that was only ever invited.
+func accountState(a auth.Account) string {
+	if a.DeactivatedAt != nil {
+		return "deactivated"
+	}
+	if a.IsActive {
+		return "active"
+	}
+	return "awaiting"
+}
+
 func runUserList(ctx context.Context, s *store.Store, out io.Writer) int {
 	accounts, err := s.ListAccounts(ctx)
 	if err != nil {
@@ -197,9 +218,11 @@ func runUserList(ctx context.Context, s *store.Store, out io.Writer) int {
 		return 2
 	}
 
-	writef(out, "%-26s %-30s %-20s %-10s %-6s %-6s\n", "ID", "EMAIL", "DISPLAY NAME", "ROLE", "ACTIVE", "TOTP")
+	writef(out, "%-26s %-30s %-20s %-10s %-11s %-6s\n",
+		"ID", "EMAIL", "DISPLAY NAME", "ROLE", "STATE", "TOTP")
 	for _, a := range accounts {
-		writef(out, "%-26s %-30s %-20s %-10s %-6t %-6t\n", a.ID, a.Email, a.DisplayName, a.Role, a.IsActive, a.TOTPEnabled)
+		writef(out, "%-26s %-30s %-20s %-10s %-11s %-6t\n",
+			a.ID, a.Email, a.DisplayName, a.Role, accountState(a), a.TOTPEnabled)
 	}
 	return 0
 }
@@ -234,7 +257,8 @@ func runUserDeactivate(ctx context.Context, s *store.Store, id string, out io.Wr
 		writef(out, "peart user deactivate: %v\n", err)
 		return 2
 	}
-	writef(out, "Account %s deactivated. Every session was revoked. The row is kept, not deleted.\n", id)
+	writef(out, "Account %s deactivated. Every session was revoked, every enrollment or reset link"+
+		" issued to it and not yet redeemed stopped working, and the row is kept, not deleted.\n", id)
 	return 0
 }
 
@@ -277,7 +301,9 @@ func runUserResetTOTP(ctx context.Context, s *store.Store, id, internalPublicURL
 		return 2
 	}
 
-	writef(out, "Second factor reset for account %s. The account is deactivated until re-enrolled.\n", id)
+	writef(out, "Second factor reset for account %s. It is awaiting enrollment until somebody redeems"+
+		" the link below; its access was not withdrawn, and any enrollment or reset link issued to it"+
+		" earlier no longer works.\n", id)
 	writeEnrollmentToken(out, "New enrollment link", token, internalPublicURL)
 	return 0
 }

@@ -78,6 +78,12 @@ O `role` é `admin` ou `pentester`. Conta nunca é apagada, só desativada, porq
 e versões de relatório carregam o autor, e uma linha apagada deixaria essa trilha apontando para o
 nada.
 
+O `list` imprime uma linha por conta interna, e a coluna de estado diz em qual das três situações a
+conta está: `active`, `awaiting` (convidada e ainda sem inscrição, ou inscrita e depois zerada pelo
+`reset-totp`) ou `deactivated`. As três não são duas: uma conta pode não conseguir entrar sem que
+ninguém tenha retirado o acesso dela, que é o estado normal de toda pessoa recém-contratada, então
+uma coluna que dissesse apenas se a sessão é possível leria igual nos dois casos.
+
 O `deactivate` é a mesma escrita que a interface faz, com o mesmo alcance: toda sessão aberta
 daquela conta termina, e todo link de inscrição ou de redefinição já emitido para ela e ainda não
 resgatado deixa de funcionar. Devolver o acesso significa emitir um link novo, que é o que o

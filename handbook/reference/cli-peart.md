@@ -78,6 +78,12 @@ says so, rather than inventing a hostname that may not be the one the person wil
 evidence and report versions carry their author and a deleted row would leave that trail pointing at
 nothing.
 
+`list` prints one row per internal account, and its state column names which of three situations
+the account is in: `active`, `awaiting` (invited and not yet enrolled, or enrolled and then reset by
+`reset-totp`) or `deactivated`. The three are not two: an account can be unable to sign in without
+anybody having withdrawn its access, which is the ordinary state of every new hire, so a column
+reporting only whether a session is possible would read the same for both.
+
 `deactivate` is the same write the interface makes, with the same reach: every open session of that
 account ends, and every enrolment or reset link already issued to it and not yet redeemed stops
 working. Giving the access back means issuing a new link, which is what `reset-totp` or the

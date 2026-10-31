@@ -8,9 +8,83 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
 )
+
+// cliTestPasswordParams is Argon2id at the cheap end, for the fixtures below that have to hash a
+// password to reach the state they then assert on. auth.DefaultPasswordParams, what cmd/peart
+// itself passes in production, is memory-hard on purpose and costs hundreds of milliseconds per
+// hash: the right price for a real account and the wrong one for three fixtures in one test.
+var cliTestPasswordParams = auth.PasswordParams{Time: 1, MemoryKiB: 8 * 1024, Threads: 1, KeyLen: 32, SaltLen: 16}
+
+// mustInvitedAccount creates an account the way `peart user create` does and leaves it there:
+// invited, never enrolled, is_active 0 and deactivated_at null. Returns its id and the enrollment
+// token it was issued.
+func mustInvitedAccount(t *testing.T, s *store.Store, email, displayName string) (id, token string) {
+	t.Helper()
+	id, token, err := auth.CreateAccount(context.Background(), s, cliTestPasswordParams, store.CLIActor(),
+		email, displayName, domain.UserRolePentester, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("CreateAccount(%s): %v", email, err)
+	}
+	return id, token
+}
+
+// mustEnrolledAccount takes an invited account all the way through enrollment, through the same two
+// calls the enrollment page makes, so the row it leaves is the one a real activation leaves rather
+// than one an UPDATE arranged to look like it.
+func mustEnrolledAccount(t *testing.T, s *store.Store, email, displayName string) string {
+	t.Helper()
+	ctx := context.Background()
+	id, token := mustInvitedAccount(t, s, email, displayName)
+
+	_, requiresTOTP, secret, _, err := auth.BeginAccountEnrollment(ctx, s, token, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment(%s): %v", email, err)
+	}
+	if !requiresTOTP {
+		t.Fatalf("BeginAccountEnrollment(%s) requiresTOTP = false, want true for an invited account", email)
+	}
+	master, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("GenerateMasterIdentity: %v", err)
+	}
+	now := time.Now().UTC()
+	if _, err := auth.ConfirmAccountEnrollment(ctx, s, master, cliTestPasswordParams, token, id, secret,
+		auth.GenerateTOTP(secret, now), "the invitee's own chosen password", now); err != nil {
+		t.Fatalf("ConfirmAccountEnrollment(%s): %v", email, err)
+	}
+	return id
+}
+
+// listStateCell reads the state column of the `peart user list` row for email. It locates the
+// column by the header's own offset rather than by counting whitespace-separated fields, because
+// "DISPLAY NAME" is two words in the header and one column in the row, and by offset rather than by
+// a hard-coded index so the implementation stays free to choose where the column sits.
+func listStateCell(t *testing.T, out, email string) string {
+	t.Helper()
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	offset := strings.Index(lines[0], "STATE")
+	if offset < 0 {
+		t.Fatalf("list header names no STATE column: %q", lines[0])
+	}
+	for _, line := range lines[1:] {
+		if !strings.Contains(line, email) {
+			continue
+		}
+		if offset >= len(line) {
+			t.Fatalf("row for %s is shorter than the header's STATE offset %d: %q", email, offset, line)
+		}
+		return strings.Fields(line[offset:])[0]
+	}
+	t.Fatalf("no row for %s in list output:\n%s", email, out)
+	return ""
+}
 
 // enrollmentTokenPattern matches auth.GenerateEnrollmentToken's own encoding: base64.RawURLEncoding
 // of enrollmentTokenBytes, so no padding and only URL-safe characters -- long enough (over 20 chars)
@@ -106,7 +180,12 @@ func TestRunUserResetTOTPWithPublicURLBuildsRealLink(t *testing.T) {
 	noPlaceholderHosts(t, got)
 }
 
-func TestRunUserCreateThenListShowsInactiveAccount(t *testing.T) {
+// TestRunUserCreateThenListShowsItAwaitingEnrollment covers the CLI's own create verb end to end,
+// which the fixtures elsewhere in this file deliberately do not: they call auth.CreateAccount with
+// cheap Argon2 parameters, while runUserCreate passes the production ones. The assertion is a
+// comparison against an enrolled account in the same output rather than equality with an expected
+// word, for the reason TestRunUserListTellsTheThreeAccountStatesApart gives.
+func TestRunUserCreateThenListShowsItAwaitingEnrollment(t *testing.T) {
 	s, _ := mustTestStore(t)
 	ctx := context.Background()
 
@@ -118,18 +197,20 @@ func TestRunUserCreateThenListShowsInactiveAccount(t *testing.T) {
 	if !strings.Contains(createOut.String(), "Enrollment link") {
 		t.Errorf("output does not mention the enrollment link: %s", createOut.String())
 	}
+	mustEnrolledAccount(t, s, "enrolled@acme.test", "Enrolled")
 
 	var listOut bytes.Buffer
-	code = runUserList(ctx, s, &listOut)
-	if code != 0 {
+	if code := runUserList(ctx, s, &listOut); code != 0 {
 		t.Fatalf("runUserList code = %d, want 0", code)
 	}
 	got := listOut.String()
 	if !strings.Contains(got, "alice@example.com") {
 		t.Errorf("list output does not mention the new account: %s", got)
 	}
-	if !strings.Contains(got, "false") {
-		t.Errorf("list output does not show the account as inactive: %s", got)
+	created := listStateCell(t, got, "alice@example.com")
+	if enrolled := listStateCell(t, got, "enrolled@acme.test"); created == enrolled {
+		t.Errorf("the account peart user create just made reads %q in the state column, the same as"+
+			" an enrolled one: the list is not reporting that it still has to enrol", created)
 	}
 }
 
@@ -200,5 +281,165 @@ func TestRunUserResetTOTPIssuesNewEnrollmentLink(t *testing.T) {
 	}
 	if !strings.Contains(resetOut.String(), "New enrollment link") {
 		t.Errorf("output does not mention a new enrollment link: %s", resetOut.String())
+	}
+}
+
+// TestRunUserListTellsTheThreeAccountStatesApart is criterion 3 of
+// THE-CLI-SAYS-AS-MUCH-AS-THE-WRITE-DOES: three accounts, one in each of the three situations ADR
+// 0025 measured, each built through the verb that actually produces it and never by a hand-written
+// UPDATE, because what this asserts is what those verbs leave behind.
+func TestRunUserListTellsTheThreeAccountStatesApart(t *testing.T) {
+	s, _ := mustTestStore(t)
+	ctx := context.Background()
+
+	mustInvitedAccount(t, s, "invited@acme.test", "Invited")
+	mustEnrolledAccount(t, s, "enrolled@acme.test", "Enrolled")
+	withdrawnID := mustEnrolledAccount(t, s, "withdrawn@acme.test", "Withdrawn")
+	if err := auth.DeactivateAccount(ctx, s, store.CLIActor(), withdrawnID); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	var out bytes.Buffer
+	if code := runUserList(ctx, s, &out); code != 0 {
+		t.Fatalf("runUserList code = %d, want 0; output: %s", code, out.String())
+	}
+	got := out.String()
+
+	invited := listStateCell(t, got, "invited@acme.test")
+	enrolled := listStateCell(t, got, "enrolled@acme.test")
+	withdrawn := listStateCell(t, got, "withdrawn@acme.test")
+
+	// Criterion 4, the one that judges the conflation: the account that is merely waiting to enrol
+	// must not read like the account whose access somebody withdrew. Asserted by comparing the two
+	// cells, not by equality with an expected word, so it keeps judging the distinction rather than
+	// the vocabulary chosen to express it.
+	if invited == withdrawn {
+		t.Errorf("the invited account and the account whose access was withdrawn both read %q in the"+
+			" state column: the column is reporting \"can open a session now\" and not which of the"+
+			" three states the account is in (ADR 0025, and auth.Account.DeactivatedAt is already"+
+			" read by ListAccounts)", invited)
+	}
+	if invited == enrolled || enrolled == withdrawn {
+		t.Errorf("the three states do not read as three: invited=%q enrolled=%q withdrawn=%q",
+			invited, enrolled, withdrawn)
+	}
+}
+
+// TestRunUserListKeepsEveryRowAlignedWithItsHeader is what readability reduces to once the state
+// column carries a word instead of a boolean: a pad too narrow for the longest value pushes every
+// column after it out of line, and "deactivated" is five characters longer than "false". The
+// fixtures include a withdrawn account on purpose, because it is the one that prints that value.
+func TestRunUserListKeepsEveryRowAlignedWithItsHeader(t *testing.T) {
+	s, _ := mustTestStore(t)
+	ctx := context.Background()
+
+	mustInvitedAccount(t, s, "invited@acme.test", "Invited")
+	mustEnrolledAccount(t, s, "enrolled@acme.test", "Enrolled")
+	withdrawnID := mustEnrolledAccount(t, s, "withdrawn@acme.test", "Withdrawn")
+	if err := auth.DeactivateAccount(ctx, s, store.CLIActor(), withdrawnID); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	var out bytes.Buffer
+	if code := runUserList(ctx, s, &out); code != 0 {
+		t.Fatalf("runUserList code = %d, want 0; output: %s", code, out.String())
+	}
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("list printed %d lines, want a header and three rows:\n%s", len(lines), out.String())
+	}
+	for _, line := range lines[1:] {
+		if len(line) != len(lines[0]) {
+			t.Errorf("row is %d columns wide and the header is %d: a value overflowed its pad and the"+
+				" columns after it no longer line up\nheader: %q\nrow:    %q",
+				len(line), len(lines[0]), lines[0], line)
+		}
+	}
+}
+
+// TestRunUserDeactivateNamesEveryConsequenceOfTheWrite is criterion 1. DeactivateAccount does three
+// things in one transaction (internal/store/account.go) and the line used to name two of them: an
+// operator told that the sessions ended, but not that the invitation sitting in somebody's inbox
+// just died, does not know what they did.
+func TestRunUserDeactivateNamesEveryConsequenceOfTheWrite(t *testing.T) {
+	s, _ := mustTestStore(t)
+	ctx := context.Background()
+	id, _ := mustInvitedAccount(t, s, "withdrawn@acme.test", "Withdrawn")
+
+	var out bytes.Buffer
+	if code := runUserDeactivate(ctx, s, id, &out); code != 0 {
+		t.Fatalf("runUserDeactivate code = %d, want 0; output: %s", code, out.String())
+	}
+	got := out.String()
+
+	for _, want := range []struct{ consequence, phrase string }{
+		{"the sessions it revoked", "session"},
+		{"the enrollment link it invalidated", "link"},
+		{"that the link stopped working, rather than merely that one existed", "redeemed"},
+		{"the row it keeps", "kept, not deleted"},
+	} {
+		if !strings.Contains(got, want.phrase) {
+			t.Errorf("deactivate output does not name %s: no %q in %q",
+				want.consequence, want.phrase, got)
+		}
+	}
+}
+
+// TestRunUserResetTOTPSaysThePreviousLinkStoppedWorking is criterion 2. It reads the first line
+// only, deliberately: the link block below it always contains the word "link", so an assertion over
+// the whole output would be satisfied by the new link's own label and would never notice the
+// sentence failing to mention the one it just retired.
+func TestRunUserResetTOTPSaysThePreviousLinkStoppedWorking(t *testing.T) {
+	s, _ := mustTestStore(t)
+	ctx := context.Background()
+	id := mustEnrolledAccount(t, s, "enrolled@acme.test", "Enrolled")
+
+	var out bytes.Buffer
+	if code := runUserResetTOTP(ctx, s, id, "", &out); code != 0 {
+		t.Fatalf("runUserResetTOTP code = %d, want 0; output: %s", code, out.String())
+	}
+	sentence := strings.SplitN(out.String(), "\n", 2)[0]
+
+	for _, want := range []struct{ what, phrase string }{
+		{"the link issued before this one", "link"},
+		{"that it stopped working", "no longer works"},
+	} {
+		if !strings.Contains(sentence, want.phrase) {
+			t.Errorf("reset-totp does not say %s: no %q in its first line %q",
+				want.what, want.phrase, sentence)
+		}
+	}
+}
+
+// TestRunUserResetTOTPDoesNotCallTheAccountDeactivated guards the wording against the distinction
+// ADR 0025 drew. ResetSecondFactor clears is_active and never writes deactivated_at
+// (internal/store/account.go), and that absence is the whole point: nobody withdrew this person's
+// access, they lost a phone. The line said "deactivated" anyway, in the one tool an operator
+// reaches for during recovery. The second half of this test reads the row back, so the assertion
+// about the wording is anchored to a state the write really does not produce.
+func TestRunUserResetTOTPDoesNotCallTheAccountDeactivated(t *testing.T) {
+	s, _ := mustTestStore(t)
+	ctx := context.Background()
+	id := mustEnrolledAccount(t, s, "enrolled@acme.test", "Enrolled")
+
+	var out bytes.Buffer
+	if code := runUserResetTOTP(ctx, s, id, "", &out); code != 0 {
+		t.Fatalf("runUserResetTOTP code = %d, want 0; output: %s", code, out.String())
+	}
+	if sentence := strings.SplitN(out.String(), "\n", 2)[0]; strings.Contains(sentence, "deactivat") {
+		t.Errorf("reset-totp calls the account deactivated: %q. Withdrawing access is a different"+
+			" write, with its own column and its own audit action; this one leaves the account"+
+			" awaiting enrollment", sentence)
+	}
+
+	accounts, err := s.ListAccounts(ctx)
+	if err != nil {
+		t.Fatalf("ListAccounts: %v", err)
+	}
+	for _, a := range accounts {
+		if a.ID == id && a.DeactivatedAt != nil {
+			t.Fatalf("ResetSecondFactor set deactivated_at to %v: the wording assertion above is"+
+				" judging a distinction the write no longer makes", *a.DeactivatedAt)
+		}
 	}
 }
