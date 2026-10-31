@@ -100,3 +100,26 @@ Linhas existentes recebem `NULL` na migração, o que é correto para a instala�
 conta desativada antes desta migração continua inativa, e o instante simplesmente não foi registrado,
 então ela lê como "não consegue entrar, motivo não registrado" em vez de carregar uma data inventada
 aqui.
+
+## Nota de 31/10/2026: a evidência de um dos argumentos mudou
+
+O texto acima fica como foi escrito. Esta nota existe por um motivo estreito: um fato citado nele como
+evidência deixou de ser verdade, e quem lê uma ADR depois costuma ser uma tarefa futura usando-a como
+contexto.
+
+O argumento afetado é o primeiro do parágrafo "Derivação foi tentada e não resolve", a recusa de
+derivar o estado da conta de "tem token de inscrição vivo". A metade dele que nomeava a
+`DeactivateAccount` descrevia o comportamento de 28/10 e não descreve mais o de hoje. A
+`DeactivateAccount` passou a invalidar todo token de inscrição ainda não redimido, na mesma transação
+que zera `is_active`, em THE-INVITE-DIES-WITH-THE-WITHDRAWAL; e emitir um link novo passou a aposentar
+o anterior, nos dois verbos que emitem, em THE-NEW-LINK-RETIRES-THE-OLD-ONE.
+
+A decisão não muda, e o segundo argumento do mesmo parágrafo a sustenta inteiro: a `ResetSecondFactor`
+zera `totp_enabled` junto com o segredo, deixando a conta de dispositivo perdido idêntica à conta nunca
+inscrita, de modo que nenhuma coluna preexistente separa as três situações. O predicado continua sendo
+`deactivated_at IS NOT NULL`, e a `ResetSecondFactor` continua não escrevendo essa coluna, que é a
+distinção descrita na seção Decisão.
+
+Nota é o limite, e não precedente para anotar o resto. Ela cabe quando um fato citado como evidência
+deixou de ser verdade, nunca quando a decisão envelheceu: decisão que envelheceu pede ADR nova que a
+substitua, com o status desta virando substituída.
