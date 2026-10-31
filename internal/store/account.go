@@ -96,6 +96,30 @@ func insertEnrollmentToken(ctx context.Context, tx *sql.Tx, s *Store, userID, to
 	return nil
 }
 
+// retireUnredeemedEnrollmentTokens invalidates every enrollment token of userID that can still be
+// redeemed. It is the other half of issuing one: an account has at most one live link, the one most
+// recently issued. handbook/guide/users.md states that as the promise a person relies on, with the
+// reason -- somebody re-issues a link precisely when they no longer know who is holding the
+// previous one -- so leaving the old one alive is the one thing re-issuing exists to prevent.
+//
+// used_at IS NULL is part of the contract rather than an optimisation: a token already redeemed
+// keeps the used_at it has, because that column is when somebody came in and not when a later link
+// was issued. No requireRowsAffected: an account with nothing pending is the ordinary case, and
+// zero rows here is success.
+//
+// Callers run this before inserting the replacement. The other order erases the issuance itself,
+// which is the worse failure of the two: the account ends up with no redeemable link at all, and
+// the refusal its holder meets says nothing about why.
+func retireUnredeemedEnrollmentTokens(ctx context.Context, tx *sql.Tx, userID string, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE account_enrollment_token SET used_at = ? WHERE user_id = ? AND used_at IS NULL`,
+		formatTime(now), userID,
+	); err != nil {
+		return fmt.Errorf("retire unredeemed enrollment tokens: %w", err)
+	}
+	return nil
+}
+
 // LookupEnrollmentToken implements auth.AccountStore and auth.PortalAccountStore. isActive is what
 // task 9.22's own redemption route uses to tell apart the two shapes account_enrollment_token now
 // serves for an internal account: an inactive account (a brand new invite, task 4.6, or a
@@ -820,8 +844,9 @@ func (s *Store) DeleteAccount(ctx context.Context, actor domain.AuditActor, user
 }
 
 // ResetSecondFactor implements auth.AccountStore: deactivates the account, clears its TOTP
-// enrolment, revokes every session and saves a fresh enrollment token, together, then records an
-// audit event. docs/adr/0009's lost-device flow.
+// enrolment, revokes every session, retires every enrollment link still redeemable and saves a
+// fresh one, together, then records an audit event. docs/adr/0009's lost-device flow. The retiring
+// is what makes the new link the only one: see retireUnredeemedEnrollmentTokens.
 //
 // deactivated_at is deliberately not written here, and that absence is the whole distinction ADR
 // 0025 records: nobody withdrew this person's access, they lost a phone and are about to enrol
@@ -851,6 +876,12 @@ func (s *Store) ResetSecondFactor(
 			formatTime(now), userID,
 		); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		// Before the insert, never after: the replacement link must not be retired by its own
+		// issuance. Whoever still holds the link this one replaces loses it, which is the point.
+		if err := retireUnredeemedEnrollmentTokens(ctx, tx, userID, now); err != nil {
+			return err
 		}
 
 		if err := insertEnrollmentToken(ctx, tx, s, userID, newTokenHash, expiresAt, now); err != nil {
@@ -958,12 +989,13 @@ func (s *Store) SetPassword(ctx context.Context, userID, passwordHash, actorUser
 	return nil
 }
 
-// ResetPassword implements auth.AccountStore: revokes every existing session of userID and saves
-// newTokenHash as a fresh, single-use password reset token, together, then records an audit
-// event -- the same "revoke, then issue" shape ResetSecondFactor already uses for a lost TOTP
-// device, but without deactivating the account or touching its TOTP enrolment: a forgotten
-// password does not by itself make an otherwise-active account unable to authenticate once a new
-// one is set, unlike a lost second factor.
+// ResetPassword implements auth.AccountStore: revokes every existing session of userID, retires
+// every enrollment link of the account still redeemable and saves newTokenHash as a fresh,
+// single-use password reset token, together, then records an audit event -- the same "revoke,
+// retire, then issue" shape ResetSecondFactor already uses for a lost TOTP device, but without
+// deactivating the account or touching its TOTP enrolment: a forgotten password does not by itself
+// make an otherwise-active account unable to authenticate once a new one is set, unlike a lost
+// second factor.
 func (s *Store) ResetPassword(
 	ctx context.Context, userID, actorUserID, newTokenHash string, expiresAt time.Time,
 ) error {
@@ -975,6 +1007,12 @@ func (s *Store) ResetPassword(
 			formatTime(now), userID,
 		); err != nil {
 			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		// Before the insert, never after: the replacement link must not be retired by its own
+		// issuance. Whoever still holds the link this one replaces loses it, which is the point.
+		if err := retireUnredeemedEnrollmentTokens(ctx, tx, userID, now); err != nil {
+			return err
 		}
 
 		if err := insertEnrollmentToken(ctx, tx, s, userID, newTokenHash, expiresAt, now); err != nil {

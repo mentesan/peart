@@ -2090,3 +2090,223 @@ func TestTheTokensSurviveADeactivationThatWasRefused(t *testing.T) {
 			" the token anyway, so the write is outside the transaction", n)
 	}
 }
+
+// issueLink is how the table below says "issue a link" without each case repeating either call.
+// The two verbs that issue one take different arguments -- ResetSecondFactor carries an audit
+// actor, ResetPassword the administrator's own id -- and both end in insertEnrollmentToken, which
+// is the only thing the cases are about.
+type issueLink func(t *testing.T, s *Store, userID, adminID, tokenHash string)
+
+// TestTheLinkIssuedFirstIsRefusedOnceTheSecondIsIssued is criteria 1, 2 and 3 of task
+// THE-NEW-LINK-RETIRES-THE-OLD-ONE, and the one that judges the defect.
+//
+// handbook/guide/users.md promises that re-sending an activation link stops the old one working,
+// and says why: somebody re-sends precisely when they no longer know who is holding the previous
+// one. Both verbs only inserted, so the two links lived side by side until the first expired, and
+// the administrator who re-issued to take a link out of circulation had not taken it anywhere.
+//
+// Asserted through the error BeginAccountEnrollment returns rather than through used_at, so the
+// assertion stays true to what the holder of the old link experiences even if the mechanism
+// changes. The four cases are every pairing of the two verbs, because each of them issues a
+// credential and neither inherits the other's invalidation.
+func TestTheLinkIssuedFirstIsRefusedOnceTheSecondIsIssued(t *testing.T) {
+	ctx := context.Background()
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	resetPassword := func(t *testing.T, s *Store, userID, adminID, tokenHash string) {
+		t.Helper()
+		if err := s.ResetPassword(ctx, userID, adminID, tokenHash, expiresAt); err != nil {
+			t.Fatalf("ResetPassword: %v", err)
+		}
+	}
+	resetSecondFactor := func(t *testing.T, s *Store, userID, adminID, tokenHash string) {
+		t.Helper()
+		if err := s.ResetSecondFactor(ctx, CLIActor(), userID, tokenHash, expiresAt); err != nil {
+			t.Fatalf("ResetSecondFactor: %v", err)
+		}
+	}
+
+	tests := []struct {
+		name   string
+		first  issueLink
+		second issueLink
+	}{
+		{name: "two password resets", first: resetPassword, second: resetPassword},
+		{name: "a second factor reset after a password reset", first: resetPassword, second: resetSecondFactor},
+		{name: "a password reset after a second factor reset", first: resetSecondFactor, second: resetPassword},
+		{name: "two second factor resets", first: resetSecondFactor, second: resetSecondFactor},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStoreWithSchema(t)
+			admin := mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+			id := mustCreateActiveAccount(t, s, "alice@example.com", domain.UserRolePentester)
+			now := time.Now().UTC()
+
+			tt.first(t, s, id, admin, auth.HashEnrollmentToken("first-link"))
+
+			// The premise, checked and not assumed: the first link works before the second is
+			// issued. A link that was never redeemable -- expired, hashed with the wrong function,
+			// belonging to another account -- is refused for reasons that have nothing to do with
+			// this task, and the assertion below would go green against it while proving nothing.
+			if _, _, _, _, err := auth.BeginAccountEnrollment(ctx, s, "first-link", now); err != nil {
+				t.Fatalf("BeginAccountEnrollment(first link) before the second issuance = %v, want"+
+					" nil: the link this case is about was not redeemable to begin with", err)
+			}
+
+			insertRawSession(t, s, "sess-before", id)
+			tt.second(t, s, id, admin, auth.HashEnrollmentToken("second-link"))
+
+			_, _, _, _, err := auth.BeginAccountEnrollment(ctx, s, "first-link", now)
+			if !errors.Is(err, auth.ErrEnrollmentTokenInvalid) {
+				t.Errorf("BeginAccountEnrollment(first link) after the second issuance = %v, want"+
+					" %v: whoever still holds the first link can enrol with it, which is the one"+
+					" thing re-issuing exists to prevent", err, auth.ErrEnrollmentTokenInvalid)
+			}
+
+			// The failure mode the order in the contract exists to prevent, and the worse of the
+			// two: an invalidation that ran after the insert erases its own issuance, leaving the
+			// account with no redeemable link at all and nobody able to tell why.
+			if _, _, _, _, err := auth.BeginAccountEnrollment(ctx, s, "second-link", now); err != nil {
+				t.Errorf("BeginAccountEnrollment(second link) = %v, want nil: the link just issued"+
+					" is already refused, so the invalidation ran after the insert", err)
+			}
+
+			// Criterion 6, asserted here rather than somewhere quieter: the new write shares the
+			// transaction with this one, so a mistake in it takes the revocation down with it, and
+			// the regression would otherwise surface as a failure about links.
+			if !sessionRevokedAt(t, s, "sess-before") {
+				t.Error("the open session survived the re-issuance: the new link write broke the" +
+					" revocation that was already there")
+			}
+		})
+	}
+}
+
+// TestReissuingRetiresOnlyTheLinksStillRedeemable is criterion 4: the invalidation reaches every
+// link that can still be redeemed and no further. A link already redeemed keeps the used_at it
+// has, because that date is when somebody came in, and an issuance is not allowed to rewrite it.
+func TestReissuingRetiresOnlyTheLinksStillRedeemable(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	admin := mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+	id := mustCreateActiveAccount(t, s, "alice@example.com", domain.UserRolePentester)
+	redeemed := "alice@example.com-token" // the invite mustCreateActiveAccount enrolled with
+
+	// Back-dated on purpose, and the test does not work without it: formatTime writes RFC3339 to
+	// the second, so an enrolment and a re-issuance that happen in the same test produce the same
+	// string, and the comparison below would hold against an UPDATE that rewrote the column --
+	// exactly how the same mutation went green for TestTheWithdrawalInvalidatesOnlyTheTokensStill
+	// Redeemable above. A redeemed link's date is in the past in any real installation.
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE account_enrollment_token SET used_at = ? WHERE token_hash = ?`,
+		formatTime(time.Now().UTC().Add(-48*time.Hour)), redeemed); err != nil {
+		t.Fatalf("back-date the redeemed link: %v", err)
+	}
+
+	// Read before any issuance runs, and that order is the whole assertion. Reading it after the
+	// first issuance made this test pass with "AND used_at IS NULL" dropped: the first write had
+	// already rewritten the column, so the value captured was the mutated one, and the second write
+	// landed in the same formatTime second and matched it.
+	redeemedBefore := usedAtOfToken(t, s, redeemed)
+	if !redeemedBefore.Valid {
+		t.Fatal("the redeemed link has no used_at before the re-issuance: there is nothing for the" +
+			" preservation assertion to be about")
+	}
+
+	if err := s.ResetPassword(ctx, id, admin, auth.HashEnrollmentToken("first-link"), expiresAt); err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+
+	if n := unredeemedTokenCount(t, s, id); n != 1 {
+		t.Fatalf("redeemable links before the re-issuance = %d, want 1: the account this test is"+
+			" about does not have the pending link it is about", n)
+	}
+
+	if err := s.ResetSecondFactor(ctx, CLIActor(), id, auth.HashEnrollmentToken("second-link"), expiresAt); err != nil {
+		t.Fatalf("ResetSecondFactor: %v", err)
+	}
+
+	if n := unredeemedTokenCount(t, s, id); n != 1 {
+		t.Errorf("redeemable links after the re-issuance = %d, want 1: an account has at most one"+
+			" live link, the one most recently issued", n)
+	}
+	if got := usedAtOfToken(t, s, redeemed); got != redeemedBefore {
+		t.Errorf("used_at of the already-redeemed link = %v, want the %v it had: that column is"+
+			" when the person enrolled, and a later issuance is not allowed to rewrite it",
+			got, redeemedBefore)
+	}
+	if got := usedAtOfToken(t, s, auth.HashEnrollmentToken("second-link")); got.Valid {
+		t.Errorf("used_at of the link just issued = %v, want NULL: the invalidation ran after the"+
+			" insert and retired the very link it was issuing", got.String)
+	}
+}
+
+// TestIssuingWithNothingPendingSucceedsAndLeavesTheNewLinkRedeemable carries criterion 5 and the
+// order in the contract, which belong together because an account with nothing pending is the only
+// state in which the second claim can be judged on its own.
+//
+// Criterion 5: zero rows affected by the new UPDATE is the ordinary case, not a failure. An
+// enrolled account has no link outstanding, which is what most issuances run against, so
+// requireRowsAffected on that write would break the common path to protect the rare one.
+//
+// The order: retiring has to happen before the insert, or the issuance retires the link it is
+// issuing. That is the worse of the two failure modes, and it is judged here rather than in
+// TestTheLinkIssuedFirstIsRefusedOnceTheSecondIsIssued above, where it cannot be: with the order
+// inverted, the first issuance of that test already kills its own link, so the premise check fires
+// and the assertion about the second link never runs. Here there is no earlier issuance to trip
+// over, and the claim is read through the error its holder would meet, not through the column.
+func TestIssuingWithNothingPendingSucceedsAndLeavesTheNewLinkRedeemable(t *testing.T) {
+	ctx := context.Background()
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	tests := []struct {
+		name  string
+		issue issueLink
+	}{
+		{
+			name: "password reset",
+			issue: func(t *testing.T, s *Store, userID, adminID, tokenHash string) {
+				t.Helper()
+				if err := s.ResetPassword(ctx, userID, adminID, tokenHash, expiresAt); err != nil {
+					t.Fatalf("ResetPassword with no link pending: %v", err)
+				}
+			},
+		},
+		{
+			name: "second factor reset",
+			issue: func(t *testing.T, s *Store, userID, adminID, tokenHash string) {
+				t.Helper()
+				if err := s.ResetSecondFactor(ctx, CLIActor(), userID, tokenHash, expiresAt); err != nil {
+					t.Fatalf("ResetSecondFactor with no link pending: %v", err)
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStoreWithSchema(t)
+			admin := mustCreateActiveAccount(t, s, "admin@example.com", domain.UserRoleAdmin)
+			id := mustCreateActiveAccount(t, s, "alice@example.com", domain.UserRolePentester)
+
+			if n := unredeemedTokenCount(t, s, id); n != 0 {
+				t.Fatalf("redeemable links = %d, want 0: this case is about the account that has"+
+					" none, and the setup gave it one", n)
+			}
+
+			tt.issue(t, s, id, admin, auth.HashEnrollmentToken("only-link"))
+
+			if _, _, _, _, err := auth.BeginAccountEnrollment(ctx, s, "only-link", time.Now().UTC()); err != nil {
+				t.Errorf("BeginAccountEnrollment(the link just issued) = %v, want nil: the issuance"+
+					" retired its own link, so the invalidation ran after the insert and the"+
+					" account is left with no redeemable link at all", err)
+			}
+			if n := unredeemedTokenCount(t, s, id); n != 1 {
+				t.Errorf("redeemable links after the issuance = %d, want 1", n)
+			}
+		})
+	}
+}

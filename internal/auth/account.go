@@ -155,6 +155,11 @@ type AccountStore interface {
 	// regardless), clears its TOTP enrolment, and saves newTokenHash as a fresh enrollment token,
 	// all together. Without this, ADR 0009's mandatory TOTP becomes a trap: a lost phone locks the
 	// person out permanently.
+	//
+	// Issuing retires: every enrollment token of the account still unredeemed is invalidated first,
+	// so the account is left with exactly one redeemable link, this one. Whoever holds the link it
+	// replaces loses it, which is the point -- an administrator issues a second link precisely when
+	// they no longer know who is holding the first.
 	ResetSecondFactor(ctx context.Context, actor domain.AuditActor, userID, newTokenHash string, expiresAt time.Time) error
 
 	// ResetPassword revokes every existing session of userID and saves newTokenHash as a fresh,
@@ -162,6 +167,11 @@ type AccountStore interface {
 	// unconditional "toda sessão do usuário é invalidada em troca de senha" already applies the
 	// instant a reset is issued, not only once it is redeemed -- an account whose password reset is
 	// pending must not stay usable under the old, possibly compromised one in the meantime.
+	//
+	// Issuing retires, exactly as in ResetSecondFactor above: every enrollment token of the account
+	// still unredeemed is invalidated first, so the account is left with exactly one redeemable
+	// link. A reset link is a credential, and two live credentials for one account is the state
+	// nobody gets to reach without deciding to.
 	ResetPassword(ctx context.Context, userID, actorUserID, newTokenHash string, expiresAt time.Time) error
 }
 
