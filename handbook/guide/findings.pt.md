@@ -47,6 +47,22 @@ sendo editado, e por quem, em vez de sobrescrever seu trabalho em silêncio. Tra
 sozinha em quinze minutos, e um administrador pode liberá-la explicitamente, o que fica registrado na
 auditoria. As liberações automáticas nunca tomam a trava de outra pessoa, seja quem for que esteja logado.
 
+## Sair do formulário de criação
+
+Fechar o formulário de criação guarda o que você digitou. Escape na gaveta que o cockpit abre, o botão de
+fechar do painel da lista de achados, escolher outro achado, mudar um filtro: cada um deles salva o texto
+primeiro, e quando o rascunho ainda não existe no servidor ele é criado naquele instante, para que o texto
+tenha onde ir. Rascunho com conteúdo e sem título é criado com um nome de reserva, "Achado sem título",
+porque texto sem título ainda é trabalho, e rascunho mal nomeado é perda menor do que descrição perdida.
+
+Dois casos não criam nada, e os dois são deliberados. Formulário em que ninguém digitou não cria nada,
+mesmo quando o cockpit chegou com o título e os três campos de descrição já preenchidos a partir da
+técnica de onde você o abriu: formulário semeado que você leu e deixou para trás não é trabalho, e deixar
+um rascunho solto a cada mudança de ideia seria pior do que não deixar nenhum. E engajamento sem ativo não
+cria nada, porque um achado pertence a um ativo e não há nenhum a que o prender; aquele engajamento mostra
+uma linha dizendo que ativo é criado por administrador no lugar do formulário, então ali também não há o
+que perder.
+
 ## Salvar e publicar
 
 Salvar grava sua cópia de trabalho, e você não precisa lembrar de fazer isso: enquanto a edição está

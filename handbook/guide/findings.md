@@ -46,6 +46,22 @@ edited and by whom, rather than silently overwriting your work. An abandoned loc
 fifteen minutes, and an administrator can release one explicitly, which is recorded in the audit trail.
 The automatic releases never take someone else's lock, whoever is signed in.
 
+## Leaving the creation form
+
+Closing the creation form keeps what you typed. Escape on the drawer the cockpit opens, the close button on
+the findings list's own pane, picking another finding, changing a filter: each of those saves the text
+first, and when the draft does not exist on the server yet it is created at that moment, so that there is
+somewhere for the text to go. A draft with content and no title is created under a placeholder name,
+"Untitled finding", because text with no title is still work, and a badly named draft is a smaller loss
+than a lost description.
+
+Two cases create nothing, and both are deliberate. A form nobody typed into creates nothing, even when the
+cockpit arrived with the title and the three description fields already filled from the technique you
+opened it on: a seeded form you read and left behind is not work, and leaving a stray draft on every
+change of mind would be worse than leaving none. And an engagement with no asset creates nothing, because
+a finding belongs to an asset and there is none to attach it to; that engagement shows a line saying an
+asset is created by an administrator in place of the form, so there is nothing there to lose either.
+
 ## Saving and publishing
 
 Save writes your working copy, and you do not have to remember to do it: while an edit is open, the

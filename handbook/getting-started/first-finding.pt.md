@@ -7,6 +7,11 @@ a severidade (com seu vetor CVSS). Esses quatro campos de texto são o que a pub
 achado que você pretende entregar precisa deles. O editor grava uma cópia de trabalho; nada é publicado
 ainda.
 
+Você não precisa terminar de uma vez. Sair do formulário de criação salva o que foi digitado, criando o
+rascunho se ele ainda não existia, e rascunho com texto e sem título fica com um nome de reserva para
+você renomear. Se o engajamento não tem ativo, peça um a um administrador antes: um achado pertence a um
+ativo, então não há sobre o que registrar enquanto nenhum existir.
+
 ## Vincule as técnicas
 
 Vincule o achado à técnica ou técnicas que o cobrem. Essa é a edição que compensa depois: os mapeamentos

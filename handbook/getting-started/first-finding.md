@@ -6,6 +6,11 @@ In the finding editor, fill in the title, executive summary, technical descripti
 set the severity (with its CVSS vector). These four text fields are what publishing will require, so a
 finding you intend to deliver needs them. The editor writes a working copy; nothing is published yet.
 
+You do not have to finish in one sitting. Leaving the creation form saves what you typed, creating the
+draft if it did not exist yet, and a draft with text but no title is kept under a placeholder name for you
+to rename. If the engagement has no asset, ask an administrator for one first: a finding belongs to an
+asset, so there is nothing to record against until one exists.
+
 ## Link the techniques
 
 Link the finding to the technique or techniques that cover it. This is the edit that pays off later: the

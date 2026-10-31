@@ -10,15 +10,28 @@ later; they are managed on the client.
 ## Create the engagement
 
 Create an engagement for that client. It gets a code (`YEAR-SEQ`) assigned by the server, and you give it
-a title and a test window (start and end). Set the lead, and add the members who will work it: access to
-the engagement is scoped to its members, so an account that is not a member simply will not see it. Choose
-the report locale here too, matching the client who will read the report.
+a title and a test window. Choose the report locale here too, matching the client who will read the
+report.
+
+The window is wall time, as `2026-07-31T09:00`, and the **timezone** beside it is what those hours mean.
+Pick the IANA zone the test actually ran in (`America/Sao_Paulo`, `UTC`), because that zone is the label
+printed next to the window in the delivered report. Nothing is converted: changing the zone later
+re-labels the same hours rather than moving them.
+
+**Mark the members first, then choose the lead among them.** The lead has to be one of the members, so the
+lead radio stays disabled on a row until you have checked that person as a member, and the server refuses
+a save that would pair them otherwise. Access to the engagement is scoped to its members, so an account
+that is not a member simply will not see it.
 
 ## Add assets
 
 Add the assets in scope, each with its kind (web, REST API, and so on). Assets are what the methodology is
 worked against and what coverage and findings are recorded on. With at least one asset in place, the
 engagement is ready to work.
+
+**Adding an asset is an administrator's action.** If that is not you, ask for the assets to be created
+before the work starts: a finding belongs to an asset, so an engagement with none is an engagement where
+no finding can be recorded yet.
 
 ## Bind the methodology
 
