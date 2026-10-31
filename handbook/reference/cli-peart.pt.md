@@ -60,7 +60,7 @@ do banco não é lido da configuração, então vai direto.
 |---|---|---|
 | `create` | `-db`, `-email`, `-name`, `-role` | Cria a conta e imprime um link de cadastro de uso único |
 | `list` | `-db` | Lista as contas com papel e estado |
-| `deactivate` | `-db`, `-id` | Desativa a conta, preservando tudo o que ela escreveu |
+| `deactivate` | `-db`, `-id` | Retira o acesso da conta, preservando tudo o que ela escreveu |
 | `reset-totp` | `-db`, `-id` | Limpa o segundo fator para a pessoa cadastrar de novo |
 
 ```sh
@@ -77,6 +77,12 @@ em vez de inventar um nome de host que pode não ser o que a pessoa vai acessar.
 O `role` é `admin` ou `pentester`. Conta nunca é apagada, só desativada, porque achados, evidências
 e versões de relatório carregam o autor, e uma linha apagada deixaria essa trilha apontando para o
 nada.
+
+O `deactivate` é a mesma escrita que a interface faz, com o mesmo alcance: toda sessão aberta
+daquela conta termina, e todo link de inscrição ou de redefinição já emitido para ela e ainda não
+resgatado deixa de funcionar. Devolver o acesso significa emitir um link novo, que é o que o
+`reset-totp` ou o botão Reativar da interface faz; não existe subcomando de reativação, porque não
+existe verbo de reativação em lugar nenhum.
 
 ## Backups, chaves e integridade
 

@@ -60,7 +60,7 @@ not read from the configuration file for them, so it is given directly.
 |---|---|---|
 | `create` | `-db`, `-email`, `-name`, `-role` | Creates an account and prints a single-use enrollment link |
 | `list` | `-db` | Lists accounts with their role and state |
-| `deactivate` | `-db`, `-id` | Deactivates an account, keeping everything it authored |
+| `deactivate` | `-db`, `-id` | Withdraws an account's access, keeping everything it authored |
 | `reset-totp` | `-db`, `-id` | Clears the second factor so the holder enrols again |
 
 ```sh
@@ -77,6 +77,12 @@ says so, rather than inventing a hostname that may not be the one the person wil
 `role` is `admin` or `pentester`. An account is never deleted, only deactivated, because findings,
 evidence and report versions carry their author and a deleted row would leave that trail pointing at
 nothing.
+
+`deactivate` is the same write the interface makes, with the same reach: every open session of that
+account ends, and every enrolment or reset link already issued to it and not yet redeemed stops
+working. Giving the access back means issuing a new link, which is what `reset-totp` or the
+interface's own Reactivate does; there is no reactivation subcommand, because there is no
+reactivation verb anywhere.
 
 ## Backups, keys and integrity
 

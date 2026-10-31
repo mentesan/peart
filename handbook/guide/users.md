@@ -47,10 +47,63 @@ a client), so it points where the person will actually reach the system. If that
 configured, PEART refuses to fabricate a link and hands you the raw token with an instruction, rather than
 printing a host that would not resolve.
 
-## Deactivating and deleting
+## What the account list shows
 
-An account can be deactivated (kept, but unable to sign in) or deleted. The protection against locking the
-installation out of its last administrator lives on the server, which refuses the operation rather than
-relying on the interface to predict it. Deleting an account is refused when it has history that must be
-preserved (a lead assignment, finding authorship), so the interface offers the action and the server
-decides.
+An account is in one of **three** states, not two: active, awaiting enrolment, or deactivated. The screen
+reads two columns to decide which, and the order is the contract: deactivated is the withdrawal date,
+never the "can sign in" flag. That flag answers only whether the account can open a session right now,
+and three different writes clear it -- inviting an account, resetting a lost second factor, and
+withdrawing access. Two of those three are the ordinary path, so a screen that labelled on that flag
+alone would call every new hire deactivated.
+
+"Awaiting enrolment" covers both the person who has never enrolled and the person whose second factor an
+administrator has just reset, and it covers both because nothing in the data tells them apart: the reset
+clears the second factor and its secret, which leaves that account identical to one that never enrolled.
+That is why the label is not "invitation pending", which would be true of the first and false of the
+second.
+
+Every row carries one button that issues an enrolment link, and it wears three names, because what
+redeeming the link does depends on the state it is redeemed from. **Reset password**, on an active
+account, sets a new password and leaves the second factor and the recovery codes alone. **Resend
+invitation**, on an account awaiting enrolment, enrols it from scratch: password, a fresh second factor
+and a new batch of recovery codes. **Reactivate**, on a deactivated account, is that same enrolment, and
+it is the only way back in there is. In all three the account's open sessions end the moment the link is
+issued, not when somebody redeems it, and issuing a link retires the one issued before it: an account has
+at most one live link, the most recent.
+
+Resetting the second factor is a separate button, for the person who lost the device rather than the
+password, and it issues a link the same way -- so it too retires whatever link was outstanding.
+
+Each row also shows what the account has to its name: the findings it created, broken down by class and
+by effective severity rather than totalled into a score. Only a published finding whose engagement has a
+released report is counted, and a finding declared a false positive or out of scope is not counted at
+all, so the figure describes what held up rather than what was filed. It is derived on every read, which
+is why a severity lowered next year lowers last year's figure, and why withdrawing a report takes its
+findings back out with no bookkeeping anywhere. A deactivated account keeps its record.
+
+## Withdrawing access and deleting
+
+An account can have its access withdrawn, or be deleted outright. Withdrawing is the ordinary action, and
+it does three things at once: every open session ends, every invitation or reset link already sent stops
+working, and the account keeps its row, so everything it authored still names it.
+
+There is no reactivation verb. The API refuses to set the "can sign in" flag back to true in so many
+words, and the way back is the **Reactivate** button: a fresh enrolment link, issued after the
+withdrawal, which the person redeems to set a new password, enrol a new second factor and receive a new
+batch of recovery codes. A link issued before the withdrawal is not a way back, because the withdrawal
+cancelled it.
+
+**Withdrawing access is not taking somebody off an engagement.** They are two different actions, and the
+withdrawal does not touch participation at all: the person stays a member of every engagement they were
+on, and stays its lead if they were one, and that engagement's own roster shows them marked as
+deactivated instead of hiding them. Taking somebody off an engagement is a change to that engagement's
+members, made there.
+
+The interface asks before withdrawing, and the confirmation says what else stops working. That is there
+because a stray click costs a re-invitation: the link sitting in somebody's inbox stops working whether
+or not it was the reason for the click.
+
+The protection against locking the installation out of its last administrator lives on the server, which
+refuses the operation rather than relying on the interface to predict it. Deleting an account is refused
+when it has history that must be preserved (a lead assignment, finding authorship), so the interface
+offers the action and the server decides.

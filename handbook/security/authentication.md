@@ -34,6 +34,38 @@ Recovery codes are stored only as hashes and invalidated on use. Verification is
 account. A lost internal device is recovered through the recovery codes or an administrator reset;
 because internal TOTP is mandatory, that reset re-enrolls the factor rather than dropping it.
 
+## The enrolment link
+
+There is no default credential and no password set by an administrator on somebody's behalf, so every
+way into an account for the first time, and every way back after a reset or a withdrawal, is one
+mechanism: a single-use enrolment link. It is the same artefact whether it is called an invitation, a
+password reset or a reactivation, and it has four properties.
+
+**Single use.** Redeeming it marks it used in the same write that sets the password, and a used link is
+refused for the same reason an unknown one is, with the same message: the refusal never tells the holder
+which of the two it was.
+
+**Time-limited.** A link stays redeemable for 72 hours from issuance. Short enough that one left in a
+chat channel or an old email is not a standing risk, long enough that the invitee does not have to
+coordinate with an administrator to use it the same day.
+
+**Invalidated by a withdrawal of access.** Withdrawing an account's access cancels every link of that
+account that has not been redeemed, in the same transaction that closes its sessions. Redeeming a link
+activates an account, so a link outstanding at the moment of the withdrawal would have handed its holder
+a way to undo the withdrawal with nobody else involved, and the same write would have erased the record
+that it ever happened.
+
+**Retired by a new issuance.** Issuing a link invalidates every unredeemed link of that account before
+inserting the new one, so an account has at most one live link, the most recent. Somebody issues a second
+link precisely when they are no longer sure who is holding the first, and two live credentials for one
+account is a state nobody reaches without deciding to.
+
+A link already redeemed keeps the date on which it was redeemed, through all of the above. That date is
+when a person came in, and neither a withdrawal nor a later issuance is allowed to rewrite it.
+
+For an account whose access was withdrawn, this link is the only way back: there is no reactivation
+verb, and the API refuses one in so many words.
+
 ## Sessions
 
 Sessions are shared in shape across both surfaces, with an inactivity timeout and an absolute timeout.

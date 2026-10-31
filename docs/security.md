@@ -189,6 +189,15 @@ com `HttpOnly`, `Secure` e `SameSite=Lax`. Timeout de inatividade e timeout abso
 configuráveis. Toda sessão do usuário é invalidada em troca de senha, em alteração de TOTP e em
 desativação da conta. Rotação do identificador de sessão na autenticação, para eliminar fixação.
 
+A desativação da conta invalida também todo token de inscrição dela que não tenha sido redimido, na
+mesma transação que revoga as sessões. Resgatar um token de inscrição ativa a conta, então um token
+pendente no instante da retirada de acesso seria um caminho de volta que nenhum administrador
+concedeu, e a mesma escrita apagaria o registro de que a retirada aconteceu. Pela mesma razão,
+emitir um token novo invalida o anterior antes de inserir: vale para a redefinição de senha e para o
+reset de segundo fator, os dois verbos que emitem, e deixa a conta com no máximo um token vivo.
+Token já redimido conserva a data em que foi redimido nos dois casos, porque essa data é quando
+alguém entrou, e não quando o acesso foi retirado ou um link novo foi emitido.
+
 Proteção de CSRF por `SameSite=Lax` somada a token sincronizado em toda requisição que altera
 estado. Autenticação de API para integrações de terceiros usa token no cabeçalho `Authorization` e
 nunca cookie, justamente para que não seja alcançável por CSRF.

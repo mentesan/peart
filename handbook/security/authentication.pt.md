@@ -34,6 +34,37 @@ Códigos de recuperação são guardados apenas como hash e invalidados no uso. 
 taxa por conta. Um dispositivo interno perdido é recuperado pelos códigos de recuperação ou por um reset
 de administrador; como o TOTP interno é obrigatório, esse reset reinscreve o fator em vez de largá-lo.
 
+## O link de inscrição
+
+Não existe credencial padrão, e nenhum administrador define senha no lugar de outra pessoa; então todo
+caminho de entrada numa conta pela primeira vez, e todo caminho de volta depois de um reset ou de uma
+retirada de acesso, é um só mecanismo: um link de inscrição de uso único. É o mesmo artefato, seja ele
+chamado de convite, de redefinição de senha ou de reativação, e ele tem quatro propriedades.
+
+**Uso único.** O resgate marca o link como usado na mesma escrita que define a senha, e link usado é
+recusado pelo mesmo motivo que um link desconhecido, com a mesma mensagem: a recusa nunca conta a quem o
+apresenta qual dos dois casos era.
+
+**Validade.** Um link fica resgatável por 72 horas a partir da emissão. Curto o bastante para que um link
+esquecido num canal de conversa ou num e-mail antigo não seja risco permanente, longo o bastante para que
+quem foi convidado não precise combinar horário com um administrador para usá-lo no mesmo dia.
+
+**Invalidado pela retirada de acesso.** Retirar o acesso de uma conta cancela todo link dela que não
+tenha sido resgatado, na mesma transação que fecha as sessões. Resgatar um link ativa a conta; então um
+link pendente no instante da retirada teria entregado a quem o tivesse um jeito de desfazer a retirada
+sem mais ninguém envolvido, e a mesma escrita teria apagado o registro de que ela aconteceu.
+
+**Aposentado por uma emissão nova.** Emitir um link invalida todo link não resgatado daquela conta antes
+de inserir o novo, então a conta tem no máximo um link vivo, o mais recente. Alguém emite um segundo link
+justamente quando não tem mais certeza de quem está com o primeiro, e duas credenciais vivas para uma
+conta é estado a que ninguém chega sem decidir.
+
+Link já resgatado conserva a data em que foi resgatado, em todos os casos acima. Essa data é quando uma
+pessoa entrou, e nem a retirada de acesso nem uma emissão posterior têm licença para reescrevê-la.
+
+Para uma conta que teve o acesso retirado, este link é o único caminho de volta: não existe verbo de
+reativação, e a API recusa um em texto.
+
 ## Sessões
 
 As sessões têm a mesma forma nas duas superfícies, com um timeout de inatividade e um timeout absoluto.
