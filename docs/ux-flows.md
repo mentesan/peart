@@ -106,12 +106,23 @@ segundo fator: `CHECK (kind = 'client' OR totp_enabled = 1 OR is_active = 0)`.
 6. Anotação sobre a imagem, quando necessário: retângulo, seta, texto e tarja de redação.
 7. Salvar. O achado nasce como rascunho, invisível ao cliente.
 
+Salvar não é o único caminho pelo qual o rascunho nasce, e o segundo não é um passo 8: fechar o
+formulário não faz parte do caminho de criar, é o que acontece quando alguém sai pelo meio. Fechar
+com algo digitado salva o texto, e o rascunho nasce com ele, inclusive com o que foi escrito
+enquanto a criação ainda estava em trânsito. Sem título, o rascunho nasce com o nome que o catálogo
+de i18n dá a rascunho sem título, e não com um título inventado na tela. Este parágrafo foi
+conferido contra o código e contra os testes de navegador em 03/11/2026; o resto da seção continua
+histórico, como o aviso no topo do documento diz.
+
 **Erros.** Arquivo fora da allowlist é recusado com o motivo, informando o tipo detectado e não o
 declarado. Arquivo acima do limite é recusado antes do upload completo.
 
 **O que não acontece.** Editar depois o item de biblioteca de origem não altera este achado. O
 achado não aparece no portal enquanto não for publicado. O nome do arquivo enviado não vira caminho
-em disco.
+em disco. Formulário em que ninguém digitou nada não deixa achado para trás ao fechar, nem quando a
+técnica chegou com os campos já preenchidos, nem quando alguém digitou e depois apagou tudo.
+Engajamento sem ativo também não cria nada ao fechar: achado pende de ativo, e sem ativo não há o
+que vincular.
 
 ---
 
