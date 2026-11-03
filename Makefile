@@ -2649,7 +2649,27 @@ undeclared-guard: ## Refuse a JS name referenced and declared nowhere. Not a typ
 # that every commit is signed about a set it never built. That is the exact failure this month was
 # spent on, in the CI parity guard and in merge-screen's three exit statuses: "I measured and it is
 # clean" and "I could not measure" are opposite facts, and only one of them is green.
-sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-off-by; refuses to guess when the window does not resolve
+# Written once, and not merely written (task THE-TRAILER-IS-WRITTEN-ONCE). Five of the fifteen
+# commits before this one carry the same Signed-off-by line twice, measured by counting trailers per
+# commit: b8202d3, 2befaf6, 135157a, a37bcf2 and ca62029. Nothing was broken by it -- the DCO asks for
+# at least one -- and that is exactly why nobody saw it: the duplication is born when the commit is
+# created, not by a rebase, so it reproduces itself for as long as the habit lasts. A line written
+# twice certifies once; what the second one adds is a reader of the history wondering whether there
+# were two acts.
+#
+# Two DIFFERENT trailers are the case this must not break, and the distinction is the whole design: a
+# commit written by two people carries one certification per author, which is the practice the DCO is
+# for. So what is counted is repetition of the same line, after collapsing surrounding space and
+# ignoring case, and what is counted is exactly the line shape the presence check already recognises
+# -- the guard refuses what it reads, never a different set.
+#
+# This half is proven by the cases in internal/makefile, and not by guards-selftest, because the
+# defect cannot be planted here: that harness mutates a versioned file and runs the target against
+# this tree, and this guard reads git history. Planting a doubled trailer in the working repository
+# means rewriting its history, and the alternative, a variable that moves the window, would put a
+# bypass on the one guard whose subject is provenance. The Go cases build a repository of their own
+# and run this very target against it, which is the same thing check-log's scratch cases do.
+sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-off-by, once; refuses to guess when the window does not resolve
 	@if ! base=$$(git rev-parse --verify --quiet refs/remotes/origin/main^{commit}); then \
 		echo "sign-off-guard: the window could not be determined, so nothing was measured."; \
 		echo "  refs/remotes/origin/main does not resolve to a commit, and origin/main..HEAD is the"; \
@@ -2660,18 +2680,41 @@ sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-of
 	fi; \
 	total=$$(git rev-list --count --no-merges "$$base..HEAD"); \
 	merges=$$(git rev-list --count --merges "$$base..HEAD"); \
+	trailers() { git show -s --format=%B "$$1" | grep -iE '^Signed-off-by: .+ <.+@.+>' \
+		| sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$$//' -e 's/[[:space:]][[:space:]]*/ /g' \
+		| tr 'A-Z' 'a-z'; }; \
 	missing=$$(git rev-list --no-merges "$$base..HEAD" | while read -r sha; do \
 		git show -s --format=%B "$$sha" | grep -qiE '^Signed-off-by: .+ <.+@.+>' \
 			|| git show -s --format='%h %s' "$$sha"; \
 	done); \
+	repeated=$$(git rev-list --no-merges "$$base..HEAD" | while read -r sha; do \
+		again=$$(trailers "$$sha" | sort | uniq -d); \
+		[ -z "$$again" ] && continue; \
+		git show -s --format='%h %s' "$$sha"; \
+		printf '%s\n' "$$again" | sed 's/^/    written twice: /'; \
+	done); \
+	refused=; \
 	if [ -n "$$missing" ]; then \
 		echo "sign-off-guard: commit(s) in origin/main..HEAD with no Signed-off-by trailer:"; \
 		printf '%s\n' "$$missing" | sed 's/^/  /'; \
 		echo "  Use 'git commit -s', or 'git commit --amend -s' for the tip. See CONTRIBUTING.md."; \
 		echo "  The trailer is the Developer Certificate of Origin: it is the record that whoever"; \
 		echo "  wrote the commit had the right to contribute it under AGPL-3.0-only."; \
-		exit 1; \
+		refused=yes; \
 	fi; \
+	if [ -n "$$repeated" ]; then \
+		echo "sign-off-guard: commit(s) in origin/main..HEAD carrying the same Signed-off-by twice:"; \
+		printf '%s\n' "$$repeated" | sed 's/^/  /'; \
+		echo "  Delete the repeated line with 'git commit --amend' and run this again. One line"; \
+		echo "  certifies once however many times it is written, so the second only leaves whoever"; \
+		echo "  reads the history asking whether there were two acts."; \
+		echo "  Two DIFFERENT Signed-off-by lines pass, and are meant to: a commit written by two"; \
+		echo "  people carries each author's own certification. What is refused is the same line again."; \
+		echo "  The lines are compared with surrounding space collapsed and case ignored, which is how"; \
+		echo "  this guard already reads the trailer when it asks whether one is there at all."; \
+		refused=yes; \
+	fi; \
+	if [ -n "$$refused" ]; then exit 1; fi; \
 	echo "sign-off-guard: $$total commit(s) in origin/main..HEAD, every one carrying Signed-off-by;" \
 		"$$merges merge(s) skipped, which certify nothing of their own"
 
