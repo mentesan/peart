@@ -188,7 +188,20 @@ CHECK_LOG_RUN_PATTERN ?= go test .*-coverprofile=
 # differently, it changes here.
 CHECK_LOG_CACHED_PATTERN ?= ^ok[[:space:]].*\(cached\)
 
-CHECK_LOG_DIR ?= $(HOME)/peart-check-runs
+# Where a run record lands when nobody says otherwise (task THE-RUN-RECORD-LANDS-WHERE-IT-IS-READ).
+# The default is the directory the series already lives in, because being read beside the others is
+# the whole job of a run record: the window of 31/10 wrote into `$HOME/peart-check-runs` while the
+# 171 runs before it sat in `Claude outputs/check-runs`, and whoever homologated that run had the
+# one-line verdict and no log. The old default only landed where the series is when the variable was
+# set in the shell of whoever happened to fire the gate, which makes it a practice and not a default,
+# and a practice is exactly what is missing on the run nobody prepared for.
+#
+# Inside the tree, and that is not the weaker position: the path is ignored (.gitignore), and the
+# refusal below asks git on every run instead of trusting it, so the day that line goes the run is
+# refused rather than the log becoming committable. Setting the variable still wins, which is how the
+# directory outside the tree keeps working for whoever prefers it -- the same way this one worked
+# until today, in the other direction.
+CHECK_LOG_DIR ?= Claude outputs/check-runs
 CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check TEST_VERBOSE=-v
 CHECK_LOG_ALLOW_DIRTY ?=
 TEST_VERBOSE ?=

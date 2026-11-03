@@ -589,8 +589,10 @@ check-log` roda a suíte completa no modo do portão duas vezes ao dia, disparad
 almoço e ao fim do expediente. O disparo é manual de propósito: contenção de CPU é causa conhecida de
 vermelho falso nesta suíte, e quem dispara sabe que está deixando a máquina livre. O resultado cabe
 numa linha de veredito, com os testes reprovados pelo nome; a saída inteira e o tempo de parede da
-rodada ficam num log no diretório passado em `CHECK_LOG_DIR`, que aceita qualquer diretório que o
-git não versione, dentro ou fora da árvore (hoje `Claude outputs/check-runs`, ignorado pelo git), e a
+rodada ficam num log em `Claude outputs/check-runs`, que é o padrão do `CHECK_LOG_DIR` no `Makefile`
+e não uma prática de quem dispara, então a rodada cai na série mesmo quando ninguém põe a variável.
+`CHECK_LOG_DIR` troca o destino e aceita qualquer diretório que o git não versione, dentro ou fora da
+árvore; o alvo pergunta ao git em toda rodada e recusa diretório versionado antes de compilar. A
 série desses tempos é o que decide quando reduzir a suíte. Consequência para o que "pronto" significa:
 tarefa que encosta em superfície coberta por teste de browser não se declara pronta contra
 `make check-fast`; fica pronta aguardando a próxima janela, e fecha depois dela.

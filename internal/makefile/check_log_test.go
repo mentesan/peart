@@ -215,6 +215,93 @@ func TestCheckLogAcceptsAnIgnoredDirectoryInsideTheRepository(t *testing.T) {
 	}
 }
 
+// expandedMakeVariable asks make what a recipe would see in name, by including this repository's own
+// Makefile from a probe elsewhere and printing the expansion.
+//
+// Asked of make rather than read out of the file because `?=` means the answer depends on the
+// environment as well as on the text, and what a case about a default needs is the value a run gets.
+// The environment comes from makeEnv, so an exported CHECK_LOG_DIR in the shell running the tests
+// cannot stand in for the default and make a red default look green.
+func expandedMakeVariable(t *testing.T, name string) string {
+	t.Helper()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repository root: %v", err)
+	}
+	probe := filepath.Join(t.TempDir(), "probe.mk")
+	body := fmt.Sprintf("include Makefile\ncheck-log-say-variable:\n\t@printf '%%s' \"$(%s)\"\n", name)
+	if err := os.WriteFile(probe, []byte(body), 0o600); err != nil {
+		t.Fatalf("write the probe makefile: %v", err)
+	}
+	// G204: probe is this test's own temporary path and name is a literal from the caller.
+	cmd := exec.Command("make", "--no-print-directory", "-f", probe, //nolint:gosec // G204, see above
+		"check-log-say-variable")
+	cmd.Dir = root
+	cmd.Env = makeEnv(checkLogEnv...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("ask make for %s: %v\n%s", name, err, out)
+	}
+	return string(out)
+}
+
+// TestCheckLogDefaultsToTheDirectoryTheSeriesLivesIn is task THE-RUN-RECORD-LANDS-WHERE-IT-IS-READ.
+//
+// The series of wall times is what CLAUDE.md names as deciding whether the suite must shrink, and it
+// is only a series while the records sit together. They did not: the default was
+// $HOME/peart-check-runs, the directory read by whoever reviews a run is `Claude outputs/check-runs`,
+// and the two agreed only for a shell that exported the variable. The window of 31/10 was fired
+// without it, and its log landed where nobody looking at the other hundred and seventy-one would find
+// it.
+//
+// What is asserted is the directory and not the spelling: the expansion is resolved against the
+// repository root, so a default written relative, derived from CURDIR, or anchored any other way
+// passes as long as it names that directory. A case comparing the literal string would turn a
+// harmless change of form into a red.
+//
+// The second half is the coupling that makes the first half usable. The target refuses a log
+// directory the repository versions, which is right, and it would refuse the default itself on the
+// day `Claude outputs/` stops being ignored -- discovered by whoever fires the gate, at the start of
+// the run they were about to leave the machine to. Asked here instead, where it is a red in the
+// gate.
+//
+// What this case deliberately does not do is run the target with the default in play. That would
+// write a timestamped record claiming a verdict into the real series, from `make check`, every time
+// the gate runs; a stamped log for a run that was not the gate is the one thing this directory must
+// not hold, which is the same reason the dry run is refused. The run with the default is measured by
+// hand, once, in the task's report.
+func TestCheckLogDefaultsToTheDirectoryTheSeriesLivesIn(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repository root: %v", err)
+	}
+	want := filepath.Join(root, "Claude outputs", "check-runs")
+
+	got := expandedMakeVariable(t, "CHECK_LOG_DIR")
+	if got == "" {
+		t.Fatal("CHECK_LOG_DIR expands to nothing, so a run would write its log into the current directory")
+	}
+	resolved := got
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(root, resolved)
+	}
+	if resolved != want {
+		t.Errorf("CHECK_LOG_DIR defaults to %q, which resolves to %q, want %q: a run fired without the"+
+			" variable set has to land in the directory the series is read from", got, resolved, want)
+	}
+
+	// G204: want is built from this test's own literals and the resolved repository root.
+	ignored := exec.Command("git", "check-ignore", "-q", want) //nolint:gosec // G204, see above
+	ignored.Dir = root
+	if err := ignored.Run(); err != nil {
+		t.Errorf("git does not ignore %s (%v), so the default log directory is one this target refuses:"+
+			" the first run after that would stop before compiling anything", want, err)
+	}
+}
+
 // newScratchRepo is a git repository of its own, with one commit, for the cases about what the tree
 // was doing during a run: dirtying this repository, or committing into it, to watch check-log react
 // is not something a test may do.
