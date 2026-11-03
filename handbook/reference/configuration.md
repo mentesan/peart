@@ -24,7 +24,7 @@ PEART writes the key into on first boot.
 |---|---|
 | `internal.listen_addr` | Internal surface listen address (e.g. `:8080`). |
 | `portal.listen_addr` | Portal listen address (e.g. `:8081`). |
-| `internal.public_url`, `portal.public_url` | The external base URL of each surface (scheme + host), from which enrollment and other absolute links are built. Optional, normalized (no trailing slash), and when set must be absolute; `https` is required when `tls: true`. |
+| `internal.public_url`, `portal.public_url` | The external base URL of each surface (scheme + host), from which enrolment and other absolute links are built. Optional, normalized (no trailing slash), and when set must be absolute; `https` is required when `tls: true`. |
 
 ## TLS and sessions
 

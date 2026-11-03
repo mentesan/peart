@@ -80,7 +80,7 @@ func cmdUserCreate(args []string) int {
 	fs.SetOutput(os.Stderr)
 	dbPath := fs.String("db", "", "path to the SQLite database (required)")
 	configPath := fs.String("config", "",
-		"path to config.yaml, read for internal.public_url to build a real enrollment link (optional)")
+		"path to config.yaml, read for internal.public_url to build a real enrolment link (optional)")
 	email := fs.String("email", "", "the new account's email (required)")
 	displayName := fs.String("name", "", "the new account's display name (required)")
 	role := fs.String("role", "", "admin or pentester (required)")
@@ -165,7 +165,7 @@ func runUserCreate(
 	}
 
 	writef(out, "Account created for %s (%s).\n", email, role)
-	writeEnrollmentToken(out, "Enrollment link", token, internalPublicURL)
+	writeEnrollmentToken(out, "Enrolment link", token, internalPublicURL)
 	writeln(out, "Hand this to the person through a channel you already trust. The account stays inactive until they complete it.")
 	return 0
 }
@@ -257,7 +257,7 @@ func runUserDeactivate(ctx context.Context, s *store.Store, id string, out io.Wr
 		writef(out, "peart user deactivate: %v\n", err)
 		return 2
 	}
-	writef(out, "Account %s deactivated. Every session was revoked, every enrollment or reset link"+
+	writef(out, "Account %s deactivated. Every session was revoked, every enrolment or reset link"+
 		" issued to it and not yet redeemed stopped working, and the row is kept, not deleted.\n", id)
 	return 0
 }
@@ -267,7 +267,7 @@ func cmdUserResetTOTP(args []string) int {
 	fs.SetOutput(os.Stderr)
 	dbPath := fs.String("db", "", "path to the SQLite database (required)")
 	configPath := fs.String("config", "",
-		"path to config.yaml, read for internal.public_url to build a real enrollment link (optional)")
+		"path to config.yaml, read for internal.public_url to build a real enrolment link (optional)")
 	id := fs.String("id", "", "the account id to reset (required)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -301,9 +301,9 @@ func runUserResetTOTP(ctx context.Context, s *store.Store, id, internalPublicURL
 		return 2
 	}
 
-	writef(out, "Second factor reset for account %s. It is awaiting enrollment until somebody redeems"+
-		" the link below; its access was not withdrawn, and any enrollment or reset link issued to it"+
+	writef(out, "Second factor reset for account %s. It is awaiting enrolment until somebody redeems"+
+		" the link below; its access was not withdrawn, and any enrolment or reset link issued to it"+
 		" earlier no longer works.\n", id)
-	writeEnrollmentToken(out, "New enrollment link", token, internalPublicURL)
+	writeEnrollmentToken(out, "New enrolment link", token, internalPublicURL)
 	return 0
 }

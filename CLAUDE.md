@@ -93,6 +93,22 @@ ao código: `foo_test.go` para `foo.go`.
 Dependência nova exige justificativa no PR. Em produto de segurança, superfície de dependência é
 superfície de ataque.
 
+## Ortografia no texto em inglês
+
+Prosa de usuário segue os locales, na forma britânica; identificador segue o schema, na forma
+americana. Vale para tela, PDF, mensagem e ajuda de flag da CLI, página do handbook em inglês e
+catálogo de i18n, de um lado, e para nome de coluna, de função, de rota, de arquivo e chave de
+configuração, do outro. O caso que nomeia a regra é `enrolment` na prosa e `enrollment` no
+identificador, de modo que `account_enrollment_token`, `CompleteEnrollment` e `enroll.html` ficam
+como são e a mesma frase diz "awaiting enrolment" para quem lê. As duas metades são uma regra só, e
+misturá-las é o jeito mais fácil de estragar as duas: a prosa fica dividida se o identificador a
+puxar, e o schema fica inconsistente se a prosa o puxar.
+
+Não há guarda para isto, deliberadamente: distinguir prosa de identificador é julgar o papel de uma
+palavra e não a forma dela, e guarda cuja exceção se decide caso a caso deixa de proteger. Outra
+palavra com variação britânica e americana se decide quando aparecer, uma por vez e com contagem,
+nunca por varredura ampla.
+
 ## Invariantes
 
 Estes não são estilo. Quebrar qualquer um é um bug de segurança.

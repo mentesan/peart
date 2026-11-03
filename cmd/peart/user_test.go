@@ -117,7 +117,7 @@ func TestRunUserCreateWithPublicURLBuildsRealLink(t *testing.T) {
 	}
 	got := out.String()
 	if !strings.Contains(got, "https://internal.acme-consulting.test/enroll.html?token=") {
-		t.Errorf("output does not contain the real enrollment link built from internal.public_url: %s", got)
+		t.Errorf("output does not contain the real enrolment link built from internal.public_url: %s", got)
 	}
 	noPlaceholderHosts(t, got)
 }
@@ -153,7 +153,7 @@ func TestRunUserCreateWithoutPublicURLRefusesLinkPrintsRawToken(t *testing.T) {
 		t.Fatalf("output has fewer than 3 lines, want an account line, a label line, then the raw token: %q", got)
 	}
 	if !enrollmentTokenPattern.MatchString(lines[2]) {
-		t.Errorf("third output line = %q, does not look like a raw base64url enrollment token", lines[2])
+		t.Errorf("third output line = %q, does not look like a raw base64url enrolment token", lines[2])
 	}
 }
 
@@ -194,8 +194,8 @@ func TestRunUserCreateThenListShowsItAwaitingEnrollment(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("runUserCreate code = %d, want 0; output: %s", code, createOut.String())
 	}
-	if !strings.Contains(createOut.String(), "Enrollment link") {
-		t.Errorf("output does not mention the enrollment link: %s", createOut.String())
+	if !strings.Contains(createOut.String(), "Enrolment link") {
+		t.Errorf("output does not mention the enrolment link: %s", createOut.String())
 	}
 	mustEnrolledAccount(t, s, "enrolled@acme.test", "Enrolled")
 
@@ -279,8 +279,8 @@ func TestRunUserResetTOTPIssuesNewEnrollmentLink(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("runUserResetTOTP code = %d, want 0; output: %s", code, resetOut.String())
 	}
-	if !strings.Contains(resetOut.String(), "New enrollment link") {
-		t.Errorf("output does not mention a new enrollment link: %s", resetOut.String())
+	if !strings.Contains(resetOut.String(), "New enrolment link") {
+		t.Errorf("output does not mention a new enrolment link: %s", resetOut.String())
 	}
 }
 
@@ -374,7 +374,7 @@ func TestRunUserDeactivateNamesEveryConsequenceOfTheWrite(t *testing.T) {
 
 	for _, want := range []struct{ consequence, phrase string }{
 		{"the sessions it revoked", "session"},
-		{"the enrollment link it invalidated", "link"},
+		{"the enrolment link it invalidated", "link"},
 		{"that the link stopped working, rather than merely that one existed", "redeemed"},
 		{"the row it keeps", "kept, not deleted"},
 	} {
@@ -429,7 +429,7 @@ func TestRunUserResetTOTPDoesNotCallTheAccountDeactivated(t *testing.T) {
 	if sentence := strings.SplitN(out.String(), "\n", 2)[0]; strings.Contains(sentence, "deactivat") {
 		t.Errorf("reset-totp calls the account deactivated: %q. Withdrawing access is a different"+
 			" write, with its own column and its own audit action; this one leaves the account"+
-			" awaiting enrollment", sentence)
+			" awaiting enrolment", sentence)
 	}
 
 	accounts, err := s.ListAccounts(ctx)

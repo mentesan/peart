@@ -58,7 +58,7 @@ not read from the configuration file for them, so it is given directly.
 
 | Action | Required flags | What it does |
 |---|---|---|
-| `create` | `-db`, `-email`, `-name`, `-role` | Creates an account and prints a single-use enrollment link |
+| `create` | `-db`, `-email`, `-name`, `-role` | Creates an account and prints a single-use enrolment link |
 | `list` | `-db` | Lists accounts with their role and state |
 | `deactivate` | `-db`, `-id` | Withdraws an account's access, keeping everything it authored |
 | `reset-totp` | `-db`, `-id` | Clears the second factor so the holder enrols again |
@@ -71,7 +71,7 @@ peart user create \
 ```
 
 `-config` is optional here and does one thing: it supplies `internal.public_url`, which is what turns
-the enrollment token into a link somebody can click. Without it the command prints the raw token and
+the enrolment token into a link somebody can click. Without it the command prints the raw token and
 says so, rather than inventing a hostname that may not be the one the person will reach.
 
 `role` is `admin` or `pentester`. An account is never deleted, only deactivated, because findings,

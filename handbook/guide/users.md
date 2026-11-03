@@ -40,7 +40,7 @@ old one.
 
 ## Inviting an account
 
-There is no default credential. You invite an account, and PEART issues a single-use enrollment link the
+There is no default credential. You invite an account, and PEART issues a single-use enrolment link the
 person redeems to set their password and, for an internal account, enrol TOTP. The link is built from the
 configured public URL of the right surface (the internal surface for an internal account, the portal for
 a client), so it points where the person will actually reach the system. If that public URL is not

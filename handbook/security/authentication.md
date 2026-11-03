@@ -32,7 +32,7 @@ it reads a delivered report, with no internal fields and no exploitation steps b
 
 Recovery codes are stored only as hashes and invalidated on use. Verification is rate-limited per
 account. A lost internal device is recovered through the recovery codes or an administrator reset;
-because internal TOTP is mandatory, that reset re-enrolls the factor rather than dropping it.
+because internal TOTP is mandatory, that reset re-enrols the factor rather than dropping it.
 
 ## The enrolment link
 
