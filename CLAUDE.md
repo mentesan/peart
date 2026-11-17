@@ -500,6 +500,42 @@ continua extraível mecanicamente de qualquer forma.
 O raciocínio por trás das duas primeiras, e as armadilhas que elas não cobrem, estão em
 `docs/browser-test-conventions.md`.
 
+# A varredura de segredo lê a árvore e os commits
+
+O `secrets` não está na lista de guardas acima pela razão mecânica que a `guard-list-guard` escreve:
+o escopo dela é o sufixo `-guard`, e `secrets` é ferramenta, não guarda de texto. Fica aqui porque
+desde THE-SECRET-SCAN-READS-THE-COMMITS-TOO ele responde duas perguntas e não uma.
+
+`gitleaks dir` lê o que está no disco, que é o que a instalação embarcaria. `gitleaks git` lê os
+commits de `origin/main..HEAD`, que é o que um repositório publicado expõe. A segunda a árvore não
+consegue responder por construção: segredo que entra num commit e sai no seguinte desaparece da
+árvore e fica permanente no histórico, e até o alvo passar a ler commit nada no portão teria visto.
+Depois da publicação essa metade é a última checagem antes de um segredo virar público e
+irreversível, que é a razão pela qual ela existe.
+
+A janela é a mesma da `sign-off-guard` e pelo mesmo motivo, e janela que não resolve é vermelho pelo
+mesmo motivo também: `origin/main` não nomeando nada deixa o intervalo vazio, e intervalo vazio
+relataria todo commit limpo sem ter lido um. O histórico inteiro **não** está no portão; ele foi
+medido uma vez antes da publicação, com o resultado no relatório daquela tarefa.
+
+Três detalhes que custaram medição e por isso ficam escritos. O `-m` é o que faz a varredura ler
+merge, porque `git log -p` não mostra patch de commit de merge: sem ele a invocação lê 908 dos 914
+commits deste histórico, e quatro dos seis merges carregam arquivo que difere dos dois pais. O `-v`
+é o que faz o vermelho dizer onde, senão a saída é `leaks found: 1` e mais nada, e quem lê o vermelho
+vai procurar à mão; o `--redact` vem junto e não é opcional, porque essa saída cai num `check-log` e
+a linha do achado levaria o segredo para dentro de mais um arquivo em disco, escrito justamente pela
+checagem que existe para impedir cópias dele. E a configuração é passada explícita em vez de deixada
+para a quarta regra de precedência do gitleaks, que resolveria o mesmo arquivo: o contrato é que as
+duas varreduras leiam a mesma configuração, e contrato que vale por coincidência de ordem de
+resolução não é aferível.
+
+O caso da metade de árvore está na `guards-selftest`, e o segredo plantado por ele é gerado em tempo
+de execução, de `/dev/urandom`: literal de segredo escrito no `Makefile` seria encontrado pela
+própria varredura que o caso testa, e a primeira versão de qualquer caso assim reprova o portão em
+vez de prová-lo. A metade de janela não cabe lá, pela mesma razão que a da `sign-off-guard` não
+cabe, e os casos dela ficam em `internal/makefile/secrets_test.go`, que constroem um repositório
+próprio e rodam este alvo contra ele.
+
 # Exceção datada no portão de vulnerabilidade
 
 Esta checagem não está na lista acima por uma razão mecânica, e vale dizê-la para quem for procurar:

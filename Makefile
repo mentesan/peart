@@ -829,11 +829,48 @@ secrets-tool-check:
 # SAST (gosec, above) and secret detection are both moved-to-code checks: they only change result
 # when the code does, so both belong in every commit's own check, not a schedule -- unlike the
 # dependency CVE scanner (vuln, below), which is moved to the world and belongs in the nightly
-# instead. --no-git reads the working tree directly rather than walking git history, which is the
-# separate, heavier, opt-in sweep task SECURITY-MAKE-CHECK's own ticket keeps out of this target by
-# cost, not by risk; .gitleaks.toml's own allowlist explains what it excludes and why.
-secrets: secrets-tool-check ## gitleaks over the current working tree, offline
-	gitleaks dir . --no-banner
+# instead. .gitleaks.toml's own allowlist explains what it excludes and why.
+#
+# Two sweeps, because they answer different questions and the tree cannot answer the second
+# (task THE-SECRET-SCAN-READS-THE-COMMITS-TOO). `dir` reads what is on disk, which is what the
+# installation would ship. `git` reads the commits being offered, which is what a published
+# repository exposes: a secret added in one commit and removed in the next is gone from the tree and
+# permanent in the history, and until this target read commits nothing in the gate would have seen
+# it. After publication this is the last check before a secret becomes public and irreversible.
+#
+# The window is origin/main..HEAD, the same one sign-off-guard reads and for the same reason: it is
+# what is about to be merged and pushed, and its cost is proportional to the queue rather than to the
+# age of the repository. The full history is not in the gate; it is a measurement, run once before
+# publication and recorded in that task's report (908 commits read without -m, 914 with, 0 findings).
+#
+# -m is what makes the sweep read a merge. `git log -p` shows no patch for a merge commit, so the
+# content of a conflict resolution is invisible without it: measured on this history, the default
+# invocation reads 908 of the 914 commits, and four of the six merges carry files that differ from
+# both parents. A queue is normally one branch with no merge in it, so this costs nothing today and
+# closes the hole on the day a queue has one.
+#
+# The config is passed explicitly rather than left to gitleaks' fourth precedence rule, which would
+# resolve the same file from the target path. The contract is that both sweeps read the same
+# configuration, and a contract that holds by coincidence of resolution order is not auditable.
+#
+# -v is what makes a red say where: without it gitleaks prints 'leaks found: 1' and nothing else,
+# so the operator has to re-run by hand to learn which file or commit it meant, and this target's
+# whole output goes into a check-log nobody re-reads. --redact comes with it and is not optional:
+# the finding line would otherwise carry the secret itself into that log file, which is one more
+# copy of it on disk, written by the check that exists to stop copies of it.
+secrets: secrets-tool-check ## gitleaks over the working tree and over the commits in origin/main..HEAD
+	gitleaks dir . --no-banner --config .gitleaks.toml -v --redact
+	@if ! base=$$(git rev-parse --verify --quiet refs/remotes/origin/main^{commit}); then \
+		echo "secrets: the window could not be determined, so no commit was read."; \
+		echo "  refs/remotes/origin/main does not resolve to a commit, and origin/main..HEAD is the"; \
+		echo "  range this sweep reads. An unresolved boundary makes that range empty, and an empty"; \
+		echo "  range would report every commit clean without having read one, so this is a red."; \
+		echo "  Fix it with 'git fetch origin main', then run this again."; \
+		exit 1; \
+	fi; \
+	count=$$(git rev-list --count "$$base..HEAD"); \
+	echo "secrets: reading the $$count commit(s) in origin/main..HEAD, merges included"; \
+	gitleaks git . --no-banner --config .gitleaks.toml -v --redact --log-opts "$$base..HEAD -m"
 
 .PHONY: vuln
 # The scan runs with -format json and its verdict is taken by vuln-exception-check, not by
@@ -2016,6 +2053,7 @@ SELFTEST_ARTEFACTS := \
 	internal/store/zz_guards_selftest_doccomment_test.go \
 	internal/store/zz_guards_selftest_directive.go \
 	internal/report/zz_guards_selftest_emdash.go \
+	internal/report/zz_guards_selftest_secret.go \
 	zz-guards-selftest-binary \
 	web/vendor/zz-guards-selftest.js
 
@@ -2506,6 +2544,14 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	git rm -q --cached -- $$f; rm -f $$f; green binary-guard; \
 	fi; \
 	verdict binary-guard "a compiled executable tracked in git"; \
+	if ready secrets; then \
+	f=internal/report/zz_guards_selftest_secret.go; \
+	printf 'package report\n\nconst zzGuardsSelftestApiKey = "%s"\n' \
+		"$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" > $$f; \
+	red secrets "zz_guards_selftest_secret"; \
+	rm -f $$f; green secrets; \
+	fi; \
+	verdict secrets "a credential sitting in the working tree"; \
 	if ready vendor-guard; then \
 	f=web/vendor/zz-guards-selftest.js; \
 	printf 'export const zz = 1;\n' > $$f; \
