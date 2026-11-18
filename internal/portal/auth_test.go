@@ -479,6 +479,180 @@ func TestCompleteTOTPExpiredChallengeFails(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// CompleteTOTP: the per-account limit (task THE-PORTAL-SECOND-FACTOR-IS-LIMITED-TOO)
+// ---------------------------------------------------------------------------------------------
+
+// deniedSecondFactorActions is the only observable that separates CompleteTOTP's two refusals. The
+// error value and the HTTP response are identical by contract -- that indistinguishability is the
+// point -- so the audit trail is what says which path a given refusal took, and a test that only
+// compared errors would be satisfied by an implementation that never consulted the counter at all.
+func deniedSecondFactorActions(fake *fakeSessionStore, userID string) []string {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var actions []string
+	for _, e := range fake.auditEvents {
+		if e.SubjectID == userID && e.Result == store.AuditResultDenied {
+			actions = append(actions, e.Action)
+		}
+	}
+	return actions
+}
+
+func countString(in []string, want string) int {
+	n := 0
+	for _, v := range in {
+		if v == want {
+			n++
+		}
+	}
+	return n
+}
+
+// newTOTPAccountFake returns a fake holding one active, TOTP-enabled portal account plus its
+// secret, which is the arrangement every test in this section starts from.
+func newTOTPAccountFake(t *testing.T, email, userID, password string) (*fakeSessionStore, []byte) {
+	t.Helper()
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("GenerateTOTPSecret: %v", err)
+	}
+	fake := newFakeSessionStore()
+	fake.addCredential(email, store.PortalCredential{
+		UserID: userID, ClientID: "client-1", PasswordHash: mustHashPassword(t, password),
+		TOTPEnabled: true, TOTPSecretEnc: secret, IsActive: true,
+	})
+	return fake, secret
+}
+
+// TestPortalCompleteTOTPLimitIsPerAccountAndSurvivesAFreshChallengeFromAnotherOrigin is the
+// judgement on the defect: docs/security.md section 3.2 requires the second factor to be rate
+// limited per account, and until this task the only limit on the portal's POST /auth/totp was 10
+// per minute per client IP, which an attacker spread across addresses never meets.
+//
+// The arrangement is the one the attacker actually has, which is why it varies the origin and mints
+// a second challenge with a correct password in between: that password check calls RecordSuccess on
+// attemptKeys's account and origin keys, so a counter sharing either of them would be cleared right
+// here and the correct code at the end would be accepted. It is refused, and the audit trail names
+// the lock rather than the code.
+func TestPortalCompleteTOTPLimitIsPerAccountAndSurvivesAFreshChallengeFromAnotherOrigin(t *testing.T) {
+	ctx := context.Background()
+	fake, secret := newTOTPAccountFake(t, "bob@example.com", "user-2", "s3cret!")
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	first, err := svc.Login(ctx, "bob@example.com", "s3cret!", "198.51.100.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if _, err := svc.CompleteTOTP(ctx, first.ChallengeID, "000000", "198.51.100.1", "test-agent", now); !errors.Is(
+		err, ErrInvalidChallenge,
+	) {
+		t.Fatalf("wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+
+	second, err := svc.Login(ctx, "bob@example.com", "s3cret!", "203.0.113.9", "test-agent", now)
+	if err != nil {
+		t.Fatalf("second Login from another origin: %v", err)
+	}
+	code := auth.GenerateTOTP(secret, now)
+	if _, err := svc.CompleteTOTP(ctx, second.ChallengeID, code, "203.0.113.9", "test-agent", now); !errors.Is(
+		err, ErrInvalidChallenge,
+	) {
+		t.Fatalf("correct code from another origin while the account is locked: err = %v, want ErrInvalidChallenge", err)
+	}
+
+	actions := deniedSecondFactorActions(fake, "user-2")
+	if got := countString(actions, "portal.login_totp_locked"); got != 1 {
+		t.Fatalf("portal.login_totp_locked events = %d, want 1; denied actions = %v", got, actions)
+	}
+	if got := countString(actions, "portal.login_totp"); got != 1 {
+		t.Fatalf("portal.login_totp events = %d, want 1 (the wrong code); denied actions = %v", got, actions)
+	}
+}
+
+// TestPortalCompleteTOTPLockoutOfOneAccountLeavesAnotherAlone is the other side of "per account",
+// and both accounts are attacked from the same address on purpose: a counter keyed by origin would
+// pass the test above and fail this one.
+func TestPortalCompleteTOTPLockoutOfOneAccountLeavesAnotherAlone(t *testing.T) {
+	ctx := context.Background()
+	fake, _ := newTOTPAccountFake(t, "bob@example.com", "user-2", "s3cret!")
+	bobSecret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("GenerateTOTPSecret: %v", err)
+	}
+	fake.addCredential("carol@example.com", store.PortalCredential{
+		UserID: "user-3", ClientID: "client-1", PasswordHash: mustHashPassword(t, "s3cret!"),
+		TOTPEnabled: true, TOTPSecretEnc: bobSecret, IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	attacked, err := svc.Login(ctx, "bob@example.com", "s3cret!", "198.51.100.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login bob: %v", err)
+	}
+	if _, err := svc.CompleteTOTP(ctx, attacked.ChallengeID, "000000", "198.51.100.1", "test-agent", now); !errors.Is(
+		err, ErrInvalidChallenge,
+	) {
+		t.Fatalf("bob wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+
+	other, err := svc.Login(ctx, "carol@example.com", "s3cret!", "198.51.100.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login carol: %v", err)
+	}
+	result, err := svc.CompleteTOTP(
+		ctx, other.ChallengeID, auth.GenerateTOTP(bobSecret, now), "198.51.100.1", "test-agent", now,
+	)
+	if err != nil {
+		t.Fatalf("carol's correct code from the same address while bob is locked: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Fatal("carol's correct code while bob is locked: no cookie set")
+	}
+}
+
+// TestPortalCompleteTOTPSucceedsOnceTheDelayPassesAndTheSuccessClearsTheCount covers both halves,
+// and the second half is the one worth explaining. "Clears the count" is not observable directly,
+// so it is measured through auth.ProgressiveDelay, which doubles with each consecutive failure:
+// after a success the next failure must lock for one second (count 1), not two (count 2). The last
+// attempt lands 1500ms after that failure, which is inside the two-second window a count that had
+// not been cleared would produce and outside the one-second window it should.
+func TestPortalCompleteTOTPSucceedsOnceTheDelayPassesAndTheSuccessClearsTheCount(t *testing.T) {
+	ctx := context.Background()
+	fake, secret := newTOTPAccountFake(t, "bob@example.com", "user-2", "s3cret!")
+	svc := newTestAuthService(t, fake)
+	t0 := time.Now()
+
+	completeAt := func(t *testing.T, code string, at time.Time) error {
+		t.Helper()
+		login, err := svc.Login(ctx, "bob@example.com", "s3cret!", "198.51.100.1", "test-agent", at)
+		if err != nil {
+			t.Fatalf("Login: %v", err)
+		}
+		_, err = svc.CompleteTOTP(ctx, login.ChallengeID, code, "198.51.100.1", "test-agent", at)
+		return err
+	}
+
+	if err := completeAt(t, "000000", t0); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("first wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+	// Two seconds later the one-second lock from a single failure has expired.
+	at2 := t0.Add(2 * time.Second)
+	if err := completeAt(t, auth.GenerateTOTP(secret, at2), at2); err != nil {
+		t.Fatalf("correct code once the delay passed: %v", err)
+	}
+	at3 := at2.Add(time.Second)
+	if err := completeAt(t, "000000", at3); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("second wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+	at4 := at3.Add(1500 * time.Millisecond)
+	if err := completeAt(t, auth.GenerateTOTP(secret, at4), at4); err != nil {
+		t.Fatalf("correct code 1500ms after a single failure: %v (the success did not clear the count)", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
 // Authenticate / Logout
 // ---------------------------------------------------------------------------------------------
 

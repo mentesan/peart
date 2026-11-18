@@ -110,6 +110,20 @@ func attemptKeys(email, ip string) (accountKey, originKey string) {
 	return "account:" + email, "origin:" + ip
 }
 
+// secondFactorAttemptKey is the per-account key CompleteTOTP counts its failures under, and it is
+// deliberately a different namespace from attemptKeys's account key rather than the same one.
+// Sharing would hand the attack back: Login calls RecordSuccess on the account key as soon as the
+// password checks out, before the TOTP branch, so an attacker who already holds the password -- the
+// only way to reach the second factor at all, since challenge_id comes out of Login -- could clear
+// the second factor's counter at will by logging in again between guesses. Separate keys mean only
+// a correct second factor clears the second factor's count, which is the whole point of counting
+// it. The identical name and prefix in internal/httpapi collide with nothing: each binary builds
+// its own auth.NewInMemoryAttemptTracker (cmd/peart/serve.go, cmd/peart-portal/serve.go), so the
+// two namespaces live in two processes.
+func secondFactorAttemptKey(email string) string {
+	return "totp:" + email
+}
+
 // Login verifies email and password and either returns a session Cookie directly (no TOTP enabled)
 // or a ChallengeID for CompleteTOTP (TOTP enabled) -- api/openapi-portal.yaml's /auth/login. Every
 // failure path -- no such account, wrong password, a deactivated account -- returns the same
@@ -157,6 +171,23 @@ func (a *AuthService) Login(
 // usable between the two steps, a wrong code -- returns the same ErrInvalidChallenge: a caller
 // probing this endpoint against a stolen challenge_id learns nothing about which part was wrong,
 // the same reasoning ChallengeSigner's own doc comment gives for challenge_id itself.
+//
+// Verification is rate limited per account, docs/security.md section 3.2's "verificação de TOTP é
+// limitada em taxa por conta", under secondFactorAttemptKey and through the same
+// auth.InMemoryAttemptTracker, IsLocked/RecordFailure/RecordSuccess shape Login uses. The per-IP
+// limiter RegisterAuthRoutes wires onto the route stays where it is and answers a different
+// question: it caps a flood from one origin regardless of target, and nothing about it slows an
+// attacker who already holds the password and spreads the same guesses across addresses. A locked
+// account is refused with ErrInvalidChallenge, the same value and therefore the same response as a
+// wrong code, never a distinct "too many attempts" that would tell a caller it had found the
+// account worth attacking; ErrLocked, which Login returns and loginHandler turns into a 429, is
+// deliberately not used here.
+//
+// The lock is consulted once the challenge and the credential are resolved and before
+// auth.VerifyTOTP, so a locked account spends nothing on verification. Unlike the internal
+// surface's own CompleteTOTP there is no recovery-code path to protect from being burned: a portal
+// account has no recovery codes by design (ADR 0009), and a lost device is resolved by the
+// administrator's own store.DowngradePortalSecondFactor.
 func (a *AuthService) CompleteTOTP(
 	ctx context.Context, challengeID, code, ip, userAgent string, now time.Time,
 ) (LoginResult, error) {
@@ -170,11 +201,22 @@ func (a *AuthService) CompleteTOTP(
 		return LoginResult{}, ErrInvalidChallenge
 	}
 
+	attemptKey := secondFactorAttemptKey(email)
+	if a.attempts.IsLocked(attemptKey, now) {
+		a.audit(ctx, store.AuditEventInput{
+			Surface: store.AuditSurfacePortal, ActorKind: store.AuditActorClient,
+			Action: "portal.login_totp_locked", SubjectType: "user_account", SubjectID: cred.UserID,
+			Result: store.AuditResultDenied, IP: ip, UserAgent: userAgent,
+		})
+		return LoginResult{}, ErrInvalidChallenge
+	}
+
 	// TOTPSecretEnc is read as stored, in claro: unlike an internal account's own secret (encrypted
 	// against the installation master identity, task C-02), a portal account's secret is never
 	// encrypted, because this surface never holds that identity by design (ADR 0007). Documented as
 	// a deliberate asymmetry in docs/adr/0009, not a gap.
 	if _, ok := auth.VerifyTOTP(cred.TOTPSecretEnc, code, now, 0); !ok {
+		a.attempts.RecordFailure(attemptKey, now)
 		a.audit(ctx, store.AuditEventInput{
 			Surface: store.AuditSurfacePortal, ActorKind: store.AuditActorClient,
 			Action: "portal.login_totp", SubjectType: "user_account", SubjectID: cred.UserID,
@@ -183,6 +225,7 @@ func (a *AuthService) CompleteTOTP(
 		return LoginResult{}, ErrInvalidChallenge
 	}
 
+	a.attempts.RecordSuccess(attemptKey)
 	return a.establishSession(ctx, cred, ip, userAgent, now)
 }
 

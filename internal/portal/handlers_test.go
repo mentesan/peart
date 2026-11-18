@@ -298,6 +298,71 @@ func TestTOTPInvalidChallengeReturns401(t *testing.T) {
 	}
 }
 
+// TestPortalCompleteTOTPRefusalWhileLockedIsTheSameRefusalAsAWrongCode is the indistinguishability
+// contract, measured over the real router rather than on the error value: a caller must not be able
+// to tell that it found the account worth attacking. It is also why CompleteTOTP returns
+// ErrInvalidChallenge and never ErrLocked, which loginHandler turns into a 429.
+//
+// Both challenges are minted through h.auth.Login directly rather than over POST /auth/login,
+// because that route carries a limiter of its own, and the two POSTs to /auth/totp stay well inside
+// the route's own ten-per-minute allowance for this address.
+func TestPortalCompleteTOTPRefusalWhileLockedIsTheSameRefusalAsAWrongCode(t *testing.T) {
+	h := newPortalTestHarness(t)
+	client := h.createClient(t, "Acme")
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("GenerateTOTPSecret: %v", err)
+	}
+	const password = "correct horse battery staple"
+	userID := h.createPortalAccount(t, client.ID, "dave@example.com", password, secret)
+
+	post := func(t *testing.T) (int, string) {
+		t.Helper()
+		login, err := h.auth.Login(context.Background(), "dave@example.com", password, "192.0.2.1", "test-agent", time.Now())
+		if err != nil {
+			t.Fatalf("Login: %v", err)
+		}
+		rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/totp",
+			jsonBody(t, totpRequest{ChallengeID: login.ChallengeID, Code: "000000"})))
+		return rec.Code, rec.Body.String()
+	}
+
+	wrongStatus, wrongBody := post(t)
+	lockedStatus, lockedBody := post(t)
+
+	// The second request is the locked path only if the audit says so: auth.ProgressiveDelay(1) is
+	// one second and these two requests are microseconds apart, but asserting the mechanism beats
+	// assuming the clock.
+	actions := h.deniedActionsFor(t, userID)
+	if got := countString(actions, "portal.login_totp_locked"); got != 1 {
+		t.Fatalf("portal.login_totp_locked events = %d, want 1; denied actions = %v", got, actions)
+	}
+	if got := countString(actions, "portal.login_totp"); got != 1 {
+		t.Fatalf("portal.login_totp events = %d, want 1 (the wrong code); denied actions = %v", got, actions)
+	}
+	if wrongStatus != lockedStatus || wrongBody != lockedBody {
+		t.Fatalf("locked refusal differs from a wrong code:\n  wrong : %d %s\n  locked: %d %s",
+			wrongStatus, wrongBody, lockedStatus, lockedBody)
+	}
+}
+
+// deniedActionsFor is deniedSecondFactorActions's counterpart against the real database the harness
+// builds: the same question, asked of store.ListAuditEvents instead of the fake's slice.
+func (h *portalTestHarness) deniedActionsFor(t *testing.T, userID string) []string {
+	t.Helper()
+	events, err := h.st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 200)
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	var actions []string
+	for _, e := range events {
+		if e.SubjectID == userID && e.Result == store.AuditResultDenied {
+			actions = append(actions, e.Action)
+		}
+	}
+	return actions
+}
+
 // ---------------------------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------------------------

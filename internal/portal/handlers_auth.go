@@ -17,9 +17,11 @@ import (
 // DELETE /auth/session, and, since task 11.5, POST /auth/enroll and POST /auth/enroll/confirm for
 // redeeming an administrator-issued portal invite. Login, TOTP completion and enrollment are each
 // rate limited per client IP -- docs/security.md section 11's "limitação de taxa nas rotas de
-// autenticação" -- on top of the account/origin lockout AuthService already enforces itself for
-// login: two independent defenses against two different costs, a flood of requests regardless of
-// target, and repeated guesses against one account.
+// autenticação" -- on top of the per-account lockout AuthService already enforces itself, in Login
+// (account and origin keys) and, since task THE-PORTAL-SECOND-FACTOR-IS-LIMITED-TOO, in
+// CompleteTOTP (its own second-factor key): two independent defenses against two different costs, a
+// flood of requests regardless of target, and repeated guesses against one account from wherever
+// they come from.
 func RegisterAuthRoutes(r *Router, authSvc *AuthService, readSvc *ReadService) {
 	loginLimiter := NewRateLimiter(10, time.Minute)
 	totpLimiter := NewRateLimiter(10, time.Minute)
