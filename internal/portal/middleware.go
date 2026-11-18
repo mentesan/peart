@@ -100,8 +100,11 @@ const csrfHeaderName = "X-CSRF-Token"
 // CSRF is the portal's own double-submit token check, on top of the session cookie's own
 // SameSite=Lax: a token readable by same-origin JavaScript in a cookie and echoed back in a header
 // on every state-changing request. The portal has no route that accepts a bearer token -- every
-// request is either anonymous or cookie-authenticated -- so unlike internal/httpapi.CSRF this has
-// no Authorization-header bypass branch.
+// request is either anonymous or cookie-authenticated -- and so has never had an
+// Authorization-header bypass branch. Neither surface has one now: task
+// THE-BYPASS-GOES-WITH-THE-FEATURE-THAT-NEVER-CAME removed the internal surface's, which this
+// comment used to contrast itself against, because the token authentication it was written for
+// never existed.
 //
 // The cookie's Path is "/", not "/portal": unlike the session cookie (auth.CookiePath, HttpOnly,
 // never read by JavaScript, only ever attached to a request automatically), this cookie exists

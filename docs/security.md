@@ -199,8 +199,8 @@ Token já redimido conserva a data em que foi redimido nos dois casos, porque es
 alguém entrou, e não quando o acesso foi retirado ou um link novo foi emitido.
 
 Proteção de CSRF por `SameSite=Lax` somada a token sincronizado em toda requisição que altera
-estado. Autenticação de API para integrações de terceiros usa token no cabeçalho `Authorization` e
-nunca cookie, justamente para que não seja alcançável por CSRF.
+estado, sem exceção por cabeçalho: não existe autenticação de API por token nesta superfície, e toda
+requisição que altera estado apresenta o par cookie e cabeçalho.
 
 ### 3.4 Autorização
 

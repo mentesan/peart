@@ -185,19 +185,81 @@ func TestCSRFAcceptsStateChangingRequestWithMatchingTokenIssuedByAnEarlierReques
 	}
 }
 
-// TestCSRFAllowsBearerAuthenticatedRequestsWithoutAToken checks docs/security.md section 3.3's own
-// reasoning directly: a request never reachable via a browser's automatic credential attachment is
-// not something CSRF can exploit, so it is exempt from this check entirely.
-func TestCSRFAllowsBearerAuthenticatedRequestsWithoutAToken(t *testing.T) {
-	handler := CSRF(false)(http.HandlerFunc(okHandler))
-	req := httptest.NewRequest(http.MethodPost, "/", nil)
-	req.Header.Set("Authorization", "Bearer some-api-token")
+// TestCSRFRefusesAStateChangingRequestCarryingOnlyAnAuthorizationHeader is the judgement on the
+// defect task THE-BYPASS-GOES-WITH-THE-FEATURE-THAT-NEVER-CAME removed. The middleware used to
+// skip its whole check on the Bearer prefix, for an API token authentication that no code in this
+// repository ever implemented, which made the header a switch rather than a credential. The table
+// varies the shape of the header because the old branch matched a prefix and nothing else: a value
+// nobody issued, a value that is only the scheme word, and a lowercase spelling all have to be
+// treated as what they are, which is an ordinary request with no CSRF token.
+func TestCSRFRefusesAStateChangingRequestCarryingOnlyAnAuthorizationHeader(t *testing.T) {
+	cases := []struct {
+		name          string
+		authorization string
+	}{
+		{"a token nobody issued", "Bearer some-api-token"},
+		{"the scheme word and nothing after it", "Bearer "},
+		{"a lowercase scheme", "bearer some-api-token"},
+		{"another scheme entirely", "Basic dXNlcjpwYXNz"},
+	}
 
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := CSRF(false)(http.HandlerFunc(okHandler))
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req.Header.Set("Authorization", tc.authorization)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 for a Bearer-authenticated request with no CSRF token", rec.Code)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403 for a state-changing request with no CSRF token", rec.Code)
+			}
+		})
+	}
+}
+
+// TestCSRFAcceptsAStateChangingRequestWithAMatchingTokenWithAndWithoutAnAuthorizationHeader is the
+// opposite side of the test above, and it is what keeps the removal from being a blanket refusal:
+// the header is now neither a pass nor a penalty. Both subtests send the same valid double-submit
+// pair; only the presence of the header differs.
+func TestCSRFAcceptsAStateChangingRequestWithAMatchingTokenWithAndWithoutAnAuthorizationHeader(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		authorization string
+	}{
+		{"without an Authorization header", ""},
+		{"with an Authorization header", "Bearer some-api-token"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := CSRF(false)(http.HandlerFunc(okHandler))
+
+			getRec := httptest.NewRecorder()
+			handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/", nil))
+			var token string
+			for _, c := range getRec.Result().Cookies() {
+				if c.Name == csrfCookieName {
+					token = c.Value
+				}
+			}
+			if token == "" {
+				t.Fatal("CSRF cookie was not issued on the GET request")
+			}
+
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
+			req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+			req.Header.Set(csrfHeaderName, token)
+			if tc.authorization != "" {
+				req.Header.Set("Authorization", tc.authorization)
+			}
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200 for a matching CSRF token", rec.Code)
+			}
+		})
 	}
 }
 

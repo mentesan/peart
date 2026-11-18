@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"time"
 
@@ -107,11 +106,14 @@ const csrfHeaderName = "X-CSRF-Token"
 // POST) but cannot read its value to also set the header, since reading a cookie's value requires
 // running same-origin script.
 //
-// A request authenticated with an Authorization: Bearer token, per docs/security.md section 3.3's
-// "autenticação de API... usa token no cabeçalho Authorization e nunca cookie, justamente para que
-// não seja alcançável por CSRF," skips this check entirely: nothing about that credential is ever
-// attached to a request automatically by a browser, so it is not something CSRF can exploit in the
-// first place.
+// There is no exemption for an Authorization header, and the absence is the point. This check used
+// to skip entirely whenever that header named a token scheme, justified by a sentence
+// docs/security.md carried about API authentication by token -- which no code in this repository
+// ever implemented. Nothing authenticated a token, so the header was not a credential; it was a
+// switch that turned the check off for every state-changing route behind this middleware, and the
+// only thing standing in the way of using it was the absence of a CORS policy. If token
+// authentication ever arrives, the exemption comes back with the authenticator that makes it true,
+// never before it.
 //
 // secureTransport mirrors SecurityHeaders's own parameter, and for the same reason: the cookie's
 // own Secure flag must match whether this connection is actually TLS-capable, not be hardcoded
@@ -124,11 +126,6 @@ const csrfHeaderName = "X-CSRF-Token"
 func CSRF(secureTransport bool) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-				next.ServeHTTP(w, r)
-				return
-			}
-
 			cookie, err := r.Cookie(csrfCookieName)
 			if err != nil || cookie.Value == "" {
 				if token, genErr := generateCSRFToken(); genErr == nil {
