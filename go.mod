@@ -83,7 +83,21 @@ go 1.26.0
 // advisory is never a candidate for a dated exception in .govulncheck-exceptions, because an
 // exception can only argue that a value never arrives, and here the defect is what the verifier
 // trusts rather than what it is handed.
-toolchain go1.26.10
+//
+// Bumped again to go1.26.11, the same policy a fourth time, for GO-2026-6859 in net/http: an HTTP/1
+// server crash from a race around MaxBytesReader's header write. It arrived with four excelize
+// advisories and was mistaken for one of them, which is the reason it is written down here: the
+// measurement that separated them is what chose two different instruments, a dependency bump for
+// those four and this line for this one.
+//
+// This is the opposite of an exception candidate, and not because of a general property of the
+// product. http.MaxBytesReader is called from six upload handlers in production code
+// (internal/httpapi's evidence.go, client_logo.go, installation.go, user_avatar.go,
+// report_signature.go and framework.go), each wrapping r.Body before anything parses it, which is
+// docs/security.md section 5 step 1's byte limit. The value the defect needs is an oversized upload
+// body, and that value is exactly what those handlers exist to receive, so there is no sentence
+// anyone could write in .govulncheck-exceptions that would stay true.
+toolchain go1.26.11
 
 require (
 	github.com/yuin/goldmark v1.7.17
