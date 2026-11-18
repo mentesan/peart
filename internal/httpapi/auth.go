@@ -224,6 +224,17 @@ func attemptKeys(email, ip string) (accountKey, originKey string) {
 	return "account:" + email, "origin:" + ip
 }
 
+// secondFactorAttemptKey is the per-account key CompleteTOTP counts its failures under, and it is
+// deliberately a different namespace from attemptKeys's account key rather than the same one.
+// Sharing would hand the attack back: a correct password calls RecordSuccess on the account key, so
+// an attacker who already holds the password -- the only way to reach the second factor at all,
+// since challenge_id comes out of Login -- could clear the second factor's counter at will by
+// logging in again between guesses. Separate keys mean only a correct second factor clears the
+// second factor's count, which is the whole point of counting it.
+func secondFactorAttemptKey(email string) string {
+	return "totp:" + email
+}
+
 // Login verifies email and password and either returns a session Cookie directly (an account
 // without TOTP enabled, which no active internal account is, per store.InternalCredential's own
 // doc comment -- this branch exists for the same reason every other caller in this codebase checks
@@ -274,8 +285,21 @@ func (a *AuthService) Login(
 // returns the same ErrInvalidChallenge: a caller probing this endpoint, whether against a stolen
 // challenge_id or by guessing recovery codes, learns nothing about which part was wrong or which of
 // the two paths it took, the same reasoning ChallengeSigner's own doc comment gives for
-// challenge_id itself. The rate limiter RegisterAuthRoutes already wires onto this route covers both
-// paths equally, since neither has a route of its own.
+// challenge_id itself.
+//
+// Both paths are rate limited per account, docs/security.md section 3.2's "verificação de TOTP é
+// limitada em taxa por conta", under secondFactorAttemptKey and through the same
+// auth.InMemoryAttemptTracker, IsLocked/RecordFailure/RecordSuccess shape Login uses. The per-IP
+// limiter RegisterAuthRoutes wires onto the route stays where it is and answers a different
+// question: it caps a flood from one origin regardless of target, and nothing about it slows an
+// attacker who spreads the same guesses across addresses. A locked account is refused with
+// ErrInvalidChallenge, the same value and therefore the same response as a wrong code, never a
+// distinct "too many attempts" that would tell a caller it had found the account worth attacking;
+// ErrLocked, which Login returns and loginHandler turns into a 429, is deliberately not used here.
+//
+// The lock is consulted after the challenge and the credential are resolved and before anything
+// else: the recovery-code path consumes the code it is given, and a locked account must not have a
+// recovery code burned by an attempt that was never going to be allowed.
 //
 // recoveryCode, when non-empty, is checked instead of code: api/openapi.yaml's own recovery_code
 // field, declared on this route since task 9.9 first wrote the contract but never wired in until
@@ -295,12 +319,23 @@ func (a *AuthService) CompleteTOTP(
 		return LoginResult{}, ErrInvalidChallenge
 	}
 
+	attemptKey := secondFactorAttemptKey(email)
+	if a.attempts.IsLocked(attemptKey, now) {
+		a.audit(ctx, store.AuditEventInput{
+			Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorInternal,
+			Action: "internal.login_totp_locked", SubjectType: "user_account", SubjectID: cred.UserID,
+			Result: store.AuditResultDenied, IP: ip, UserAgent: userAgent,
+		})
+		return LoginResult{}, ErrInvalidChallenge
+	}
+
 	if recoveryCode != "" {
 		consumed, err := a.store.ConsumeRecoveryCode(ctx, cred.UserID, recoveryCode, now)
 		if err != nil {
 			return LoginResult{}, fmt.Errorf("httpapi: complete totp: %w", err)
 		}
 		if !consumed {
+			a.attempts.RecordFailure(attemptKey, now)
 			a.audit(ctx, store.AuditEventInput{
 				Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorInternal,
 				Action: "internal.login_recovery_code", SubjectType: "user_account", SubjectID: cred.UserID,
@@ -308,6 +343,7 @@ func (a *AuthService) CompleteTOTP(
 			})
 			return LoginResult{}, ErrInvalidChallenge
 		}
+		a.attempts.RecordSuccess(attemptKey)
 		return a.establishSession(ctx, cred, ip, userAgent, now)
 	}
 
@@ -324,6 +360,7 @@ func (a *AuthService) CompleteTOTP(
 		_, ok = auth.VerifyTOTP(secret, code, now, 0)
 	}
 	if !ok {
+		a.attempts.RecordFailure(attemptKey, now)
 		a.audit(ctx, store.AuditEventInput{
 			Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorInternal,
 			Action: "internal.login_totp", SubjectType: "user_account", SubjectID: cred.UserID,
@@ -332,6 +369,7 @@ func (a *AuthService) CompleteTOTP(
 		return LoginResult{}, ErrInvalidChallenge
 	}
 
+	a.attempts.RecordSuccess(attemptKey)
 	return a.establishSession(ctx, cred, ip, userAgent, now)
 }
 
@@ -704,9 +742,12 @@ func (a *AuthService) audit(ctx context.Context, in store.AuditEventInput) {
 // RegisterAuthRoutes registers every route under /auth against authSvc: api/openapi.yaml's
 // POST /auth/login, POST /auth/totp, GET /auth/session and DELETE /auth/session. Login and TOTP
 // completion are each rate limited per client IP -- docs/security.md section 11's "limitação de
-// taxa nas rotas de autenticação" -- on top of the account/origin lockout AuthService already
-// enforces itself: two independent defenses against two different costs, a flood of requests
-// regardless of target, and repeated guesses against one account.
+// taxa nas rotas de autenticação" -- on top of the per-account lockout AuthService enforces itself
+// in both Login and CompleteTOTP: two independent defenses against two different costs, a flood of
+// requests regardless of target, and repeated guesses against one account. The second half of that
+// sentence was a description of Login alone until task THE-SECOND-FACTOR-IS-LIMITED-PER-ACCOUNT;
+// the per-IP limiter here was the only thing counting anything on POST /auth/totp, and an attacker
+// spreading guesses across addresses did not meet it.
 //
 // PATCH /auth/locale sets the caller's own interface language, validated against localesFS's own
 // catalogue set (i18n.AvailableLocales) -- locales.FS in production. Added because no route

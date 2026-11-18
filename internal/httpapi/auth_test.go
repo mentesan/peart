@@ -8,6 +8,7 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1720,5 +1721,311 @@ func TestConfirmEnrollmentRejectsMissingPassword(t *testing.T) {
 
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Per-account rate limiting of the second factor (task THE-SECOND-FACTOR-IS-LIMITED-PER-ACCOUNT)
+// ---------------------------------------------------------------------------------------------
+
+// secondFactorAuditActions reads back the audit trail these tests judge by: the action of every
+// denied event recorded against userID, in the order the store returns them. It is what separates
+// "refused because the code was wrong" from "refused because the account was locked", since
+// CompleteTOTP deliberately returns the same error for both.
+func secondFactorAuditActions(t *testing.T, st *store.Store, userID string) []string {
+	t.Helper()
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 200)
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	var actions []string
+	for _, e := range events {
+		if e.SubjectID == userID && e.Result == store.AuditResultDenied {
+			actions = append(actions, e.Action)
+		}
+	}
+	return actions
+}
+
+func countString(in []string, want string) int {
+	n := 0
+	for _, v := range in {
+		if v == want {
+			n++
+		}
+	}
+	return n
+}
+
+// TestCompleteTOTPLimitIsPerAccountAndSurvivesAFreshChallengeFromAnotherOrigin is the judgement on
+// the defect: docs/security.md section 3.2 requires the second factor to be rate limited per
+// account, and until this task the only limit on POST /auth/totp was 10 per minute per client IP,
+// which an attacker spread across addresses never meets.
+//
+// The arrangement is the one the attacker actually has, which is why it varies the origin and mints
+// a new challenge rather than reusing one. Holding the correct password -- the only way to reach
+// this endpoint at all, since challenge_id comes out of Login -- it fails one code from one address,
+// logs in again from another address to mine a fresh challenge_id, and presents the *correct* code.
+// That attempt has to be refused: the correct password cleared Login's own account counter, and the
+// second factor's counter is a different key precisely so it is not cleared with it.
+func TestCompleteTOTPLimitIsPerAccountAndSurvivesAFreshChallengeFromAnotherOrigin(t *testing.T) {
+	st := newTestStore(t)
+	userID, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+	now := time.Now()
+	ctx := context.Background()
+
+	first, err := svc.Login(ctx, "alice@example.com", testPassword, "198.51.100.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if _, err := svc.CompleteTOTP(ctx, first.ChallengeID, "000000", "", "198.51.100.1", "test", now); !errors.Is(
+		err, ErrInvalidChallenge,
+	) {
+		t.Fatalf("wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+
+	// A different origin, a fresh challenge, and the right code. The password check in between is
+	// the part that used to reset everything an attacker had spent.
+	second, err := svc.Login(ctx, "alice@example.com", testPassword, "203.0.113.9", "test", now)
+	if err != nil {
+		t.Fatalf("second Login from another origin: %v", err)
+	}
+	code := auth.GenerateTOTP(secret, now)
+	if _, err := svc.CompleteTOTP(ctx, second.ChallengeID, code, "", "203.0.113.9", "test", now); !errors.Is(
+		err, ErrInvalidChallenge,
+	) {
+		t.Fatalf("correct code from another origin while the account is locked: err = %v, want ErrInvalidChallenge", err)
+	}
+
+	actions := secondFactorAuditActions(t, st, userID)
+	if got := countString(actions, "internal.login_totp_locked"); got != 1 {
+		t.Fatalf("internal.login_totp_locked events = %d, want 1; denied actions = %v", got, actions)
+	}
+	if got := countString(actions, "internal.login_totp"); got != 1 {
+		t.Fatalf("internal.login_totp events = %d, want 1 (the wrong code); denied actions = %v", got, actions)
+	}
+}
+
+// TestCompleteTOTPLockoutOfOneAccountLeavesAnotherAlone is the other side of "per account": a key
+// that locked everything would pass the test above and fail this one.
+func TestCompleteTOTPLockoutOfOneAccountLeavesAnotherAlone(t *testing.T) {
+	st := newTestStore(t)
+	mustCreateActiveInternalAccount(t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword)
+	_, bobSecret := mustCreateActiveInternalAccount(
+		t, st, "bob@example.com", "Bob", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+	now := time.Now()
+	ctx := context.Background()
+
+	alice, err := svc.Login(ctx, "alice@example.com", testPassword, "198.51.100.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login alice: %v", err)
+	}
+	if _, err := svc.CompleteTOTP(ctx, alice.ChallengeID, "000000", "", "198.51.100.1", "test", now); !errors.Is(
+		err, ErrInvalidChallenge,
+	) {
+		t.Fatalf("alice wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+
+	bob, err := svc.Login(ctx, "bob@example.com", testPassword, "198.51.100.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login bob: %v", err)
+	}
+	result, err := svc.CompleteTOTP(
+		ctx, bob.ChallengeID, auth.GenerateTOTP(bobSecret, now), "", "198.51.100.1", "test", now,
+	)
+	if err != nil {
+		t.Fatalf("bob's correct code while alice is locked: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Fatal("bob's correct code while alice is locked: no cookie set")
+	}
+}
+
+// TestCompleteTOTPRefusalWhileLockedIsByteForByteTheWrongCodeRefusal is the indistinguishability
+// contract, measured over the real route rather than on the error value: a caller must not be able
+// to tell that it found the account worth attacking. It is also why CompleteTOTP returns
+// ErrInvalidChallenge and never ErrLocked, which loginHandler turns into a 429.
+func TestCompleteTOTPRefusalWhileLockedIsByteForByteTheWrongCodeRefusal(t *testing.T) {
+	st := newTestStore(t)
+	userID, _ := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	authSvc := newTestAuthService(st)
+	srv := httptest.NewServer(newAuthTestMux(t, st, authSvc))
+	t.Cleanup(srv.Close)
+	ctx := context.Background()
+
+	post := func(t *testing.T) (int, string) {
+		t.Helper()
+		login, err := authSvc.Login(ctx, "alice@example.com", testPassword, "127.0.0.1", "test", time.Now())
+		if err != nil {
+			t.Fatalf("Login: %v", err)
+		}
+		body, _ := json.Marshal(totpRequest{ChallengeID: login.ChallengeID, Code: "000000"})
+		resp, err := http.Post(srv.URL+"/auth/totp", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST /auth/totp: %v", err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		payload, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		return resp.StatusCode, string(payload)
+	}
+
+	wrongStatus, wrongBody := post(t)
+	lockedStatus, lockedBody := post(t)
+
+	// The second request is the locked path only if the audit says so; ProgressiveDelay(1) is one
+	// second and these two requests are microseconds apart, but asserting the mechanism beats
+	// assuming the clock.
+	actions := secondFactorAuditActions(t, st, userID)
+	if got := countString(actions, "internal.login_totp_locked"); got != 1 {
+		t.Fatalf("internal.login_totp_locked events = %d, want 1; denied actions = %v", got, actions)
+	}
+	if wrongStatus != lockedStatus || wrongBody != lockedBody {
+		t.Fatalf("locked refusal differs from a wrong code:\n  wrong : %d %s\n  locked: %d %s",
+			wrongStatus, wrongBody, lockedStatus, lockedBody)
+	}
+}
+
+// TestCompleteTOTPSucceedsOnceTheDelayPassesAndTheSuccessClearsTheCount covers both halves of
+// criterion 4, and the second half is the one worth explaining. "Clears the count" is not
+// observable directly, so it is measured through ProgressiveDelay, which doubles with each failure:
+// after a success the next failure must lock for one second (count 1), not two (count 2). The last
+// attempt lands 1500ms after that failure, which is inside the two-second window a count that had
+// not been cleared would produce and outside the one-second window it should.
+func TestCompleteTOTPSucceedsOnceTheDelayPassesAndTheSuccessClearsTheCount(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+	ctx := context.Background()
+	t0 := time.Now()
+
+	completeAt := func(t *testing.T, code string, at time.Time) error {
+		t.Helper()
+		login, err := svc.Login(ctx, "alice@example.com", testPassword, "198.51.100.1", "test", at)
+		if err != nil {
+			t.Fatalf("Login: %v", err)
+		}
+		_, err = svc.CompleteTOTP(ctx, login.ChallengeID, code, "", "198.51.100.1", "test", at)
+		return err
+	}
+
+	if err := completeAt(t, "000000", t0); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("first wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+	// Two seconds later the one-second lock from a single failure has expired.
+	at2 := t0.Add(2 * time.Second)
+	if err := completeAt(t, auth.GenerateTOTP(secret, at2), at2); err != nil {
+		t.Fatalf("correct code once the delay passed: %v", err)
+	}
+	// One more failure, then an attempt inside the window an uncleared count would still hold.
+	at3 := at2.Add(time.Second)
+	if err := completeAt(t, "000000", at3); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("second wrong code: err = %v, want ErrInvalidChallenge", err)
+	}
+	at4 := at3.Add(1500 * time.Millisecond)
+	if err := completeAt(t, auth.GenerateTOTP(secret, at4), at4); err != nil {
+		t.Fatalf("correct code 1500ms after a single failure: %v (the success did not clear the count)", err)
+	}
+}
+
+// TestCompleteTOTPCountsARecoveryCodeAttemptInTheSameCounter is criterion 5, and it proves the
+// ordering decision too. A wrong recovery code locks the account; a correct TOTP code is then
+// refused, which is the mixed-path claim. The reverse direction is what the ordering buys: while
+// the account is locked, a *valid* recovery code is refused without being consumed, and the same
+// code still works once the lock expires. A lock check placed after ConsumeRecoveryCode would burn
+// it on an attempt that was never going to be allowed.
+func TestCompleteTOTPCountsARecoveryCodeAttemptInTheSameCounter(t *testing.T) {
+	st := newTestStore(t)
+	userID, secret, recoveryCode := mustCreateActiveInternalAccountWithRecoveryCode(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+	ctx := context.Background()
+	t0 := time.Now()
+
+	completeAt := func(t *testing.T, code, recovery string, at time.Time) error {
+		t.Helper()
+		login, err := svc.Login(ctx, "alice@example.com", testPassword, "198.51.100.1", "test", at)
+		if err != nil {
+			t.Fatalf("Login: %v", err)
+		}
+		_, err = svc.CompleteTOTP(ctx, login.ChallengeID, code, recovery, "198.51.100.1", "test", at)
+		return err
+	}
+
+	if err := completeAt(t, "", "NOTAREALCODE-NEVERISSUED", t0); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("wrong recovery code: err = %v, want ErrInvalidChallenge", err)
+	}
+	if err := completeAt(t, auth.GenerateTOTP(secret, t0), "", t0); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("correct TOTP code after a failed recovery code: err = %v, want ErrInvalidChallenge "+
+			"(the two paths share one counter)", err)
+	}
+	// Still locked, and the real recovery code must survive the refusal.
+	if err := completeAt(t, "", recoveryCode, t0); !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("valid recovery code while locked: err = %v, want ErrInvalidChallenge", err)
+	}
+
+	actions := secondFactorAuditActions(t, st, userID)
+	if got := countString(actions, "internal.login_totp_locked"); got != 2 {
+		t.Fatalf("internal.login_totp_locked events = %d, want 2; denied actions = %v", got, actions)
+	}
+	if got := countString(actions, "internal.login_recovery_code"); got != 1 {
+		t.Fatalf("internal.login_recovery_code events = %d, want 1; denied actions = %v", got, actions)
+	}
+
+	// Past the lock the same code is still redeemable, which is the proof it was never consumed.
+	later := t0.Add(5 * time.Second)
+	if err := completeAt(t, "", recoveryCode, later); err != nil {
+		t.Fatalf("the valid recovery code refused while locked no longer works: %v", err)
+	}
+}
+
+// TestTOTPRouteStillLimitsPerClientIPAcrossDifferentAccounts is criterion 7. The per-account
+// counter is the new defence, not a replacement: the route's own 10-per-minute limiter answers the
+// different question of a flood from one address, and a run against eleven distinct accounts never
+// touches any account's own counter twice, so the 429 can only come from the per-IP limiter.
+//
+// Every challenge is minted through AuthService.Login directly rather than over HTTP, because
+// POST /auth/login carries a limiter of its own and eleven logins would hit that one instead.
+func TestTOTPRouteStillLimitsPerClientIPAcrossDifferentAccounts(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	srv := httptest.NewServer(newAuthTestMux(t, st, authSvc))
+	t.Cleanup(srv.Close)
+	ctx := context.Background()
+
+	const attempts = 11
+	for i := range attempts {
+		email := fmt.Sprintf("user%d@example.com", i)
+		mustCreateActiveInternalAccount(t, st, email, fmt.Sprintf("User %d", i), domain.UserRolePentester, testPassword)
+		login, err := authSvc.Login(ctx, email, testPassword, "127.0.0.1", "test", time.Now())
+		if err != nil {
+			t.Fatalf("Login %s: %v", email, err)
+		}
+		body, _ := json.Marshal(totpRequest{ChallengeID: login.ChallengeID, Code: "000000"})
+		resp, err := http.Post(srv.URL+"/auth/totp", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST /auth/totp for %s: %v", email, err)
+		}
+		_ = resp.Body.Close()
+
+		want := http.StatusUnauthorized
+		if i == attempts-1 {
+			want = http.StatusTooManyRequests
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("attempt %d against %s: status = %d, want %d", i+1, email, resp.StatusCode, want)
+		}
 	}
 }
