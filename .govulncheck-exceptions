@@ -12,6 +12,3 @@
 # here, not in a general statement about the product. "We do not read spreadsheets" would keep
 # reading as true on the day somebody adds a reader, and the risk would return with nothing to
 # refuse it. Name the symbol that is reached, and the value that never arrives.
-
-GO-2026-6684	2026-11-30	Reached only at internal/report/xlsx.go:68 through File.WriteToBuffer; the panic is in the OLE/CFB decrypt path, which runs only for a password-protected workbook, and no call in this tree passes excelize.Options, so no password is ever set and nothing is ever decrypted; the only OpenReader calls are in internal/report/xlsx_test.go, over bytes GenerateXLSX produced in the same test, never a third-party file.
-GO-2026-6688	2026-11-30	Array formulas are the input that recurses, and none ever enters: SetCellFormula and SetCellValue are called nowhere, internal/report/xlsx.go writes every cell with SetCellStr, and no third-party workbook is parsed outside xlsx_test.go; the advisory lists no affected symbols, so govulncheck traces the whole package and reports paths through strings.TrimSpace and sort.Slice that are devirtualisation artefacts.

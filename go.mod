@@ -157,10 +157,10 @@ require (
 	github.com/mattn/go-runewidth v0.0.27 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/richardlehane/mscfb v1.0.7 // indirect
+	github.com/richardlehane/mscfb v1.0.9 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
-	github.com/xuri/efp v0.0.1 // indirect
+	github.com/xuri/efp v0.0.3-0.20260924042702-217b81952dec // indirect
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.49.0 // indirect
@@ -245,7 +245,28 @@ require github.com/pdfcpu/pdfcpu v0.14.0
 // existing formula element, which is the exact guarantee docs/security.md section 4.2's spreadsheet
 // row asks for. SetCellValue (type inference) and SetCellFormula are never called anywhere in this
 // codebase.
-require github.com/xuri/excelize/v2 v2.11.0
+//
+// v2.11.1 now (task THE-FIVE-NEW-ADVISORIES-GET-A-DECISION), and it is one bump that closes six
+// advisories govulncheck reached at symbol level in v2.11.0. Four were unexcused and red:
+// GO-2026-6674 (GetStyle on a negative fillId), -6676 (out-of-order column references), -6677
+// (integer overflow yielding an out-of-domain coordinate) and -6680 (empty mergeCell ref). Two were
+// the dated exceptions this repository had been carrying, -6684 and -6688, and they went with the
+// same bump, which is why .govulncheck-exceptions is empty of entries after it: the checker's third
+// direction refuses an exception for a finding govulncheck no longer reports, so the list cannot
+// outlive what it excuses.
+//
+// Upstream fixed each of the six only in a pseudo-version, between 2026-07-31 and 2026-09-15. This
+// tag is 2026-11-02, later than all of them, so one tagged release stands in for six pins to
+// untagged commits -- which is the whole reason the measurement was worth doing before choosing.
+// ADR 0024's order of preference decides the rest: a dated exception argues that a value never
+// arrives, and it is the instrument only when no fix exists.
+//
+// internal/report/xlsx.go does not change with it, measured and not assumed: the four writers it
+// calls (NewFile, SetSheetName, SetCellStr, WriteToBuffer) and CoordinatesToCellName keep their
+// signatures, and report's own suite passes uncached against the bump. Two of excelize's own
+// requirements came along, mscfb to v1.0.9 and efp to a 2026-09-24 pseudo-version, both pulled by
+// its go.mod rather than chosen here.
+require github.com/xuri/excelize/v2 v2.11.1
 
 // JS-SYNTAX-CHECK's own point: EDITOR-ADJUST (e78d7a0) shipped a module a stray backtick inside a
 // template-literal comment had invalidated, and every screen that imported it rendered blank -- the
