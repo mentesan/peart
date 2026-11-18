@@ -119,6 +119,13 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 
 	var userListHTML string
 	if err := browserrun.Run(ctx,
+		// The banner waited for above comes from the POST's own response; these rows come from the
+		// GET /users that _submitInvite fires after it (web/js/components/user-list.js, _load). Two
+		// requests, and between them the component shows peart-list-state state="loading" instead
+		// of the table, so reading here without waiting for the second one is a race the gate loses
+		// under contention -- measured, with the response delayed, in task
+		// THE-ROSTER-READ-WAITS-FOR-ITS-RELOAD's own report.
+		WaitForListReload("peart-user-list"),
 		chromedp.OuterHTML("peart-user-list", &userListHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read user list): %v", err)

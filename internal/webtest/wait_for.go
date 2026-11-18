@@ -91,3 +91,38 @@ func WaitFor(what, expr string) chromedp.Action {
 		return fmt.Errorf("webtest: waiting for %s gave up after %s: last seen %s", what, waitHelperLimit, last)
 	})
 }
+
+// WaitForListReload waits until the list component at selector has finished the reload a gesture
+// just started: no peart-list-state in its loading state anywhere inside it, and at least one row
+// rendered. It is the wait for the state a roster assertion reads, which is produced by the list
+// request, not by the response to the mutation that triggered it -- the two arrive separately, and
+// between them the component renders a loading placeholder instead of the table
+// (web/js/components/user-list.js's own _load sets _status = "loading" before awaiting).
+//
+// It waits for the effect and never for the value: "the reload finished with rows on screen", not
+// "the row I am about to assert is there". A wait written on the asserted value turns a product
+// defect into a deadline expiry and sends the next reader to instrument the page by hand, which is
+// what docs/browser-test-conventions.md's own "a espera é pelo efeito do gesto" section is about.
+// So a reload that completes without the expected account satisfies this and the assertion fails
+// showing the HTML, which is the outcome that is worth having.
+//
+// seen carries what tells the ways of failing apart: the peart-list-state's own state attribute when
+// one is present, how many rows are rendered, and every cell text that looks like an email address.
+// A reload still in flight is seen as state "loading" with no rows; a reload that landed without the
+// account is seen as the accounts it did bring. The row count is carried next to the emails and not
+// derived from them because a roster can render a row that holds no email at all -- user-list.js
+// gives each account a second row for its attribution record -- and "rows arrived, none of them the
+// one expected" has to read differently from "no rows arrived".
+func WaitForListReload(selector string) chromedp.Action {
+	return WaitFor(fmt.Sprintf("the %s roster to finish reloading", selector), fmt.Sprintf(`(() => {
+		const host = document.querySelector(%q);
+		if (!host) return { done: false, seen: { host: null } };
+		const placeholder = host.querySelector("peart-list-state");
+		const state = placeholder ? placeholder.getAttribute("state") : null;
+		const rows = Array.from(host.querySelectorAll("tbody tr"));
+		const emails = rows.flatMap(
+			(row) => Array.from(row.cells).map((cell) => cell.textContent.trim()).filter((text) => text.includes("@")),
+		);
+		return { done: state !== "loading" && rows.length > 0, seen: { state, rows: rows.length, emails } };
+	})()`, selector))
+}
