@@ -25,6 +25,12 @@ import (
 // has no writable route for that check to apply to. Flag parsing and process-level concerns live
 // here so both comparisons stay plain functions of their inputs, testable without a subprocess --
 // the same split cmdFsck and runFsck use.
+//
+// runNullableFormCheck runs over both specs, and that is the one of these that is not surface
+// specific: it reads no code and no database, only whether a document uses a keyword the version it
+// declares has removed. The portal's contract carries none today, which is a fact about today and
+// not a reason to leave it unchecked -- the ten in the internal spec also carried none once (task
+// THE-SPEC-SAYS-NULL-THE-WAY-3.1-SAYS-IT).
 func cmdSpecDiff(args []string) int {
 	fs := flag.NewFlagSet("spec-diff", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -56,7 +62,9 @@ func cmdSpecDiff(args []string) int {
 	writeln(os.Stdout, "portal surface:")
 	portalRouteCode := runSpecDiff(portal.AllRoutePatterns(), portalSpecRoutes, *strict, os.Stdout, os.Stderr)
 	nullCode := runNullabilityCheck(context.Background(), *specPath, *schemaMapPath, os.Stdout, os.Stderr)
-	if routeCode != 0 || portalRouteCode != 0 || nullCode != 0 {
+	formCode := runNullableFormCheck(*specPath, os.Stdout, os.Stderr)
+	portalFormCode := runNullableFormCheck(*portalSpecPath, os.Stdout, os.Stderr)
+	if routeCode != 0 || portalRouteCode != 0 || nullCode != 0 || formCode != 0 || portalFormCode != 0 {
 		return 1
 	}
 	return 0

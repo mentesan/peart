@@ -486,3 +486,247 @@ func TestRealSchemaMapHasNoBlockingDivergence(t *testing.T) {
 	}
 	t.Logf("schema-map coverage: %d of %d contract fields mapped", result.MappedFields, result.TotalFields)
 }
+
+// ---------------------------------------------------------------------------------------------
+// fieldNullable: the three forms that carry nullability, and the one that no longer does
+// ---------------------------------------------------------------------------------------------
+
+// TestFieldNullableReadsEveryFormThatCarriesIt is the table the three existing forms needed and did
+// not have, plus the two the 3.1 conversion introduced. The first three are behaviour that already
+// existed and must not regress; oneOf and anyOf are how a nullable $ref is spelled once "nullable"
+// is gone, since a reference cannot carry a type union of its own.
+func TestFieldNullableReadsEveryFormThatCarriesIt(t *testing.T) {
+	schemas := map[string]any{
+		"Status":        map[string]any{"type": "string", "enum": []any{"open", "closed"}},
+		"MaybeStatus":   map[string]any{"type": []any{"string", "null"}},
+		"Signature":     map[string]any{"type": "object"},
+		"DeepReference": map[string]any{"$ref": "#/components/schemas/MaybeStatus"},
+	}
+	ref := func(name string) map[string]any {
+		return map[string]any{"$ref": "#/components/schemas/" + name}
+	}
+
+	for _, tc := range []struct {
+		name string
+		def  any
+		want bool
+		why  string
+	}{
+		{
+			name: "type union including null", def: map[string]any{"type": []any{"string", "null"}},
+			want: true, why: "the 3.1 form for a typed field",
+		},
+		{
+			name: "plain type", def: map[string]any{"type": "string"},
+			want: false, why: "a single type that is not null",
+		},
+		{
+			name: "type that is only null", def: map[string]any{"type": "null"},
+			want: true, why: "the branch a oneOf union is built from",
+		},
+		{
+			name: "ref to a nullable schema", def: ref("MaybeStatus"),
+			want: true, why: "the target's own type union decides",
+		},
+		{
+			name: "ref to a non-nullable schema", def: ref("Status"),
+			want: false, why: "the target is a plain string",
+		},
+		{
+			name: "ref through a ref", def: ref("DeepReference"),
+			want: true, why: "resolution follows as far as the chain goes",
+		},
+		{
+			name: "allOf wrapping a nullable ref",
+			def:  map[string]any{"allOf": []any{ref("MaybeStatus")}},
+			want: true, why: "the single-branch wrapper pattern api/openapi.yaml uses for read-only refs",
+		},
+		{
+			name: "allOf wrapping a non-nullable ref",
+			def:  map[string]any{"allOf": []any{ref("Status")}},
+			want: false, why: "the wrapper adds nothing the target does not have",
+		},
+		{
+			name: "oneOf of a ref and null",
+			def:  map[string]any{"oneOf": []any{ref("Signature"), map[string]any{"type": "null"}}},
+			want: true, why: "GeneratedReport.signature's own converted form",
+		},
+		{
+			name: "anyOf of a ref and null",
+			def:  map[string]any{"anyOf": []any{ref("Signature"), map[string]any{"type": "null"}}},
+			want: true, why: "the same union written with the other keyword",
+		},
+		{
+			name: "oneOf with no null branch",
+			def:  map[string]any{"oneOf": []any{ref("Signature"), ref("Status")}},
+			want: false, why: "a choice between two non-null shapes is not nullable",
+		},
+		{
+			name: "the 3.0 nullable keyword alone",
+			def:  map[string]any{"type": "string", "nullable": true},
+			want: false,
+			why: "3.1 removed the keyword, so reading it here would be the one place in the codebase" +
+				" where it still means something; runNullableFormCheck refuses the document instead",
+		},
+		{
+			name: "not a mapping at all", def: "just a string",
+			want: false, why: "a node that is not an object carries no nullability",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := fieldNullable(schemas, tc.def); got != tc.want {
+				t.Errorf("fieldNullable = %t, want %t: %s", got, tc.want, tc.why)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// runNullableFormCheck: the refusal that keeps the eleventh from arriving
+// ---------------------------------------------------------------------------------------------
+
+func TestSpecDropsNullableKeyword(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		want    bool
+	}{
+		{"3.1.0", true},
+		{"3.1", true},
+		{"3.2.0", true},
+		{"4.0.0", true},
+		{"3.0.3", false},
+		{"3.0", false},
+		{"2.0", false},
+		{"", false},
+		{"not a version", false},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			if got := specDropsNullableKeyword(tc.version); got != tc.want {
+				t.Errorf("specDropsNullableKeyword(%q) = %t, want %t", tc.version, got, tc.want)
+			}
+		})
+	}
+}
+
+// writeSpecFile writes one fixture document and returns its path.
+func writeSpecFile(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "spec.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestRunNullableFormCheckRefusesTheKeywordInA31Document is the refusal in both directions, and the
+// third case is the one that says why the value is never read: "nullable: false" is as meaningless
+// under 3.1 as "nullable: true", and accepting it as if the key were absent would leave the reader
+// with a line that looks like a statement about the field and is not.
+func TestRunNullableFormCheckRefusesTheKeywordInA31Document(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		body     string
+		wantCode int
+		wantText string
+	}{
+		{
+			name: "nullable: true under a 3.1 header",
+			body: "openapi: 3.1.0\ncomponents:\n  schemas:\n    User:\n      properties:\n" +
+				"        last_login_at:\n          type: string\n          nullable: true\n",
+			wantCode: 1,
+			wantText: "components.schemas.User.properties.last_login_at",
+		},
+		{
+			name: "nullable: false under a 3.1 header",
+			body: "openapi: 3.1.0\ncomponents:\n  schemas:\n    User:\n      properties:\n" +
+				"        email:\n          type: string\n          nullable: false\n",
+			wantCode: 1,
+			wantText: "components.schemas.User.properties.email",
+		},
+		{
+			name: "the 3.1 form itself",
+			body: "openapi: 3.1.0\ncomponents:\n  schemas:\n    User:\n      properties:\n" +
+				"        last_login_at:\n          type: [string, \"null\"]\n",
+			wantCode: 0,
+			wantText: "uses the nullable keyword nowhere",
+		},
+		{
+			name: "the keyword in a 3.0 document, where it is still the right form",
+			body: "openapi: 3.0.3\ncomponents:\n  schemas:\n    User:\n      properties:\n" +
+				"        last_login_at:\n          type: string\n          nullable: true\n",
+			wantCode: 0,
+			wantText: "still has the nullable keyword",
+		},
+		{
+			name: "the keyword outside components, in an inline response schema",
+			body: "openapi: 3.1.0\npaths:\n  /things:\n    get:\n      responses:\n" +
+				"        \"200\":\n          content:\n            application/json:\n" +
+				"              schema:\n                type: string\n                nullable: true\n",
+			wantCode: 1,
+			wantText: "paths./things.get.responses.200.content.application/json.schema",
+		},
+		{
+			name: "prose naming a nullable column is not the keyword",
+			body: "openapi: 3.1.0\ncomponents:\n  schemas:\n    User:\n      properties:\n" +
+				"        operator:\n          type: [string, \"null\"]\n" +
+				"          description: Mirrors the nullable column it is read from.\n",
+			wantCode: 0,
+			wantText: "uses the nullable keyword nowhere",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := runNullableFormCheck(writeSpecFile(t, tc.body), &out, &errOut)
+			if code != tc.wantCode {
+				t.Errorf("code = %d, want %d. stdout=%q stderr=%q", code, tc.wantCode, out.String(), errOut.String())
+			}
+			combined := out.String() + errOut.String()
+			if !strings.Contains(combined, tc.wantText) {
+				t.Errorf("output does not mention %q:\n%s", tc.wantText, combined)
+			}
+		})
+	}
+}
+
+// TestRunNullableFormCheckSaysBothCorrectForms is the half of the message that is not the verdict.
+// A refusal that only says no costs the next reader the hour this task spent finding out that a
+// $ref cannot carry a type union and that an enum omitting null forbids it regardless.
+func TestRunNullableFormCheckSaysBothCorrectForms(t *testing.T) {
+	body := "openapi: 3.1.0\ncomponents:\n  schemas:\n    User:\n      properties:\n" +
+		"        thing:\n          nullable: true\n"
+	var out, errOut bytes.Buffer
+	if code := runNullableFormCheck(writeSpecFile(t, body), &out, &errOut); code != 1 {
+		t.Fatalf("code = %d, want 1", code)
+	}
+	for _, want := range []string{`type: [string, "null"]`, `oneOf: [{$ref: ...}, {type: "null"}]`, "enum"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("the refusal never mentions %q:\n%s", want, errOut.String())
+		}
+	}
+}
+
+// TestRunNullableFormCheckFailsClosedOnAnUnreadableSpec: a check that cannot read its input has not
+// found a clean document, and reporting zero findings would be the same output as a clean one.
+func TestRunNullableFormCheckFailsClosedOnAnUnreadableSpec(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := runNullableFormCheck(filepath.Join(t.TempDir(), "absent.yaml"), &out, &errOut); code != 1 {
+		t.Errorf("code = %d, want 1 for a spec that cannot be read", code)
+	}
+	if code := runNullableFormCheck(writeSpecFile(t, "openapi: 3.1.0\n\tbad: [indent\n"), &out, &errOut); code != 1 {
+		t.Errorf("code = %d, want 1 for a spec that cannot be parsed", code)
+	}
+}
+
+// TestRealSpecsUseTheFormTheirVersionDeclares runs the refusal against the two contracts this
+// repository publishes, which is the assertion the ten converted fields exist for.
+func TestRealSpecsUseTheFormTheirVersionDeclares(t *testing.T) {
+	for _, spec := range []string{"openapi.yaml", "openapi-portal.yaml"} {
+		t.Run(spec, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := runNullableFormCheck(filepath.Join("..", "..", "api", spec), &out, &errOut)
+			if code != 0 {
+				t.Errorf("api/%s still uses the 3.0 nullable keyword:\n%s", spec, errOut.String())
+			}
+		})
+	}
+}

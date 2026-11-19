@@ -102,6 +102,12 @@ mappings:
   # uses: deactivated_at is the one that has to stay nullable in both halves, because NULL is what
   # carries the meaning "no administrator withdrew access" (task THE-PORTAL-ROW-HAS-A-REASON-TO-SHOW).
   - { schema: PortalAccount, field: deactivated_at, table: user_account, column: deactivated_at }
+  # last_login_at joins it in task THE-SPEC-SAYS-NULL-THE-WAY-3.1-SAYS-IT, as the one of the ten
+  # converted fields whose source column is beyond argument: same name, same table, and the schema
+  # beside it is already mapped. Mapping one of them is what puts the 3.1 form under the gate rather
+  # than under human review alone -- take "null" out of its type and this check reports the
+  # divergence against a column that allows NULL.
+  - { schema: PortalAccount, field: last_login_at, table: user_account, column: last_login_at }
 
   # --- User / UserInput -> user_account -----------------------------------------------------------
   - { schema: User, field: role, table: user_account, column: role }

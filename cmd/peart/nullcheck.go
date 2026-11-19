@@ -161,6 +161,17 @@ func (r resolvedSchema) fieldRequired(field string) bool {
 // null: either its own type union includes "null", or, resolved through $ref or an
 // allOf-wrapped-$ref (api/openapi.yaml's pattern for a read-only field that is just a reference to
 // an enum, e.g. FindingSummary.verification_status), the schema it ultimately points at does.
+//
+// oneOf and anyOf are read the same way as allOf, and they are how a nullable $ref is spelled in
+// 3.1: a reference cannot carry a type union of its own, so "this object or null" is a two-branch
+// union with {"type": "null"} as the second branch (PortfolioDashboard.resume and
+// GeneratedReport.signature, converted in task THE-SPEC-SAYS-NULL-THE-WAY-3.1-SAYS-IT). For oneOf
+// and anyOf "one branch allows null" is exactly what nullability means; for allOf it is a
+// deliberate over-read of the single-branch wrapper pattern above, kept as it was.
+//
+// It does not read the 3.0 "nullable" keyword, and that is not an omission: nullableKeywordFindings
+// refuses the keyword outright in a document that declares 3.1, so there is no document in which
+// this function could see it and no second place where its meaning is decided.
 func fieldNullable(schemas map[string]any, def any) bool {
 	node, ok := def.(map[string]any)
 	if !ok {
@@ -173,7 +184,11 @@ func fieldNullable(schemas map[string]any, def any) bool {
 		target := schemas[refName(ref)]
 		return fieldNullable(schemas, target)
 	}
-	if branches, ok := node["allOf"].([]any); ok {
+	for _, keyword := range []string{"allOf", "oneOf", "anyOf"} {
+		branches, ok := node[keyword].([]any)
+		if !ok {
+			continue
+		}
 		for _, branch := range branches {
 			if fieldNullable(schemas, branch) {
 				return true
@@ -449,4 +464,121 @@ func runNullabilityCheck(ctx context.Context, specPath, schemaMapPath string, ou
 		return 1
 	}
 	return 0
+}
+
+// nullableKeywordDoc is the whole document, read generically: the refusal below has to reach a
+// "nullable" anywhere, including an inline schema under a path or a response, and not only the
+// named schemas under components.
+type nullableKeywordDoc struct {
+	OpenAPI string `yaml:"openapi"`
+	Root    any    `yaml:"-"`
+}
+
+// specDropsNullableKeyword reports whether version is an OpenAPI version that removed the 3.0
+// "nullable" keyword, which is every 3.1 and later. Parsed rather than compared as a string so that
+// 3.2 does not quietly stop being checked the day someone bumps the header.
+//
+// An unparseable or absent version is treated as not dropping it: this check exists to hold a
+// document to its own declared version, and inventing a version it does not declare would be
+// holding it to one nobody chose.
+func specDropsNullableKeyword(version string) bool {
+	var major, minor int
+	if n, err := fmt.Sscanf(strings.TrimSpace(version), "%d.%d", &major, &minor); n < 2 || err != nil {
+		return false
+	}
+	return major > 3 || (major == 3 && minor >= 1)
+}
+
+// nullableKeywordFindings walks node and returns the dotted path of every mapping that carries a
+// "nullable" key, sorted. The key's value is never read: "nullable: false" is as meaningless in 3.1
+// as "nullable: true" and misleads a reader in the same way, by looking like a statement about the
+// field when the version it is written for ignores it entirely.
+//
+// The path is reported whole -- components.schemas.PortalAccount.properties.last_login_at -- rather
+// than reduced to schema and field, because the walk is not limited to components.schemas and a
+// shortened form would have nothing to say about the places it is not.
+func nullableKeywordFindings(node any, path string, found *[]string) {
+	switch typed := node.(type) {
+	case map[string]any:
+		if _, ok := typed["nullable"]; ok {
+			*found = append(*found, path)
+		}
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			nullableKeywordFindings(typed[key], joinSpecPath(path, key), found)
+		}
+	case []any:
+		for i, item := range typed {
+			nullableKeywordFindings(item, fmt.Sprintf("%s[%d]", path, i), found)
+		}
+	}
+}
+
+func joinSpecPath(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
+
+// runNullableFormCheck holds specPath to the OpenAPI version it declares: in 3.1 the 3.0 "nullable"
+// keyword no longer exists, so a field marked with it is read as non-nullable by every 3.1 consumer
+// and by fieldNullable above. A generated client then types that field as never-null and receives
+// null from a server that is behaving correctly, which is a defect in the contract rather than in
+// either side of it.
+//
+// Ignoring the keyword is what let ten fields of api/openapi.yaml sit in the 3.0 form under a 3.1
+// header, with one of them beside a sibling already written the new way; refusing it is what keeps
+// the eleventh from arriving (task THE-SPEC-SAYS-NULL-THE-WAY-3.1-SAYS-IT). The message carries the
+// correct form, both of them, because a refusal that only says no costs the next person the hour
+// this one cost.
+//
+// Parsed and never grepped: api/openapi.yaml has a description whose prose names the nullable
+// column it mirrors, and a text search cannot tell that from the keyword.
+func runNullableFormCheck(specPath string, out, errOut io.Writer) int {
+	// G304 false positive: specPath is cmd/peart/specdiff.go's own -spec or -portal-spec CLI flag,
+	// process-startup only, the same provenance as loadSpecSchemas'.
+	data, err := os.ReadFile(specPath) //nolint:gosec
+	if err != nil {
+		writeln(errOut, fmt.Sprintf("spec-diff: read %s: %v", specPath, err))
+		return 1
+	}
+	var doc nullableKeywordDoc
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		writeln(errOut, fmt.Sprintf("spec-diff: parse %s: %v", specPath, err))
+		return 1
+	}
+	if err := yaml.Unmarshal(data, &doc.Root); err != nil {
+		writeln(errOut, fmt.Sprintf("spec-diff: parse %s: %v", specPath, err))
+		return 1
+	}
+	if !specDropsNullableKeyword(doc.OpenAPI) {
+		writeln(out, fmt.Sprintf("nullable-form: %s declares OpenAPI %q, which still has the nullable"+
+			" keyword; nothing to check", specPath, doc.OpenAPI))
+		return 0
+	}
+
+	var found []string
+	nullableKeywordFindings(doc.Root, "", &found)
+	sort.Strings(found)
+	if len(found) == 0 {
+		writeln(out, fmt.Sprintf("nullable-form: %s declares OpenAPI %s and uses the nullable keyword"+
+			" nowhere", specPath, doc.OpenAPI))
+		return 0
+	}
+
+	writeln(errOut, fmt.Sprintf("%s declares OpenAPI %s, which removed the 3.0 \"nullable\" keyword,"+
+		" but %d node(s) still carry it:", specPath, doc.OpenAPI, len(found)))
+	for _, path := range found {
+		writeln(errOut, "  "+path)
+	}
+	writeln(errOut, "  A 3.1 consumer ignores nullable and types the field as never-null. Declare null"+
+		" in the type instead: type: [string, \"null\"] for a typed field, and, where the field is a"+
+		" $ref that cannot carry a type, oneOf: [{$ref: ...}, {type: \"null\"}]. An enum needs null"+
+		" among its own values too, or the union still forbids it.")
+	return 1
 }
