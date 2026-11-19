@@ -1503,6 +1503,9 @@ export function replaceClientContacts(clientId, contacts) {
  * @property {string} display_name
  * @property {boolean} is_active false means access is revoked, on the next request rather than the next login
  * @property {boolean} totp_enabled optional for a client account, so false is a fact and not a defect
+ * @property {?string} deactivated_at When an administrator withdrew access, null when none has.
+ *   Not is_active, which is also false for an account invited and never redeemed. Null means no
+ *   withdrawal is on record, which a revocation older than the audit retention window also produces.
  * @property {?string} last_login_at null while the invite has never been redeemed
  */
 

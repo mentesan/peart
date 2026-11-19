@@ -46,18 +46,27 @@ func RegisterPortalAccountRoutes(r *Router, st *store.Store, portalPublicURL str
 // auth.Account or store.PortalCredential -- the point being that there is no path from a secret to
 // this type for a future edit to take by mistake.
 type portalAccountResponse struct {
-	ID          string  `json:"id"`
-	Email       string  `json:"email"`
-	DisplayName string  `json:"display_name"`
-	IsActive    bool    `json:"is_active"`
-	TOTPEnabled bool    `json:"totp_enabled"`
-	LastLoginAt *string `json:"last_login_at"`
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	IsActive    bool   `json:"is_active"`
+	TOTPEnabled bool   `json:"totp_enabled"`
+	// DeactivatedAt answers the question is_active cannot: whether an administrator withdrew this
+	// client's access, as opposed to the account having been invited and never enrolled. Both of
+	// those read is_active = false. It is a date and not credential material, so it does not touch
+	// the rule above about what this type may carry.
+	DeactivatedAt *string `json:"deactivated_at"`
+	LastLoginAt   *string `json:"last_login_at"`
 }
 
 func newPortalAccountResponse(a store.PortalAccount) portalAccountResponse {
 	out := portalAccountResponse{
 		ID: a.ID, Email: a.Email, DisplayName: a.DisplayName,
 		IsActive: a.IsActive, TOTPEnabled: a.TOTPEnabled,
+	}
+	if a.DeactivatedAt != nil {
+		s := a.DeactivatedAt.Format(time.RFC3339)
+		out.DeactivatedAt = &s
 	}
 	if a.LastLoginAt != nil {
 		s := a.LastLoginAt.Format(time.RFC3339)

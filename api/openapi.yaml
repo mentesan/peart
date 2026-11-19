@@ -4000,7 +4000,7 @@ components:
         credential material. The server builds it from a store type that cannot hold a password hash
         or a TOTP secret at all, so there is no path from a secret to this response for a future
         edit to take by mistake.
-      required: [id, email, display_name, is_active, totp_enabled, last_login_at]
+      required: [id, email, display_name, is_active, totp_enabled, deactivated_at, last_login_at]
       properties:
         id: { type: string }
         email: { type: string, format: email }
@@ -4013,6 +4013,19 @@ components:
           description: |
             Whether this client enrolled a second factor. Optional for client accounts (mandatory
             only for internal ones), so false is a fact about the account and not a defect.
+        deactivated_at:
+          type: [string, "null"]
+          format: date-time
+          readOnly: true
+          description: >
+            When an administrator withdrew this client's access, or null when none has. It answers
+            why the account cannot sign in, never whether it can: is_active = false is also what an
+            invited account that has never been redeemed looks like, and the two are the same row
+            apart from this field. Null is therefore not a promise that access was never withdrawn,
+            only that no withdrawal is on record: a revocation older than the audit retention
+            window left nothing to recover, and reads as an unredeemed invite until the account is
+            revoked again. Written by the revocation, with the same instant as that write, and
+            cleared by the restore.
         last_login_at:
           type: string
           format: date-time

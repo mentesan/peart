@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"reflect"
@@ -603,5 +604,276 @@ VALUES ('rev1','find1', 1, '{"mappings":[{"taxonomy":"cwe","code":"602","label":
 	if snapshotAfter != snapshotBefore || hashAfter != hashBefore {
 		t.Errorf("published revision changed: snapshot %q -> %q, hash %q -> %q; a revision is immutable "+
 			"(ADR 0006) and keeps the form it was published with", snapshotBefore, snapshotAfter, hashBefore, hashAfter)
+	}
+}
+
+// portalBackfillMigration is the one under test in the two cases below, named once so neither can
+// drift onto a different file.
+const portalBackfillMigration = "0034_portal_account_deactivated_at_backfill.sql"
+
+// applyMigrationsBefore applies every embedded migration up to, but not including, target, through
+// the same applyFile the real runner uses, and hands back a connection sitting on that schema. The
+// fixture a backfill test needs has to be written against the schema as it stood the moment before
+// the migration ran, which is the only moment the backfill is about.
+func applyMigrationsBefore(ctx context.Context, t *testing.T, db *sql.DB, target string) *sql.Conn {
+	t.Helper()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("Conn: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, conn) })
+
+	names, err := embeddedNames()
+	if err != nil {
+		t.Fatalf("embeddedNames: %v", err)
+	}
+	found := false
+	for _, name := range names {
+		if name == target {
+			found = true
+			break
+		}
+		raw, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if err := applyFile(ctx, conn, name, string(raw)); err != nil {
+			t.Fatalf("apply %s: %v", name, err)
+		}
+	}
+	if !found {
+		t.Fatalf("%s is not among the embedded migrations: this test would otherwise apply the whole"+
+			" set and then assert about a migration that never ran", target)
+	}
+	return conn
+}
+
+// snapshotAccountRow renders one user_account row, every column of it, as text. SELECT * on purpose:
+// a test that names the columns it compares cannot notice the migration writing to one it forgot to
+// name, and "this row is untouched" is a claim about all of them.
+func snapshotAccountRow(t *testing.T, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, id string) string {
+	t.Helper()
+	rows, err := q.QueryContext(context.Background(), `SELECT * FROM user_account WHERE id = ?`, id)
+	if err != nil {
+		t.Fatalf("snapshot %s: %v", id, err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Fatalf("close snapshot rows: %v", err)
+		}
+	}()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("snapshot columns: %v", err)
+	}
+	if !rows.Next() {
+		t.Fatalf("snapshot %s: no such row", id)
+	}
+	cells := make([]sql.NullString, len(cols))
+	targets := make([]any, len(cols))
+	for i := range cells {
+		targets[i] = &cells[i]
+	}
+	if err := rows.Scan(targets...); err != nil {
+		t.Fatalf("snapshot scan %s: %v", id, err)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("snapshot rows %s: %v", id, err)
+	}
+	var b strings.Builder
+	for i, name := range cols {
+		if cells[i].Valid {
+			fmt.Fprintf(&b, "%s=%q ", name, cells[i].String)
+			continue
+		}
+		fmt.Fprintf(&b, "%s=NULL ", name)
+	}
+	return b.String()
+}
+
+// portalBackfillFixture is the population the two cases below share, written straight to SQL because
+// the point is the row as it stood before the migration, not a row the store's own writers would
+// produce today.
+//
+// Two of these rows are impossible in production and are here on purpose, each one to make a clause
+// of the migration falsifiable. An internal account can never be the subject of
+// account.portal_deactivated, and an event of that action can never carry subject_type 'client'; if
+// no row exercised those clauses, removing either from the UPDATE would change nothing and the
+// clause would be decoration this suite could not tell from protection.
+const portalBackfillFixture = `
+INSERT INTO client (id, legal_name, display_name, created_at, updated_at)
+VALUES ('cli1','Acme S.A.','Acme','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+
+-- Invited and never redeemed: nobody withdrew anything, and no event names it.
+INSERT INTO user_account
+  (id, kind, client_id, email, display_name, password_hash, is_active, created_at, updated_at)
+VALUES
+  ('c-invited','client','cli1','invited@acme.example','Invited','x',0,
+   '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+
+-- Revoked, restored, revoked again. The column describes the withdrawal still in force, so the
+-- later of the two deactivations wins and the reactivation between them is not the answer.
+INSERT INTO user_account
+  (id, kind, client_id, email, display_name, password_hash, is_active, created_at, updated_at)
+VALUES
+  ('c-revoked','client','cli1','revoked@acme.example','Revoked','x',0,
+   '2026-01-01T00:00:00Z','2026-05-01T00:00:00Z');
+
+-- Revoked long ago; the audit retention window has since passed over the event. Mechanically the
+-- same case as c-invited, and that is the admitted limit of this backfill rather than an oversight.
+INSERT INTO user_account
+  (id, kind, client_id, email, display_name, password_hash, is_active, created_at, updated_at)
+VALUES
+  ('c-forgotten','client','cli1','forgotten@acme.example','Forgotten','x',0,
+   '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+
+-- Revoked once and restored: its event is real and its access is granted now, so stamping it would
+-- state the opposite of the truth.
+INSERT INTO user_account
+  (id, kind, client_id, email, display_name, password_hash, is_active, totp_enabled,
+   created_at, updated_at)
+VALUES
+  ('c-restored','client','cli1','restored@acme.example','Restored','x',1,1,
+   '2026-01-01T00:00:00Z','2026-06-01T00:00:00Z');
+
+-- Already stamped by the revocation path itself, which is the only authority on rows it touched.
+INSERT INTO user_account
+  (id, kind, client_id, email, display_name, password_hash, is_active, deactivated_at,
+   created_at, updated_at)
+VALUES
+  ('c-already','client','cli1','already@acme.example','Already','x',0,'2026-09-09T09:09:09Z',
+   '2026-01-01T00:00:00Z','2026-09-09T09:09:09Z');
+
+-- Internal, inactive, and named by an event it could never be the subject of. Only kind = 'client'
+-- keeps the migration off it.
+INSERT INTO user_account
+  (id, kind, role, email, display_name, password_hash, is_active, created_at, updated_at)
+VALUES
+  ('i-internal','internal','pentester','internal@peart.example','Internal','x',0,
+   '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+
+INSERT INTO audit_event (id, occurred_at, surface, action, subject_type, subject_id)
+VALUES
+  ('ev1','2026-03-01T10:00:00Z','internal','account.portal_deactivated','user_account','c-revoked'),
+  ('ev2','2026-04-01T10:00:00Z','internal','account.portal_reactivated','user_account','c-revoked'),
+  ('ev3','2026-05-01T10:00:00Z','internal','account.portal_deactivated','user_account','c-revoked'),
+  ('ev4','2026-02-02T10:00:00Z','internal','account.portal_deactivated','user_account','c-restored'),
+  ('ev5','2026-02-03T10:00:00Z','internal','account.portal_deactivated','user_account','i-internal'),
+  ('ev6','2026-02-04T10:00:00Z','internal','account.portal_deactivated','client','c-invited'),
+  ('ev7','2026-07-07T07:07:07Z','internal','account.portal_deactivated','user_account','c-already');
+`
+
+// TestMigrateBackfillsPortalDeactivatedAtFromTheAuditTrail is the recovery doing its one job. Every
+// portal account revoked before this migration is byte for byte an unredeemed invite, and the
+// screen that has to label them cannot. The trail recorded the act, so the value is recovered and
+// not inferred, which is the distinction migration 0033 drew when it refused to derive the same
+// fact from a live token or from totp_enabled.
+func TestMigrateBackfillsPortalDeactivatedAtFromTheAuditTrail(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	conn := applyMigrationsBefore(ctx, t, db, portalBackfillMigration)
+	if _, err := conn.ExecContext(ctx, portalBackfillFixture); err != nil {
+		t.Fatalf("fixture: %v", err)
+	}
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	for _, tc := range []struct {
+		id   string
+		want sql.NullString
+		why  string
+	}{
+		{
+			id:  "c-invited",
+			why: "an invited account has had nothing withdrawn, and no event names it as a user_account",
+		},
+		{
+			id:   "c-revoked",
+			want: sql.NullString{Valid: true, String: "2026-05-01T10:00:00Z"},
+			why:  "the later of its two deactivations is the withdrawal still in force",
+		},
+		{
+			id:  "c-forgotten",
+			why: "retention removed the event, and an invented instant is worse than an absent one",
+		},
+		{
+			id:  "c-restored",
+			why: "its access is granted now, so the old event does not describe its state",
+		},
+		{
+			id:   "c-already",
+			want: sql.NullString{Valid: true, String: "2026-09-09T09:09:09Z"},
+			why:  "the revocation path wrote this value and is the only authority on rows it touched",
+		},
+		{
+			id:  "i-internal",
+			why: "internal accounts belong to migration 0033 and DeactivateAccount, not to this one",
+		},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			var got sql.NullString
+			if err := db.QueryRowContext(ctx,
+				`SELECT deactivated_at FROM user_account WHERE id = ?`, tc.id,
+			).Scan(&got); err != nil {
+				t.Fatalf("read %s: %v", tc.id, err)
+			}
+			if got != tc.want {
+				t.Errorf("deactivated_at = %v, want %v: %s", describeNullString(got), describeNullString(tc.want), tc.why)
+			}
+		})
+	}
+}
+
+func describeNullString(v sql.NullString) string {
+	if !v.Valid {
+		return "NULL"
+	}
+	return fmt.Sprintf("%q", v.String)
+}
+
+// TestMigratePortalBackfillLeavesOtherPopulationsUntouched is the other half, and it is a separate
+// case because "wrote the right value" and "wrote nothing anywhere else" fail differently. A
+// backfill is a blind UPDATE over an installation nobody can inspect afterwards, so the rows it
+// must not reach are compared whole, every column, before and after.
+func TestMigratePortalBackfillLeavesOtherPopulationsUntouched(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	conn := applyMigrationsBefore(ctx, t, db, portalBackfillMigration)
+	if _, err := conn.ExecContext(ctx, portalBackfillFixture); err != nil {
+		t.Fatalf("fixture: %v", err)
+	}
+
+	untouched := []string{"i-internal", "c-restored", "c-already", "c-invited"}
+	before := map[string]string{}
+	for _, id := range untouched {
+		before[id] = snapshotAccountRow(t, conn, id)
+	}
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	for _, id := range untouched {
+		if after := snapshotAccountRow(t, db, id); after != before[id] {
+			t.Errorf("the migration changed %s.\n before: %s\n  after: %s", id, before[id], after)
+		}
 	}
 }

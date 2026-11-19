@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/mentesan/peart/internal/store"
 )
@@ -105,15 +106,18 @@ func TestPortalAccountListingCarriesNothingBeyondItsContract(t *testing.T) {
 		t.Fatalf("want one item to inspect, got %d", len(raw.Items))
 	}
 
+	// deactivated_at joined this list in task THE-PORTAL-ROW-HAS-A-REASON-TO-SHOW, deliberately and
+	// not by widening the test to fit: it is a date and carries no credential material, which is the
+	// question this allowlist exists to make somebody answer out loud.
 	allowed := map[string]bool{
 		"id": true, "email": true, "display_name": true,
-		"is_active": true, "totp_enabled": true, "last_login_at": true,
+		"is_active": true, "totp_enabled": true, "deactivated_at": true, "last_login_at": true,
 	}
 	for field := range raw.Items[0] {
 		if !allowed[field] {
 			t.Errorf("the listing carries %q, which is not in this response's contract; a portal account"+
-				" response may only carry the six allowed fields, and anything else has to be added here"+
-				" deliberately after somebody decides it is safe to publish", field)
+				" response may only carry the allowed fields above, and anything else has to be added"+
+				" there deliberately after somebody decides it is safe to publish", field)
 		}
 	}
 	for field := range allowed {
@@ -344,4 +348,72 @@ func TestInvitingAPortalAccountRefusesWhatItCannotHonour(t *testing.T) {
 
 func hasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
+}
+
+// TestPortalAccountJSONSaysWhyAccessIsGone is the field crossing the wire in both states, read off
+// the raw JSON rather than off the decoded struct: the contract is that the key is always present
+// and null when there is no date, the same shape GET /users already publishes, and a struct with an
+// omitempty tag would decode identically while sending a different document.
+func TestPortalAccountJSONSaysWhyAccessIsGone(t *testing.T) {
+	st := newTestStore(t)
+	mux := newPortalAccountTestMux(t, st, "https://internal.test", "https://portal.test")
+	admin := adminActor()
+	client := mustCreateTestClient(t, st)
+	invited := mustInvite(t, mux, admin, client.ID, "ana@acme.example", "Ana Lima")
+	path := "/clients/" + client.ID + "/portal-accounts/" + invited.Account.ID
+
+	readField := func(t *testing.T) string {
+		t.Helper()
+		rec := doRequest(t, mux, http.MethodGet, "/clients/"+client.ID+"/portal-accounts", &admin, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("listing status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		var raw struct {
+			Items []map[string]json.RawMessage `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("decode listing: %v", err)
+		}
+		if len(raw.Items) != 1 {
+			t.Fatalf("want one item to inspect, got %d", len(raw.Items))
+		}
+		value, ok := raw.Items[0]["deactivated_at"]
+		if !ok {
+			t.Fatal("the listing has no deactivated_at key at all: the contract has it always present")
+		}
+		return string(value)
+	}
+
+	if got := readField(t); got != "null" {
+		t.Errorf("an invited account publishes deactivated_at = %s, want null: nobody withdrew its"+
+			" access, and is_active false here means the invite was never redeemed", got)
+	}
+
+	off := false
+	rec := doRequest(t, mux, http.MethodPatch, path, &admin, patchPortalAccountBody{IsActive: &off})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("deactivate status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeBody[portalAccountResponse](t, rec); got.DeactivatedAt == nil {
+		t.Error("the PATCH response does not carry deactivated_at after revoking")
+	}
+	withdrawn := readField(t)
+	if withdrawn == "null" {
+		t.Fatal("a revoked account still publishes deactivated_at = null: the screen cannot tell it" +
+			" apart from an unredeemed invite")
+	}
+	var stamp time.Time
+	if err := json.Unmarshal([]byte(withdrawn), &stamp); err != nil {
+		t.Errorf("deactivated_at = %s is not an RFC3339 instant: %v", withdrawn, err)
+	}
+
+	on := true
+	rec = doRequest(t, mux, http.MethodPatch, path, &admin, patchPortalAccountBody{IsActive: &on})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("activate status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := readField(t); got != "null" {
+		t.Errorf("deactivated_at = %s after the restore, want null: the value outlived the access it"+
+			" describes", got)
+	}
 }

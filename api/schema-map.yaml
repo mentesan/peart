@@ -97,6 +97,12 @@ mappings:
   - { schema: AssetInput, field: scope_text, table: asset, column: scope_text }
   - { schema: AssetInput, field: position, table: asset, column: position }
 
+  # --- PortalAccount -> user_account --------------------------------------------------------------
+  # Only the field whose nullability is load-bearing, the same partial shape EngagementMember above
+  # uses: deactivated_at is the one that has to stay nullable in both halves, because NULL is what
+  # carries the meaning "no administrator withdrew access" (task THE-PORTAL-ROW-HAS-A-REASON-TO-SHOW).
+  - { schema: PortalAccount, field: deactivated_at, table: user_account, column: deactivated_at }
+
   # --- User / UserInput -> user_account -----------------------------------------------------------
   - { schema: User, field: role, table: user_account, column: role }
   - { schema: User, field: client_id, table: user_account, column: client_id }

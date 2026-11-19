@@ -13,38 +13,47 @@ import (
 )
 
 // PortalAccount is one client's portal account as the client screen needs to see it, and nothing
-// else: the five facts granting and revoking access turn on. It is deliberately neither
+// else: the facts granting and revoking access turn on. It is deliberately neither
 // auth.Account -- which carries role and is internal-shaped -- nor PortalCredential, which carries
 // password_hash and totp_secret_enc. A listing type that could hold a secret is one careless
 // refactor away from serialising one, so this one cannot hold them at all (task
-// CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE, contract 3).
+// CLIENT-PORTAL-ACCESS-HAS-A-LIFECYCLE, contract 3). A date is not credential material and does not
+// weaken that rule, which is why DeactivatedAt may live here.
 type PortalAccount struct {
 	ID          string
 	Email       string
 	DisplayName string
 	IsActive    bool
 	TOTPEnabled bool
-	LastLoginAt *time.Time
+	// DeactivatedAt answers what IsActive cannot: whether an administrator withdrew this account's
+	// access, as opposed to the account having been invited and never enrolled. Both read
+	// is_active = 0, and before this column nothing stored told them apart (ADR 0025 for the
+	// internal half of the same problem).
+	DeactivatedAt *time.Time
+	LastLoginAt   *time.Time
 }
 
-// portalAccountColumns is the one place the five fields are named, shared by the list and the
+// portalAccountColumns is the one place these columns are named, shared by the list and the
 // single-row read so the two cannot drift into disagreeing about what a portal account is.
-const portalAccountColumns = `id, email, display_name, is_active, totp_enabled, last_login_at`
+const portalAccountColumns = `id, email, display_name, is_active, totp_enabled, deactivated_at, last_login_at`
 
 func scanPortalAccount(scan func(...any) error) (PortalAccount, error) {
 	var (
-		a           PortalAccount
-		lastLoginAt sql.NullString
+		a             PortalAccount
+		deactivatedAt sql.NullString
+		lastLoginAt   sql.NullString
 	)
-	if err := scan(&a.ID, &a.Email, &a.DisplayName, &a.IsActive, &a.TOTPEnabled, &lastLoginAt); err != nil {
+	if err := scan(
+		&a.ID, &a.Email, &a.DisplayName, &a.IsActive, &a.TOTPEnabled, &deactivatedAt, &lastLoginAt,
+	); err != nil {
 		return PortalAccount{}, err
 	}
-	if lastLoginAt.Valid {
-		t, err := time.Parse(time.RFC3339, lastLoginAt.String)
-		if err != nil {
-			return PortalAccount{}, fmt.Errorf("parse last_login_at: %w", err)
-		}
-		a.LastLoginAt = &t
+	var err error
+	if a.DeactivatedAt, err = parseNullableTime(deactivatedAt); err != nil {
+		return PortalAccount{}, fmt.Errorf("parse deactivated_at: %w", err)
+	}
+	if a.LastLoginAt, err = parseNullableTime(lastLoginAt); err != nil {
+		return PortalAccount{}, fmt.Errorf("parse last_login_at: %w", err)
 	}
 	return a, nil
 }
@@ -113,14 +122,27 @@ func (s *Store) GetPortalAccount(ctx context.Context, clientID, userID string) (
 // DeactivateAccount's own record, which labels itself surface cli / actor system even when a PATCH
 // over HTTP is what called it. For revoking a client's access to their own findings, who revoked it
 // is the point of writing it down at all.
+//
+// deactivated_at travels in the same statement as is_active, and that is the point rather than a
+// convenience: the two must never disagree about whether access was withdrawn, and a second write
+// is a second chance for them to. Deactivating stamps it with the same instant updated_at gets --
+// one time.Now per call, so the row cannot claim it was changed at one moment and revoked at
+// another -- and reactivating clears it, so the value never outlives the access it describes. That
+// is migration 0033's rule, now obeyed on the client side of the same table too.
 func (s *Store) SetPortalAccountActive(ctx context.Context, clientID, userID, actorUserID string, active bool) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 
+		// nil, not the empty string: the column means "no administrator has withdrawn access" by
+		// being NULL, and "" would be a value that every later reader would have to special-case.
+		var deactivatedAt any
+		if !active {
+			deactivatedAt = formatTime(now)
+		}
 		res, err := tx.ExecContext(ctx, `
-			UPDATE user_account SET is_active = ?, updated_at = ?
+			UPDATE user_account SET is_active = ?, deactivated_at = ?, updated_at = ?
 			WHERE id = ? AND client_id = ? AND kind = 'client'`,
-			active, formatTime(now), userID, clientID,
+			active, deactivatedAt, formatTime(now), userID, clientID,
 		)
 		if err != nil {
 			return fmt.Errorf("update is_active: %w", err)

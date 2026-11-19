@@ -4,9 +4,11 @@ package store
 
 import (
 	"context"
-	"github.com/mentesan/peart/internal/domain"
+	"database/sql"
 	"testing"
 	"time"
+
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // mustInvitePortalAccount creates one portal account for clientID and returns its id. The token
@@ -248,5 +250,124 @@ func TestSetPortalAccountActiveAuditsWhoRevoked(t *testing.T) {
 		if surface != string(AuditSurfaceInternal) {
 			t.Errorf("%s recorded surface %q, want %q", tc.action, surface, AuditSurfaceInternal)
 		}
+	}
+}
+
+// portalRowTimes is what the account row itself says, read past the store's own types. These tests
+// assert on the column rather than on what the function returned, because a mapper that invents the
+// value and a column that holds it look identical from the Go side.
+type portalRowTimes struct {
+	deactivatedAt sql.NullString
+	updatedAt     sql.NullString
+}
+
+func readPortalRowTimes(t *testing.T, s *Store, userID string) portalRowTimes {
+	t.Helper()
+	var got portalRowTimes
+	if err := s.db.QueryRowContext(context.Background(),
+		`SELECT deactivated_at, updated_at FROM user_account WHERE id = ?`, userID,
+	).Scan(&got.deactivatedAt, &got.updatedAt); err != nil {
+		t.Fatalf("read user_account row %s: %v", userID, err)
+	}
+	return got
+}
+
+// TestSetPortalAccountActiveStampsTheWithdrawalWithItsOwnInstant is the column doing the one job it
+// exists for. An invited account and a revoked one are both is_active = 0, and until this write
+// nothing stored told them apart; the screen that has to label them was reading a fact that was
+// never recorded.
+//
+// The instant is asserted equal to updated_at rather than merely non-null, because the two come
+// from one time.Now in the same statement. A second clock reading would be a row claiming it was
+// changed at one moment and revoked at another, which is a difference nobody could later explain.
+func TestSetPortalAccountActiveStampsTheWithdrawalWithItsOwnInstant(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	admin := mustCreateActiveAccount(t, s, "admin@peart.example", domain.UserRoleAdmin)
+	id := mustInvitePortalAccount(t, s, c.ID, "ana@acme.example", "Ana", "tok-1")
+
+	if invited := readPortalRowTimes(t, s, id); invited.deactivatedAt.Valid {
+		t.Fatalf("a freshly invited account already carries deactivated_at = %q: nobody has withdrawn"+
+			" anything from it", invited.deactivatedAt.String)
+	}
+
+	if err := s.SetPortalAccountActive(ctx, c.ID, id, admin, false); err != nil {
+		t.Fatalf("SetPortalAccountActive(false): %v", err)
+	}
+
+	revoked := readPortalRowTimes(t, s, id)
+	if !revoked.deactivatedAt.Valid {
+		t.Fatal("revoking left deactivated_at null: the row is now byte for byte an unredeemed invite")
+	}
+	if revoked.deactivatedAt.String != revoked.updatedAt.String {
+		t.Errorf("deactivated_at = %q but updated_at = %q: both come from one time.Now in the same"+
+			" statement, and a row that disagrees with itself about when access was withdrawn cannot"+
+			" be explained later", revoked.deactivatedAt.String, revoked.updatedAt.String)
+	}
+
+	got, err := s.GetPortalAccount(ctx, c.ID, id)
+	if err != nil {
+		t.Fatalf("GetPortalAccount: %v", err)
+	}
+	if got.DeactivatedAt == nil {
+		t.Fatal("GetPortalAccount dropped deactivated_at: the column is set and the read does not carry it")
+	}
+	if carried := formatTime(*got.DeactivatedAt); carried != revoked.deactivatedAt.String {
+		t.Errorf("GetPortalAccount carried deactivated_at = %q, the row holds %q",
+			carried, revoked.deactivatedAt.String)
+	}
+
+	if err := s.SetPortalAccountActive(ctx, c.ID, id, admin, true); err != nil {
+		t.Fatalf("SetPortalAccountActive(true): %v", err)
+	}
+
+	if restored := readPortalRowTimes(t, s, id); restored.deactivatedAt.Valid {
+		t.Errorf("restoring left deactivated_at = %q: the value outlived the access it describes, and"+
+			" the account now reads as withdrawn while it can sign in", restored.deactivatedAt.String)
+	}
+	got, err = s.GetPortalAccount(ctx, c.ID, id)
+	if err != nil {
+		t.Fatalf("GetPortalAccount after restore: %v", err)
+	}
+	if got.DeactivatedAt != nil {
+		t.Errorf("GetPortalAccount still carries deactivated_at = %s after the restore", got.DeactivatedAt)
+	}
+}
+
+// TestListPortalAccountsTellsWithdrawnFromNeverRedeemed is the listing answering the question the
+// screen asks. Two accounts under one client, both is_active = false, differing in nothing a reader
+// can see except this column: that is the whole point, and a listing that dropped the field would
+// hand the screen two rows it has no way to label differently.
+func TestListPortalAccountsTellsWithdrawnFromNeverRedeemed(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	admin := mustCreateActiveAccount(t, s, "admin@peart.example", domain.UserRoleAdmin)
+	invited := mustInvitePortalAccount(t, s, c.ID, "ana@acme.example", "Ana", "tok-1")
+	withdrawn := mustInvitePortalAccount(t, s, c.ID, "bruno@acme.example", "Bruno", "tok-2")
+
+	if err := s.SetPortalAccountActive(ctx, c.ID, withdrawn, admin, false); err != nil {
+		t.Fatalf("SetPortalAccountActive(false): %v", err)
+	}
+
+	accounts, err := s.ListPortalAccounts(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("ListPortalAccounts: %v", err)
+	}
+	byID := map[string]PortalAccount{}
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	if len(byID) != 2 {
+		t.Fatalf("ListPortalAccounts returned %d accounts, want 2", len(byID))
+	}
+	if a := byID[invited]; a.IsActive || a.DeactivatedAt != nil {
+		t.Errorf("the never-redeemed account reads is_active=%t deactivated_at=%s, want false and null",
+			a.IsActive, a.DeactivatedAt)
+	}
+	if a := byID[withdrawn]; a.IsActive || a.DeactivatedAt == nil {
+		t.Errorf("the withdrawn account reads is_active=%t deactivated_at=%s, want false and a date",
+			a.IsActive, a.DeactivatedAt)
 	}
 }

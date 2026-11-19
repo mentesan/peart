@@ -500,9 +500,23 @@ derivar de `account_enrollment_token` ou de `totp_enabled` não funciona estão 
 
 Reativar é inscrever de novo: não existe verbo de reativação, a rota `PATCH /users/{userId}` recusa
 `is_active: true` em texto, e limpar `deactivated_at` na conclusão da inscrição é o que impede a
-coluna de sobreviver ao acesso que descreve. Conta de portal não entra: a `DeactivateAccount` é
-`kind = 'internal'`, e a `SetPortalAccountActive` tem a sua própria revogação com reativação por
-botão, então `deactivated_at` permanece nulo para elas.
+coluna de sobreviver ao acesso que descreve.
+
+**Conta de portal usa a mesma coluna (migração 0034).** A `DeactivateAccount` continua sendo
+`kind = 'internal'`, mas a `SetPortalAccountActive` passou a gravar `deactivated_at` no mesmo
+`UPDATE` que zera `is_active`, com o mesmo instante do `updated_at` daquela escrita, e a limpá-la na
+restauração. A razão é a mesma do lado interno: `is_active = 0` numa conta de cliente quer dizer
+"convidada e ainda não inscrita" ou "um administrador retirou o acesso", e nada gravado distinguia
+as duas. A diferença de política entre as superfícies permanece, e é só sobre o caminho de volta: o
+acesso interno volta por inscrição, o do cliente volta por botão, porque engajamento com ponta
+solta é ordinário e não excepcional.
+
+O preenchimento retroativo das contas revogadas antes da 0034 lê o evento de auditoria
+`account.portal_deactivated`, o mais recente de cada conta. Isso não contradiz a recusa de derivação
+registrada na 0033: token vivo e `totp_enabled` são estado, e estado não diz o que aconteceu,
+enquanto o evento é o registro do ato. A trilha tem retenção, então revogação mais antiga que a
+janela não deixou o que ler e a conta permanece nula, que é o mesmo valor que a 0033 define como
+"não registrado"; na tela ela lê como convite não resgatado até que alguém a revogue de novo.
 
 **Plano de execução: técnicas e metodologias (migrações 0017, 0018, 0019, 0026 e 0027).**
 `technique` guarda a espinha congelada de um procedimento de teste — `external_id`, título,
