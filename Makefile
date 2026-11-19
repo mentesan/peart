@@ -227,10 +227,18 @@ TEST_VERBOSE ?=
 #
 # What is searched is the short-option bundle alone, never MAKEFLAGS as a whole, because a long
 # option and a command-line variable both carry letters of their own: ` --no-print-directory` has
-# an n in it and is not a dry run. On GNU Make 3.81 that bundle appears in two shapes, both
-# measured: bare as the first word when no long option is present (`n`, `sn`), and dash-prefixed
-# as its own word when one is (` --no-print-directory -sn`). A variable assignment is excluded by
-# its own '=' and a long option by its second dash.
+# an n in it and is not a dry run. Two shapes are read, and both were measured on GNU Make 3.81
+# and on no other version: bare as the first word when no long option is present (`n`, `sn`), and
+# dash-prefixed as its own word when one is (` --no-print-directory -sn`). A variable assignment is
+# excluded by its own '=' and a long option by its second dash.
+#
+# "On 3.81" is the whole of what is known here, and it is written that way on purpose. Whether a
+# GNU Make 4.x lays the bundle out in a third shape is unmeasured: four check-log tests fail on the
+# CI runner and pass on 3.81, and the one measurement taken on a Linux GNU Make 4.3 did not
+# reproduce them, so the difference is something about the runner that nobody has looked at yet
+# (task THE-CHECK-LOG-TEST-DOES-NOT-ASSUME-ONE-MAKE, which measures it on the runner). Until that
+# measurement exists, do not widen this extraction by guessing a shape: a third case added from a
+# hypothesis is a case nothing tests.
 CHECK_LOG_SHORT_FLAGS := $(filter-out --% %=%,$(firstword $(MAKEFLAGS))) \
 	$(patsubst -%,%,$(filter-out --%,$(filter -%,$(MAKEFLAGS))))
 CHECK_LOG_DRY_RUN := $(strip $(foreach letter,n t q,$(findstring $(letter),$(CHECK_LOG_SHORT_FLAGS))))

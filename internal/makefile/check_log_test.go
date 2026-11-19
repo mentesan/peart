@@ -929,22 +929,28 @@ func runCheckLogWithFlags(t *testing.T, flags []string, logDir string) (code int
 // into a refusal, which is the opposite failure and just as silent. The same reasoning is what adds
 // t and q to the letters read: --no-print-directory carries a t as well.
 //
-// The exit status is per case, and -q's is 1 rather than 0, which is make's own answer and not this
-// target's. Under -q make reports whether the target is up to date -- 0 for yes, 1 for no -- and it
-// decides that before the recipe runs and regardless of what the recipe then does. check-log is
-// .PHONY, so the answer is permanently "no". Probed on a makefile of two targets with recipes of
-// nothing but `exit 0` and no $(MAKE) anywhere: `make -q` returned 1 for the phony target and 0 for
-// a real file that was up to date. So "the refusal answers 0" is not something this file can
-// deliver for -q, and asserting it would be asserting a thing make does not do; what the refusal
-// does promise, and what this table measures for all three letters, is that no record is written.
+// The exit status is asserted only where make is running this target's recipe. In the three preview
+// modes it is make's answer to make's own question rather than this target's, and the two supported
+// versions answer it differently. Measured, both on this repository's own check-log target with the
+// same arguments this test passes: GNU Make 3.81 (the macOS system make) returns 1 for -q and
+// --question, and GNU Make 4.3 (Linux) returns 0 for the same invocation. Both refuse, both print
+// the refusal, and both write nothing.
+//
+// Under -q make reports whether the target is up to date, 0 for yes and 1 for no, and decides that
+// before the recipe runs and regardless of what the recipe then does. check-log is .PHONY, so there
+// is no up-to-date answer to give at all, and which code stands for that turned out to be a
+// convention that moved between versions. Pinning it here pinned one make's convention and made
+// every other make's correct answer a failing test, which is what the CI found and the development
+// machine could not (task THE-CHECK-LOG-TEST-DOES-NOT-ASSUME-ONE-MAKE).
+//
+// What the refusal does promise is asserted instead, for all three letters and on both versions:
+// nothing ran, no record was written, and the line saying so was printed. The log directory is the
+// oracle for the first two, and no message can satisfy it.
 func TestCheckLogHasNoDryRun(t *testing.T) {
 	tests := []struct {
 		name    string
 		flags   []string
 		wantRun bool
-		// wantCode is make's own exit status, which only -q departs from 0 on. See this test's own
-		// doc comment for why that is not the refusal's doing.
-		wantCode int
 	}{
 		{name: "no flags", flags: nil, wantRun: true},
 		{name: "-n", flags: []string{"-n"}, wantRun: false},
@@ -953,8 +959,8 @@ func TestCheckLogHasNoDryRun(t *testing.T) {
 		{name: "-n bundled with -s", flags: []string{"-sn"}, wantRun: false},
 		{name: "-t", flags: []string{"-t"}, wantRun: false},
 		{name: "--touch", flags: []string{"--touch"}, wantRun: false},
-		{name: "-q", flags: []string{"-q"}, wantRun: false, wantCode: 1},
-		{name: "--question", flags: []string{"--question"}, wantRun: false, wantCode: 1},
+		{name: "-q", flags: []string{"-q"}, wantRun: false},
+		{name: "--question", flags: []string{"--question"}, wantRun: false},
 		{name: "--no-print-directory alone", flags: []string{"--no-print-directory"}, wantRun: true},
 		{name: "-s alone", flags: []string{"-s"}, wantRun: true},
 		{name: "-s with --no-print-directory", flags: []string{"-s", "--no-print-directory"}, wantRun: true},
@@ -964,9 +970,11 @@ func TestCheckLogHasNoDryRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			code, output, files := runCheckLogWithFlags(t, tt.flags, dir)
-			if code != tt.wantCode {
-				t.Errorf("exit = %d, want %d: saying there is no preview is the point, refusing the"+
-					" invocation is not.\noutput = %s", code, tt.wantCode, output)
+			// Only where make ran the recipe. In a preview mode the status is make's answer to its
+			// own question and differs between supported versions; see this test's doc comment.
+			if tt.wantRun && code != 0 {
+				t.Errorf("exit = %d, want 0: this invocation is an ordinary run and it failed."+
+					"\noutput = %s", code, output)
 			}
 			switch {
 			case tt.wantRun && files != 1:
