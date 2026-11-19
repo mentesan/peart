@@ -639,7 +639,12 @@ export class PeartClientList extends BaseElement {
 
   /** @param {import("../api.js").PortalAccount} account */
   async _reissuePortalInvite(account) {
-    if (!window.confirm(this.t("clientList.portalReissueConfirm"))) return;
+    // The warning lives in the confirmation and not in the label: this is where the administrator
+    // has already stopped to decide, and a label long enough to carry it is a label nobody reads.
+    const question = this._portalRowState(account) === "withdrawn"
+      ? this.t("clientList.portalReissueConfirmWithdrawn")
+      : this.t("clientList.portalReissueConfirm");
+    if (!window.confirm(question)) return;
     this._portalError = "";
     try {
       const result = await api.reissuePortalInvite(this._editingId, account.id);
@@ -709,6 +714,58 @@ export class PeartClientList extends BaseElement {
     `;
   }
 
+  /**
+   * _portalRowState is the three realities one client account can be in, and the order of the two
+   * questions is the contract rather than a matter of taste. deactivated_at is asked first because
+   * an account whose access was withdrawn also reads is_active false: ask that column first and
+   * every withdrawal is filed as "awaiting enrolment", which is the confusion this screen told the
+   * administrator for as long as it decided everything from one boolean. user-list.js's own
+   * _rowState asks the same two questions in the same order for the internal population.
+   *
+   * One row reads wrong here, knowingly. A client revoked before migration 0034, whose audit event
+   * the retention window had already removed by the time that migration ran, carries deactivated_at
+   * null and therefore shows as awaiting enrolment, without the restore button. The way back is
+   * still open, because re-sending the link restores the access when it is redeemed, and revoking
+   * the account again records the date, after which it reads correctly for good. That is the
+   * admitted cost of recovering a fact nobody had stored, and it beats inventing a date.
+   * @param {import("../api.js").PortalAccount} account
+   */
+  _portalRowState(account) {
+    if (account.deactivated_at !== null) return "withdrawn";
+    return account.is_active ? "active" : "awaiting";
+  }
+
+  /** @param {import("../api.js").PortalAccount} account */
+  _portalStatusLabel(account) {
+    switch (this._portalRowState(account)) {
+      case "withdrawn":
+        return this.t("clientList.portalRevoked");
+      case "active":
+        return this.t("clientList.portalActive");
+      default:
+        return this.t("clientList.portalAwaitingEnrolment");
+    }
+  }
+
+  /** The name of the button that issues a fresh activation link. One action and one route, three
+   * names, because what redeeming the link does depends on the state it is redeemed from:
+   * CompletePortalEnrollment writes password_hash, is_active = 1 and deactivated_at = NULL whatever
+   * the row held before (internal/store/account.go). From an active account that is a password
+   * change, from one that never enrolled it is the first enrolment, and from one whose access was
+   * withdrawn it is the way back in. Calling all three "re-send link" was true of none of them in
+   * particular and hid the third, which is the one the administrator has to decide about.
+   * @param {import("../api.js").PortalAccount} account */
+  _portalReissueLabel(account) {
+    switch (this._portalRowState(account)) {
+      case "withdrawn":
+        return this.t("clientList.portalReactivateButton");
+      case "active":
+        return this.t("clientList.portalResetPasswordButton");
+      default:
+        return this.t("clientList.portalResendInviteButton");
+    }
+  }
+
   /** @param {import("../api.js").PortalAccount} account */
   _renderPortalAccountRow(account) {
     const state = account.is_active ? "active" : "inactive";
@@ -720,7 +777,7 @@ export class PeartClientList extends BaseElement {
             ${account.display_name} &lt;${account.email}&gt;
           </span>
           <span class="peart-field-help">
-            ${account.is_active ? this.t("clientList.portalActive") : this.t("clientList.portalRevoked")}
+            ${this._portalStatusLabel(account)}
             &middot;
             ${account.totp_enabled ? this.t("clientList.portalTotpOn") : this.t("clientList.portalTotpOff")}
             &middot;
@@ -730,15 +787,19 @@ export class PeartClientList extends BaseElement {
           </span>
         </div>
         <div class="peart-user-row-actions">
-          <button
-            type="button" class="peart-button peart-button--secondary"
-            @click=${() => this._setPortalAccountActive(account)}
-          >${account.is_active ? this.t("clientList.portalRevokeButton") : this.t("clientList.portalRestoreButton")}</button>
-          <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
+          ${this._portalRowState(account) === "awaiting" ? "" : html`
+            <button
+              type="button" class="peart-button peart-button--secondary"
+              @click=${() => this._setPortalAccountActive(account)}
+            >${this._portalRowState(account) === "active"
+              ? this.t("clientList.portalRevokeButton")
+              : this.t("clientList.portalRestoreButton")}</button>
+            <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
+          `}
           <button
             type="button" class="peart-button peart-button--secondary"
             @click=${() => this._reissuePortalInvite(account)}
-          >${this.t("clientList.portalReissueButton")}</button>
+          >${this._portalReissueLabel(account)}</button>
           <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
           <button
             type="button" class="peart-button peart-button--secondary peart-portal-account-remove"
