@@ -82,6 +82,13 @@ export class PeartClientList extends BaseElement {
     _portalAccounts: { state: true },
     _portalEmail: { state: true },
     _portalDisplayName: { state: true },
+    // One busy flag for the whole portal access section, never one per row, because every write
+    // in it ends in _loadPortalAccounts and that reload replaces the entire list: a second
+    // operation started during the first acts on rows that are about to be thrown away, and on an
+    // account id read from a listing that is already stale. Nothing changes on screen while a write
+    // is in flight -- the list is only swapped when the reload returns -- so somebody clicking twice
+    // is reading the screen correctly, and the fix belongs here rather than in their attention
+    // (task THE-PORTAL-SECTION-DISABLES-WHAT-IS-IN-FLIGHT).
     _portalBusy: { state: true },
     _portalError: { state: true },
     _portalLink: { state: true },
@@ -608,12 +615,17 @@ export class PeartClientList extends BaseElement {
     const next = !account.is_active;
     if (!next && !window.confirm(this.t("clientList.portalRevokeConfirm"))) return;
     this._portalError = "";
+    // Marked after the confirmation and not before it: declining is not an operation, and a section
+    // left disabled because somebody said no would need a second clearing path to undo.
+    this._portalBusy = true;
     try {
       await api.setPortalAccountActive(this._editingId, account.id, { is_active: next });
       await this._loadPortalAccounts(this._editingId);
       this.notify(this.t("common.updatedToast"));
     } catch (err) {
       this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    } finally {
+      this._portalBusy = false;
     }
   }
 
@@ -628,12 +640,18 @@ export class PeartClientList extends BaseElement {
   async _removePortalAccount(account) {
     if (!window.confirm(this.t("clientList.portalRemoveConfirm"))) return;
     this._portalError = "";
+    // The path where the missing flag was not merely redundant but misleading: a second DELETE of
+    // the same account is answered ErrNotFound, and the catch below showed that as a failure for an
+    // operation that had in fact succeeded.
+    this._portalBusy = true;
     try {
       await api.deletePortalAccount(this._editingId, account.id);
       await this._loadPortalAccounts(this._editingId);
       this.notify(this.t("common.removedToast"));
     } catch (err) {
       this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    } finally {
+      this._portalBusy = false;
     }
   }
 
@@ -646,12 +664,15 @@ export class PeartClientList extends BaseElement {
       : this.t("clientList.portalReissueConfirm");
     if (!window.confirm(question)) return;
     this._portalError = "";
+    this._portalBusy = true;
     try {
       const result = await api.reissuePortalInvite(this._editingId, account.id);
       this._setPortalLink(this.t("clientList.portalInviteLinkLabel"), result.enrolment_token, result.enrolment_url);
       await this._loadPortalAccounts(this._editingId);
     } catch (err) {
       this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    } finally {
+      this._portalBusy = false;
     }
   }
 
@@ -790,6 +811,7 @@ export class PeartClientList extends BaseElement {
           ${this._portalRowState(account) === "awaiting" ? "" : html`
             <button
               type="button" class="peart-button peart-button--secondary"
+              ?disabled=${this._portalBusy}
               @click=${() => this._setPortalAccountActive(account)}
             >${this._portalRowState(account) === "active"
               ? this.t("clientList.portalRevokeButton")
@@ -798,11 +820,13 @@ export class PeartClientList extends BaseElement {
           `}
           <button
             type="button" class="peart-button peart-button--secondary"
+            ?disabled=${this._portalBusy}
             @click=${() => this._reissuePortalInvite(account)}
           >${this._portalReissueLabel(account)}</button>
           <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
           <button
             type="button" class="peart-button peart-button--secondary peart-portal-account-remove"
+            ?disabled=${this._portalBusy}
             @click=${() => this._removePortalAccount(account)}
           >${this.t("clientList.portalRemoveButton")}</button>
         </div>
