@@ -117,6 +117,28 @@ antes de editar.
 Todo contexto de saída novo precisa constar na tabela de escape de `docs/security.md`, seção 4.2, e
 ter teste com o corpus em `testdata/payloads/`.
 
+## Como a alteração entra em `main`
+
+Quem tem acesso de escrita no repositório empurra direto. Quem não tem contribui por fork e pull
+request, que é o caminho de qualquer contribuição externa.
+
+O portão inteiro roda no pull request, inclusive quando ele vem de um fork. Os quatro workflows de
+`.github/workflows/` declaram `permissions: contents: read` no topo, nenhum usa
+`pull_request_target`, e o único que eleva privilégio é o de release, por job e com a razão escrita
+na linha. Quer dizer: um PR de fork executa tudo e não recebe segredo nenhum do repositório.
+
+Antes do merge, duas coisas: CI verde e `Signed-off-by` em cada commit. O job `dco` roda tanto no
+pull request quanto no push para `main`, de propósito, e não só no primeiro. `make check` local é o
+filtro rápido, não substituto de esperar o CI, pela razão da seção anterior.
+
+Revisão e merge são do mantenedor. O que faz um PR ser fácil de aceitar é o que já está escrito
+acima: escopo de uma coisa só, portão verde antes de abrir, o porquê no corpo do commit, e ADR novo
+quando a alteração contraria um aceito.
+
+A versão longa está no handbook, em `handbook/contributing/how-changes-land.md`: o que um PR de fork
+recebe e o que não recebe, por que o push direto não é uma porta privada, e o que muda no dia em que
+alguém ligar checagem obrigatória na proteção de branch.
+
 ## Relatando vulnerabilidade
 
 Não abra issue pública. Veja `SECURITY.md`.

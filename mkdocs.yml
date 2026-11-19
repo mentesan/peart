@@ -152,6 +152,7 @@ plugins:
             Development setup and make check: Setup de desenvolvimento e make check
             Proposing a technique or methodology: Propor uma técnica ou metodologia
             Conventions and tests: Convenções e testes
+            How a change reaches main: Como uma alteração entra em main
             Licensing: Licenciamento
             Releases: Releases
 
@@ -237,6 +238,7 @@ nav:
       - Development setup and make check: contributing/dev-setup.md
       - Proposing a technique or methodology: contributing/catalogs.md
       - Conventions and tests: contributing/conventions.md
+      - How a change reaches main: contributing/how-changes-land.md
   - Licensing:
       - licensing/index.md
   - Releases:
