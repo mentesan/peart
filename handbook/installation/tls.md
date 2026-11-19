@@ -38,6 +38,11 @@ VPN or restricted network instead.
 With `tls: true` both surfaces sit behind a terminator, and the internal one's is local -- nginx or Caddy
 on the host itself, reachable only from the restricted network.
 
+When the edge in front of that tunnel also authenticates the person before the request arrives, the
+model has consequences this page does not cover: two access lists instead of one, an order the
+invitation has to follow, and a listening address that becomes a second door. [Behind an edge that
+authenticates](identity-edge.md) is that page.
+
 ## Behind a terminator, say which address is the client's
 
 A proxy or a tunnel terminates the connection, so every request reaches PEART from the terminator: the

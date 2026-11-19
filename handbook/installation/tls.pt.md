@@ -38,6 +38,11 @@ restrita da consultoria.
 Com `tls: true` as duas superfícies ficam atrás de um terminador, e o da interna é local -- nginx ou
 Caddy no próprio host, alcançável apenas pela rede restrita.
 
+Quando a borda na frente desse túnel também autentica a pessoa antes de a requisição chegar, o modelo
+tem consequências que esta página não cobre: duas listas de acesso em vez de uma, uma ordem que o
+convite precisa seguir, e um endereço de escuta que vira uma segunda porta. [Atrás de uma borda que
+autentica](identity-edge.md) é essa página.
+
 ## Atrás de um terminador, diga qual endereço é o do cliente
 
 Um proxy ou um túnel termina a conexão, então toda requisição chega ao PEART vindo do terminador: o

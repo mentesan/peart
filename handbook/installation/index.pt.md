@@ -30,7 +30,8 @@ container: a ordem, e os lugares em que o passo certo na hora errada equivale a 
 2. [Instalação direta](direct.md), colocar os binários no host.
 3. [Primeira execução e configuração](configuration.md), o arquivo de config e os caminhos.
 4. [Rodar como serviço (systemd)](service.md), as units, incluindo o isolamento do sidecar.
-5. [TLS e proxy reverso](tls.md).
+5. [TLS e proxy reverso](tls.md) e, para o portal atrás de uma borda de identidade, [o que esse
+   modelo muda](identity-edge.md).
 6. [Diretório de dados e backups](data-and-backups.md), incluindo exportar a chave mestra.
 7. [Verificar a instalação](verifying.md), assinaturas e o SBOM.
 

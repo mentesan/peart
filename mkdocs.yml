@@ -100,6 +100,7 @@ plugins:
             First run and configuration: Primeira execução e configuração
             Running as a service (systemd): Rodar como serviço (systemd)
             TLS and reverse proxy: TLS e proxy reverso
+            Behind an edge that authenticates: Atrás de uma borda que autentica
             Data directory and backups: Diretório de dados e backups
             Upgrading: Atualização
             Container install: Instalação por container
@@ -177,6 +178,7 @@ nav:
       - First run and configuration: installation/configuration.md
       - Running as a service (systemd): installation/service.md
       - TLS and reverse proxy: installation/tls.md
+      - Behind an edge that authenticates: installation/identity-edge.md
       - Data directory and backups: installation/data-and-backups.md
       - Upgrading: installation/upgrading.md
       - Container install: installation/container.md

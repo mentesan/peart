@@ -29,7 +29,8 @@ the order, and the places where the right step at the wrong moment is the same a
 2. [Direct install](direct.md) — get the binaries onto the host.
 3. [First run and configuration](configuration.md) — the config file and the paths.
 4. [Running as a service (systemd)](service.md) — the units, including the sidecar's isolation.
-5. [TLS and reverse proxy](tls.md).
+5. [TLS and reverse proxy](tls.md), and, for the portal behind an identity edge, [what that
+   model changes](identity-edge.md).
 6. [Data directory and backups](data-and-backups.md) — including exporting the master key.
 7. [Verifying the install](verifying.md) — signatures and the SBOM.
 
