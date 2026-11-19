@@ -166,12 +166,46 @@ jobs:
     # Same headroom as the `go` job, plus room for the bounded retry below to use all three of its
     # attempts without the job dying mid-retry.
     timeout-minutes: 30
+    env:
+      # The one job that must not pass by skipping. Without it, a runner where Chrome cannot start
+      # skips every test in internal/webtest and internal/portaltest in silence, and the job reports
+      # success having executed no browser test at all -- which is the state this job was found in
+      # (task THE-GATE-SAYS-WHEN-THE-BROWSER-NEVER-RAN). The variable is this project's own, never a
+      # generic CI one, so no other pipeline turns the strict mode on by accident; internal/browsergate
+      # owns its name and its meaning. No other job sets it, and none should: outside this job a
+      # missing browser is a fact about the machine, not a failure.
+      PEART_REQUIRE_BROWSER: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: Let Chrome keep its own sandbox
+        # ubuntu-latest images restrict unprivileged user namespaces through AppArmor, and Chrome's
+        # zygote then refuses to start at all: "[FATAL:zygote_host_impl_linux.cc] No usable sandbox!".
+        # Relaxing that restriction is what the Chromium documentation points at, and it keeps the
+        # browser's own isolation switched on.
+        #
+        # The alternative deliberately NOT taken is the Chrome flag that disables the sandbox outright.
+        # This is a security product; turning the browser's isolation off to make a test pass is a flag
+        # that migrates from CI to developer machines, and it is not a practice defended anywhere else
+        # in this repository. The flag is not named here on purpose: the acceptance check for this
+        # change is that grepping the tree for it finds nothing, and a comment would answer that grep
+        # for ever.
+        #
+        # The Chromium documentation on AppArmor user-namespace restrictions is the reference for the
+        # line below.
+        #
+        # This writes to a kernel security setting of the build machine, which is acceptable only
+        # because the runner is ephemeral and exists for minutes. On a self-hosted runner it would not
+        # be: there the image would have to be provisioned to allow it, and this step would have to go.
+        #
+        # Delete this step when the runner image stops restricting user namespaces, or ships a Chrome
+        # that does not need them. The job failing again with "No usable sandbox!" is what says it is
+        # still needed, and nothing else here depends on it.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: webtest + portaltest + httpapi's own browser tests, serialised, with bounded retry
         # These packages each launch a real Chrome and, on a CPU-starved free-tier runner, can miss

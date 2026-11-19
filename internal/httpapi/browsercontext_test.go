@@ -4,11 +4,14 @@ package httpapi
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browsergate"
 	"github.com/mentesan/peart/internal/browserprofile"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // browserTestTimeout is the deadline every browser test in this package already carried, kept as the
@@ -51,4 +54,69 @@ func newBrowserContext(t *testing.T) context.Context {
 	ctx, cancel = context.WithTimeout(ctx, browserTestTimeout)
 	t.Cleanup(cancel)
 	return ctx
+}
+
+var (
+	browserProbeOnce sync.Once
+	browserProbeErr  error
+)
+
+// requireBrowser is this package's half of the guard internal/webtest's RequireChrome is for the
+// other two suites. These five tests used to carry only a testing.Short() check, so on a machine
+// where Chrome cannot start they did not skip: they ran, and failed with the browser's own start-up
+// dump. That made them the only thing red on a runner whose Chrome was broken, while the suites
+// that did have the guard skipped in silence, which is how a job could report that nothing was
+// wrong while no browser test had run at all (task THE-GATE-SAYS-WHEN-THE-BROWSER-NEVER-RAN).
+//
+// The probe is this package's own, built from newBrowserContext's own options above rather than
+// from webtest's, because the question is whether a browser starts the way these tests start one.
+// The decision about what to do with the answer is not local: internal/browsergate holds it, so
+// that this package and webtest cannot drift into answering it differently.
+func requireBrowser(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping browser test in -short mode (go test -short)")
+	}
+	browserProbeOnce.Do(func() {
+		profileDir, removeProfile := browserprofile.New()
+		defer removeProfile()
+
+		opts := chromedp.DefaultExecAllocatorOptions[:]
+		if profileDir != "" {
+			opts = append(opts, chromedp.UserDataDir(profileDir))
+		}
+		allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), opts...)
+		defer allocCancel()
+		ctx, cancel := chromedp.NewContext(allocCtx)
+		defer cancel()
+		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+
+		browserProbeErr = browserrun.Run(ctx, chromedp.Navigate("about:blank"))
+	})
+	reportBrowserProbe(t, browserProbeErr)
+}
+
+// browserProbeReporter is the part of *testing.T that reportBrowserProbe uses, so that the guard's
+// two modes can be exercised on the path the guard takes. The condition they turn on is "no browser
+// on this machine", which a machine with one cannot produce.
+type browserProbeReporter interface {
+	Helper()
+	Fatal(args ...any)
+	Skip(args ...any)
+}
+
+// reportBrowserProbe is internal/webtest's function of the same name, kept here rather than
+// imported for the reason this file already gives: that package imports this one.
+func reportBrowserProbe(r browserProbeReporter, probeErr error) {
+	r.Helper()
+	if probeErr == nil {
+		return
+	}
+	message, fatal := browsergate.Verdict(probeErr, browsergate.Required())
+	if fatal {
+		r.Fatal(message)
+		return
+	}
+	r.Skip(message)
 }

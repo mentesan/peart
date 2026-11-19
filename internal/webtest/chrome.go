@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browsergate"
 	"github.com/mentesan/peart/internal/browserprofile"
 )
 
@@ -31,9 +32,11 @@ var (
 
 // RequireChrome skips t, with a clear reason, unless a browser test can actually run: either
 // testing.Short() is set, or no working Chrome/Chromium could be launched at all. The launch attempt
-// itself is the check -- chromedp's own binary lookup (its ExecAllocator, honoring $CHROME_PATH)
-// already knows every place a browser might be installed far better than this package would by
-// guessing paths, so this asks it directly rather than re-implementing that search. It only pays that
+// itself is the check -- chromedp's own binary lookup already knows every place a browser might be
+// installed far better than this package would by guessing paths, so this asks it directly rather
+// than re-implementing that search. That lookup is the allocator's own list of well-known paths and
+// nothing else: the pinned chromedp v0.16.0 reads no CHROME_PATH, as this comment used to say it
+// did, so there is no environment variable that points this probe at another binary. It only pays that
 // cost once per test binary run (sync.Once), not once per test: dozens of browser tests calling
 // RequireChrome each launch and close their own browser afterward regardless, but only the first call
 // also has to find out whether a browser exists at all.
@@ -53,10 +56,37 @@ func RequireChrome(t *testing.T) {
 		defer cancel()
 		chromeCheckErr = chromedp.Run(ctx, chromedp.Navigate("about:blank"))
 	})
-	if chromeCheckErr != nil {
-		t.Skipf("no working Chrome/Chromium found, skipping browser test: %v (see internal/webtest's "+
-			"package doc comment for how to install one locally)", chromeCheckErr)
+	reportBrowserProbe(t, chromeCheckErr)
+}
+
+// browserProbeReporter is the part of *testing.T that reportBrowserProbe uses. It exists so that
+// the guard's own two modes can be tested against the code path the guard actually takes: the
+// condition they turn on is "no browser on this machine", which cannot be produced on a machine
+// that has one. chromedp v0.16.0 reads no CHROME_PATH (measured: the string appears nowhere in the
+// module), and brokenBrowserPath below is deliberately exempt from the probe above, so there is no
+// environment variable that makes a working machine answer as a broken one.
+type browserProbeReporter interface {
+	Helper()
+	Fatal(args ...any)
+	Skip(args ...any)
+}
+
+// reportBrowserProbe turns the probe's answer into this run's verdict. Which of the two modes
+// applies is not this package's decision: internal/browsergate owns it so that internal/httpapi's
+// own browser tests, which cannot import this package, cannot drift into answering it differently.
+// Skipping is right on a machine with no browser installed; on a runner it means the most expensive
+// suite in the repository vanished and the gate applauded.
+func reportBrowserProbe(r browserProbeReporter, probeErr error) {
+	r.Helper()
+	if probeErr == nil {
+		return
 	}
+	message, fatal := browsergate.Verdict(probeErr, browsergate.Required())
+	if fatal {
+		r.Fatal(message)
+		return
+	}
+	r.Skip(message)
 }
 
 // newBrowserContext is what every browser test uses instead of a bare

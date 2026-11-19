@@ -131,9 +131,7 @@ func boolJSON(b bool) string {
 // becoming one error shape, and cursor pagination staying invisible to the caller -- verified against
 // a real browser running the actual module, not asserted from reading source.
 func TestAPIClientHandlesCSRFPaginationAndProblemJSON(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping browser test in -short mode")
-	}
+	requireBrowser(t)
 	srv := newAPIClientTestServer(t)
 
 	ctx := newBrowserContext(t)

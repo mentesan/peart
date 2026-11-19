@@ -49,9 +49,7 @@ func TestComponentsPageImportMapMatchesCanonical(t *testing.T) {
 // page: the real proof that the hand-copied import map block above actually satisfies the CSP hash
 // this server computes, not merely that the two strings match in isolation.
 func TestComponentsPageHasNoCSPViolations(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping browser test in -short mode")
-	}
+	requireBrowser(t)
 	srv := newWebUITestServer(t)
 
 	ctx := newBrowserContext(t)
@@ -123,9 +121,7 @@ const componentsPageProbeExpr = `(async () => {
 // button really dispatches peart-retry to a listener outside the component -- all against a real
 // browser loading the real embedded page, not asserted from reading source.
 func TestComponentsPageSeverityAndListStates(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping browser test in -short mode")
-	}
+	requireBrowser(t)
 	srv := newWebUITestServer(t)
 
 	ctx := newBrowserContext(t)

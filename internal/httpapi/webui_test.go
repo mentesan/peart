@@ -331,9 +331,7 @@ func TestShellPageImportMapMatchesCanonical(t *testing.T) {
 // server the same way docs/adr/0014-frontend-lit-sem-build.md commits every browser test in this
 // codebase to: no Node, Chromium as a development-only dependency.
 func TestWebUIShellHasNoCSPViolations(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping browser test in -short mode")
-	}
+	requireBrowser(t)
 	srv := newWebUITestServer(t)
 
 	ctx := newBrowserContext(t)
@@ -412,9 +410,7 @@ type fixtureProbeResult struct {
 // component; docs/adr/0014-frontend-lit-sem-build.md and web/js/base.js's own doc comment explain why
 // the override exists.
 func TestBaseElementRendersLightDOM(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping browser test in -short mode")
-	}
+	requireBrowser(t)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/fixture.html", func(w http.ResponseWriter, r *http.Request) {
