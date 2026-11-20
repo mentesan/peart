@@ -225,22 +225,35 @@ TEST_VERBOSE ?=
 # record, because a stamped file saying PASS for a suite that never ran is the one thing this log
 # must never contain.
 #
-# What is searched is the short-option bundle alone, never MAKEFLAGS as a whole, because a long
-# option and a command-line variable both carry letters of their own: ` --no-print-directory` has
-# an n in it and is not a dry run. Two shapes are read, and both were measured on GNU Make 3.81
-# and on no other version: bare as the first word when no long option is present (`n`, `sn`), and
-# dash-prefixed as its own word when one is (` --no-print-directory -sn`). A variable assignment is
-# excluded by its own '=' and a long option by its second dash.
+# What is searched is the short-option bundle alone, and it is read out of MFLAGS and never out of
+# MAKEFLAGS. The distinction is the whole of this extraction, so here is why.
 #
-# "On 3.81" is the whole of what is known here, and it is written that way on purpose. Whether a
-# GNU Make 4.x lays the bundle out in a third shape is unmeasured: four check-log tests fail on the
-# CI runner and pass on 3.81, and the one measurement taken on a Linux GNU Make 4.3 did not
-# reproduce them, so the difference is something about the runner that nobody has looked at yet
-# (task THE-CHECK-LOG-TEST-DOES-NOT-ASSUME-ONE-MAKE, which measures it on the runner). Until that
-# measurement exists, do not widen this extraction by guessing a shape: a third case added from a
-# hypothesis is a case nothing tests.
-CHECK_LOG_SHORT_FLAGS := $(filter-out --% %=%,$(firstword $(MAKEFLAGS))) \
-	$(patsubst -%,%,$(filter-out --%,$(filter -%,$(MAKEFLAGS))))
+# make exports both, from the same set of switches, and they differ in one way that decides this:
+# MFLAGS is built before the command-line variable definitions are appended, and MAKEFLAGS after.
+# The comment in make's own source says so at the line that defines it, "Define MFLAGS before
+# appending variable definitions", in src/main.c of 4.3 and of 4.4.1 alike. So MFLAGS carries
+# options and nothing else, in every version, and that is a property of how it is built rather than
+# of a layout somebody measured once.
+#
+# MAKEFLAGS used to be safe to read here and stopped being. Through 4.3 the makefiles were parsed
+# with a MAKEFLAGS holding only one-letter options, and the `-- $(MAKEOVERRIDES)` tail that carries
+# the command-line variables was appended only for the recipes. GNU Make 4.4 made that tail
+# unconditional: its NEWS says "Previously only simple (one-letter) options were added to the
+# MAKEFLAGS variable that was visible while parsing makefiles. Now, all options are available in
+# MAKEFLAGS", and in 4.4.1's src/main.c the append lost the `if (all)` that still guards it in 4.3.
+# From 4.4 on, `make check-log CHECK_LOG_CMD='... -timeout 30m ...'` puts a word beginning with one
+# dash and carrying a t into MAKEFLAGS at parse time, and a reader looking for n, t or q finds the t
+# of -timeout. That is not a hypothesis: four check-log tests failed on the CI runner, whose image
+# is ubuntu-26.04 and whose make is therefore the 4.4 series, and they are exactly the four whose
+# CHECK_LOG_CMD carries such a word, while the seven whose commands carry none all passed
+# (task THE-CHECK-LOG-MEASURES-THE-RUNNER). The earlier measurement on a GNU Make 4.3 did not
+# reproduce it because the command it used, an echo, had no dash-prefixed word to leak.
+#
+# One pattern covers every shape, because MFLAGS keeps the bundle's own dash wherever the bundle
+# sits. Measured on GNU Make 3.81: `-n` for -n, `-sn` for -s -n, and `- --no-print-directory -q` when
+# a long option sorts first, where the lone `-` reduces to the empty string and the bundle is still
+# read. A long option is excluded by its second dash.
+CHECK_LOG_SHORT_FLAGS := $(patsubst -%,%,$(filter-out --%,$(filter -%,$(MFLAGS))))
 CHECK_LOG_DRY_RUN := $(strip $(foreach letter,n t q,$(findstring $(letter),$(CHECK_LOG_SHORT_FLAGS))))
 
 .PHONY: check-log

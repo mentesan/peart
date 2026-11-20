@@ -904,6 +904,91 @@ func runCheckLogWithFlags(t *testing.T, flags []string, logDir string) (code int
 	return code, string(out), len(entries)
 }
 
+// TestCheckLogDryRunReadsTheFlagsWhereMakeKeepsThem is task THE-CHECK-LOG-MEASURES-THE-RUNNER.
+//
+// Four check-log tests failed on the CI runner and passed here, and the cause was not the version of
+// make answering a question differently: it was which variable the refusal read. GNU Make 4.4 made
+// MAKEFLAGS carry the command-line variable definitions at parse time, which through 4.3 it carried
+// only for the recipes, so `CHECK_LOG_CMD='... -timeout 30m ...'` put a word beginning with one dash
+// and holding a t where a reader hunting for n, t and q would find it. The four that failed are
+// exactly the four whose command carries such a word; the seven whose commands carry none passed.
+// MFLAGS is built from the same switches before those definitions are appended, in every version, so
+// that is where the bundle is read from now.
+//
+// Both halves are driven here, on this machine's GNU Make 3.81, by handing make the two variables on
+// its command line, where a command-line definition outranks make's own and survives to parse time.
+// Measured before writing the cases: a command-line MAKEFLAGS reaches $(MAKEFLAGS) verbatim and is
+// not decoded as flags, so the first case below reproduces, on 3.81, the exact string 4.4 builds for
+// itself -- the runner's defect, on a make that does not have it.
+//
+// The real flags are not simulated anywhere: TestCheckLogHasNoDryRun runs -n, -t and -q for real,
+// against this make, and that is what says the refusal still refuses. This test says only that it
+// reads the right variable, which is the half that version-dependent and could not be reached from
+// a real invocation here.
+func TestCheckLogDryRunReadsTheFlagsWhereMakeKeepsThem(t *testing.T) {
+	tests := []struct {
+		name    string
+		vars    []string
+		wantRun bool
+	}{
+		{
+			// The runner's own case. The string is what GNU Make 4.4 puts in MAKEFLAGS while parsing,
+			// for the invocation runCheckLog makes: a long option, the "--" separator, and then the
+			// command-line variables, whose value carries -race, -v, -timeout and -coverprofile.
+			name: "a command's own dashed words, in MAKEFLAGS as 4.4 parses it",
+			vars: []string{
+				"MAKEFLAGS=--no-print-directory -- CHECK_LOG_LEAK=printf -- go test -race -v -timeout 30m",
+			},
+			wantRun: true,
+		},
+		{
+			// Where make keeps the bundle when no long option sorts ahead of it.
+			name:    "a real bundle in MFLAGS",
+			vars:    []string{"MFLAGS=-n"},
+			wantRun: false,
+		},
+		{
+			// And where it keeps it when one does, which is the shape every other case in this file
+			// produces, because runCheckLog passes --no-print-directory.
+			name:    "a real bundle in MFLAGS, after a long option",
+			vars:    []string{"MFLAGS=- --no-print-directory -q"},
+			wantRun: false,
+		},
+		{
+			// The opposite error, and the one that costs a whole gate run: --no-print-directory has
+			// both an n and a t in it, and reading the variable as a whole refuses an ordinary run.
+			name:    "a long option alone in MFLAGS",
+			vars:    []string{"MFLAGS=- --no-print-directory"},
+			wantRun: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			_, output, files := runCheckLogWithFlags(t, tt.vars, dir)
+			refused := strings.Contains(output, "check-log: no dry run for this target")
+			switch {
+			case tt.wantRun && refused:
+				t.Errorf("the refusal fired for an invocation that asked for no preview: the flag"+
+					" letters were read out of something that is not the short-option bundle."+
+					"\noutput = %s", output)
+			case !tt.wantRun && !refused:
+				t.Errorf("the refusal did not fire although the bundle carries a preview letter: it"+
+					" is not being read where make keeps it.\noutput = %s", output)
+			}
+			switch {
+			case tt.wantRun && files != 1:
+				t.Errorf("%d file(s) in the log directory, want 1: the run was swallowed."+
+					"\noutput = %s", files, output)
+			case !tt.wantRun && files != 0:
+				t.Errorf("%d file(s) in the log directory, want none: a preview left a record."+
+					"\noutput = %s", files, output)
+			}
+		})
+	}
+}
+
 // TestCheckLogHasNoDryRun is task THE-DRY-RUN-DOES-NOT-PREVIEW-THE-GATE.
 //
 // A recipe line containing $(MAKE) is treated by GNU make as if it carried a '+', so it runs under
@@ -923,11 +1008,13 @@ func runCheckLogWithFlags(t *testing.T, flags []string, logDir string) (code int
 // stake there is not the session of whoever typed it but the record, and a file saying PASS for a
 // suite that never ran is the one thing this log must never hold.
 //
-// The flags that are not dry runs are in the same table on purpose. Searching MAKEFLAGS as a whole
-// for the letter n matches --no-print-directory, which every other case in this file passes, and
-// matches a command-line variable with an n in its name or value; both would turn an ordinary run
-// into a refusal, which is the opposite failure and just as silent. The same reasoning is what adds
-// t and q to the letters read: --no-print-directory carries a t as well.
+// The flags that are not dry runs are in the same table on purpose. Searching the whole of MFLAGS
+// for the letter n would match --no-print-directory, which every other case in this file passes, and
+// reading MAKEFLAGS instead of MFLAGS matches a command-line variable's own value from GNU Make 4.4
+// on; both turn an ordinary run into a refusal, which is the opposite failure and just as silent,
+// and the second one did, on the CI runner, for a month. The same reasoning is what adds t and q to
+// the letters read: --no-print-directory carries a t as well. Which variable the bundle is read out
+// of is TestCheckLogDryRunReadsTheFlagsWhereMakeKeepsThem's question, not this one's.
 //
 // The exit status is asserted only where make is running this target's recipe. In the three preview
 // modes it is make's answer to make's own question rather than this target's, and the two supported
