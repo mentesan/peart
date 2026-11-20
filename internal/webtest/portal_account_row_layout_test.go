@@ -257,7 +257,17 @@ func TestPortalAccountStateReadsAsOneLineOverBrowser(t *testing.T) {
 	}
 
 	// Contract 4: nothing disappeared to make it fit.
-	for _, want := range []string{"Revoked", "second factor", "Never used"} {
+	//
+	// The status is the one the screen gives the account this test builds, which is invited and
+	// never redeemed: client-list.js's _portalRowState files that as "awaiting", and
+	// _portalStatusLabel renders it from clientList.portalAwaitingEnrolment, "Awaiting enrolment"
+	// in locales/en.json. It read "Revoked" until task THE-BROWSER-JOB-CAN-ACTUALLY-FINISH, because
+	// this test was written when the row decided everything from one boolean and an invited account
+	// therefore read as revoked; THE-PORTAL-ROW-TELLS-THE-THREE-APART split the two apart and left
+	// the assertion here behind. What hid it is worth more than the line: a label change needs a
+	// census of whoever asserts it, and the CI was skipping the browser suite at the time, so there
+	// was nothing to notice.
+	for _, want := range []string{"Awaiting enrolment", "second factor", "Never used"} {
 		if !strings.Contains(strings.ToLower(got.StateText), strings.ToLower(want)) {
 			t.Errorf("the state line %q no longer carries %q: this task is about reading the three"+
 				" facts, not about keeping fewer of them", got.StateText, want)

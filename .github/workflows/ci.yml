@@ -176,6 +176,41 @@ jobs:
       # missing browser is a fact about the machine, not a failure.
       PEART_REQUIRE_BROWSER: "1"
     steps:
+      - name: What this run is made of
+        # Three lines, before anything else, because `runs-on: ubuntu-latest` is deliberately not
+        # pinned and the image therefore changes under this job without a commit. That is the
+        # arrangement this repository wants -- pinning would hide the change until someone chose to
+        # look -- and the cost of it has been paid twice in a row: the image moved to a new Ubuntu
+        # series in November 2026, which took away the Chrome sandbox this job's next step restores
+        # (task THE-GATE-SAYS-WHEN-THE-BROWSER-NEVER-RAN) and moved GNU Make from the 4.3 series to
+        # 4.4, changing what MAKEFLAGS holds while makefiles are parsed and failing four check-log
+        # tests (task THE-CHECK-LOG-MEASURES-THE-RUNNER). Neither was written down anywhere, and
+        # both cost a triage that would have started with the answer had these lines existed.
+        #
+        # make is recorded here although this job never runs it: one step records the machine rather
+        # than each job recording its own slice of it, and the make series is what the other job's
+        # root cause turned out to be.
+        #
+        # The browser is looked for in chromedp v0.16.0's own order (allocate.go, findExecPath), so
+        # that what is printed is the binary the suite will actually start and not merely one that
+        # happens to be installed: this image carries both a Chromium and a Google Chrome, and
+        # chromium comes first in that list. internal/webtest's PEART_WEBTEST_BROWSER_PATH would
+        # override it, and is deliberately not set here.
+        run: |
+          echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown} ($(. /etc/os-release && echo "$PRETTY_NAME"))"
+          echo "make: $(make --version | head -1)"
+          found=""
+          for candidate in headless_shell headless-shell chromium chromium-browser google-chrome \
+            google-chrome-stable google-chrome-beta google-chrome-unstable /usr/bin/google-chrome \
+            /usr/local/bin/chrome /snap/bin/chromium chrome; do
+            found=$(command -v "$candidate" 2>/dev/null) || continue
+            echo "browser: $found -- $("$found" --version 2>&1 | head -1)"
+            break
+          done
+          if [ -z "$found" ]; then
+            echo "browser: none of chromedp's candidates is on PATH"
+          fi
+
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -241,10 +276,18 @@ jobs:
         # maintenance for every package at once, tracked separately, not bundled into this fix.
         run: |
           set -o pipefail
+          # -timeout 30m is the value the Makefile's `test` target passes for these same two
+          # packages, and the number is written here rather than read from there, so the two
+          # diverge the day one of them changes; the Makefile's own comment records why 20m was
+          # not enough (the browser packages took 1149s against a 1200s ceiling).
+          #
+          # Without it both binaries ran under go test's 600s default, and internal/webtest needs
+          # more than twice that once its tests actually execute: 1394s, measured locally. Nothing
+          # noticed, because the suite was being skipped and then failing early.
           run_suite() {
             local rc=0
-            go test -race -p 1 ./internal/webtest/... ./internal/portaltest/... || rc=1
-            go test -race -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/... || rc=1
+            go test -race -p 1 -timeout 30m ./internal/webtest/... ./internal/portaltest/... || rc=1
+            go test -race -timeout 30m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/... || rc=1
             return $rc
           }
           n=0; max=3
