@@ -43,8 +43,12 @@ func Chain(mw ...Middleware) Middleware {
 
 // permissionsPolicyValue denies every sensitive browser feature this surface's own pages have no
 // legitimate use for.
-const permissionsPolicyValue = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), " +
-	"interest-cohort=()"
+//
+// It no longer names the FLoC opt-out, for the reason internal/httpapi's constant of the same name
+// spells out: the browser dropped the feature, so naming it buys nothing and costs a security log
+// entry on every page load. The two surfaces deny the same set deliberately, and each has its own
+// exact-set test, because neither inherits the other's header.
+const permissionsPolicyValue = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 
 // SecurityHeaders sets the fixed set of headers docs/security.md section 11 requires, on both
 // surfaces: CSP, X-Content-Type-Options, Referrer-Policy and Permissions-Policy unconditionally,

@@ -342,11 +342,12 @@ func TestWebUIShellHasNoCSPViolations(t *testing.T) {
 		if !ok || entry.Entry == nil {
 			return
 		}
-		// A CSP violation surfaces from Chrome's own Log domain as a security-sourced entry, its
-		// text naming the policy directive that refused the resource -- this is the standard,
-		// documented shape (Log.entryAdded, source "security"), not a guess at a message format.
-		if entry.Entry.Source == log.SourceSecurity || strings.Contains(entry.Entry.Text, "Content Security Policy") {
-			violations = append(violations, entry.Entry.Text)
+		// A CSP violation surfaces from Chrome's own Log domain with its text naming the policy
+		// directive that refused the resource; anything else the browser treats as a security
+		// problem arrives tagged with source "security". securityLogLabel keeps both -- the reach
+		// is unchanged -- and tells them apart by name.
+		if label, ok := securityLogLabel(entry.Entry); ok {
+			violations = append(violations, label)
 		}
 	})
 
@@ -359,7 +360,7 @@ func TestWebUIShellHasNoCSPViolations(t *testing.T) {
 	}
 
 	if len(violations) > 0 {
-		t.Errorf("CSP violation(s) reported by the browser: %v", violations)
+		t.Errorf("browser reported %d security log entry/entries: %v", len(violations), violations)
 	}
 }
 
@@ -436,8 +437,8 @@ func TestBaseElementRendersLightDOM(t *testing.T) {
 		if !ok || entry.Entry == nil {
 			return
 		}
-		if entry.Entry.Source == log.SourceSecurity || strings.Contains(entry.Entry.Text, "Content Security Policy") {
-			violations = append(violations, entry.Entry.Text)
+		if label, ok := securityLogLabel(entry.Entry); ok {
+			violations = append(violations, label)
 		}
 	})
 
@@ -453,7 +454,7 @@ func TestBaseElementRendersLightDOM(t *testing.T) {
 	}
 
 	if len(violations) > 0 {
-		t.Errorf("CSP violation(s) reported by the browser: %v", violations)
+		t.Errorf("browser reported %d security log entry/entries: %v", len(violations), violations)
 	}
 	if result.HasShadowRoot {
 		t.Error("fixture-marker attached a shadow root; BaseElement.createRenderRoot must return light DOM")

@@ -47,15 +47,69 @@ func TestSecurityHeadersSetsExpectedHeaders(t *testing.T) {
 	if h.Get("Referrer-Policy") != "no-referrer" {
 		t.Errorf("Referrer-Policy = %q, want no-referrer", h.Get("Referrer-Policy"))
 	}
-	if h.Get("Permissions-Policy") == "" {
-		t.Error("Permissions-Policy is empty")
-	}
 	csp := h.Get("Content-Security-Policy")
 	for _, want := range []string{"object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'", "script-src 'self'"} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("CSP = %q, want it to contain %q", csp, want)
 		}
 	}
+}
+
+// permissionsPolicyWantFeatures is the exact set of features the portal's Permissions-Policy denies.
+// The test below reads the header off a real response and compares it against this list in both
+// directions, so adding or removing a feature stops being a header nobody checks and becomes a
+// visible decision in this file's diff. Before task
+// THE-POLICY-DOES-NOT-NAME-A-FEATURE-THE-BROWSER-DROPPED the only assertion was that the header was
+// not empty, which is how it kept naming a feature the browser had dropped.
+var permissionsPolicyWantFeatures = []string{"camera", "geolocation", "microphone", "payment", "usb"}
+
+// TestPermissionsPolicyDeniesExactlyTheExpectedFeatures fails in both directions: a feature dropped
+// from the header is named as removed, a feature added is named as unexpected.
+func TestPermissionsPolicyDeniesExactlyTheExpectedFeatures(t *testing.T) {
+	rec := httptest.NewRecorder()
+	SecurityHeaders("", false)(http.HandlerFunc(okHandler)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	got := parsePermissionsPolicy(t, rec.Header().Get("Permissions-Policy"))
+	want := make(map[string]bool, len(permissionsPolicyWantFeatures))
+	for _, feature := range permissionsPolicyWantFeatures {
+		want[feature] = true
+	}
+	for feature := range got {
+		if !want[feature] {
+			t.Errorf("Permissions-Policy denies %q, which this test does not expect: a feature was added",
+				feature)
+		}
+	}
+	for feature := range want {
+		if !got[feature] {
+			t.Errorf("Permissions-Policy no longer denies %q: a feature was removed", feature)
+		}
+	}
+}
+
+// parsePermissionsPolicy returns the set of features header denies outright, failing t for an entry
+// whose allowlist is not empty. "camera=()" denies the feature to everyone; "camera=(self)" would
+// still permit it to this origin, and a check that read only the names could not tell those apart.
+func parsePermissionsPolicy(t *testing.T, header string) map[string]bool {
+	t.Helper()
+	if header == "" {
+		t.Fatal("Permissions-Policy is empty")
+	}
+	denied := make(map[string]bool)
+	for _, entry := range strings.Split(header, ",") {
+		entry = strings.TrimSpace(entry)
+		name, allowlist, ok := strings.Cut(entry, "=")
+		if !ok {
+			t.Errorf("Permissions-Policy entry %q has no allowlist", entry)
+			continue
+		}
+		if allowlist != "()" {
+			t.Errorf("Permissions-Policy entry %q does not deny %s outright", entry, name)
+			continue
+		}
+		denied[name] = true
+	}
+	return denied
 }
 
 // TestCSPHasNoUnsafeInlineOrUnsafeEval is a direct regression guard on CLAUDE.md invariant 14,

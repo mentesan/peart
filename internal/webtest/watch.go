@@ -48,11 +48,8 @@ func (w *Watcher) handle(ev any) {
 		if e.Entry == nil {
 			return
 		}
-		// Chrome reports a CSP violation through the Log domain, tagged with source "security" or
-		// naming the policy directly in its text -- the same detection this package's callers used
-		// individually before Watcher existed to share it.
-		if e.Entry.Source == log.SourceSecurity || strings.Contains(e.Entry.Text, "Content Security Policy") {
-			w.add("CSP violation: " + e.Entry.Text)
+		if label, ok := securityLogLabel(e.Entry); ok {
+			w.add(label)
 		}
 	case *runtime.EventConsoleAPICalled:
 		if e.Type == "error" {
@@ -63,6 +60,33 @@ func (w *Watcher) handle(ev any) {
 			w.add("uncaught exception: " + e.ExceptionDetails.Text)
 		}
 	}
+}
+
+// securityLogLabel reports how a Log-domain entry should be named in a failure message, and whether
+// it is one a browser test must fail on at all.
+//
+// Chrome reports a CSP violation through the Log domain, naming the policy in the entry's text, and
+// everything else it considers a security problem arrives the same way, tagged with source
+// "security". Both still fail the test: the reach here is exactly the reach this detection always
+// had, and narrowing it is the wrong fix for a red suite. What changed is that they no longer share
+// one label. A Permissions-Policy header naming a feature the browser dropped is a security-sourced
+// entry and not a CSP violation at all, and announcing it as one sent a whole run's worth of
+// unrelated failures to the wrong place before anybody read the text (task
+// THE-POLICY-DOES-NOT-NAME-A-FEATURE-THE-BROWSER-DROPPED).
+//
+// The order matters: the text is asked first, because an entry can name the policy and carry some
+// other source, and that one is a CSP violation whatever Chrome tagged it with.
+func securityLogLabel(entry *log.Entry) (string, bool) {
+	if entry == nil {
+		return "", false
+	}
+	if strings.Contains(entry.Text, "Content Security Policy") {
+		return "CSP violation: " + entry.Text, true
+	}
+	if entry.Source == log.SourceSecurity {
+		return "browser security log entry: " + entry.Text, true
+	}
+	return "", false
 }
 
 func (w *Watcher) add(msg string) {

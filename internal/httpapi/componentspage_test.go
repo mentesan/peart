@@ -60,8 +60,8 @@ func TestComponentsPageHasNoCSPViolations(t *testing.T) {
 		if !ok || entry.Entry == nil {
 			return
 		}
-		if entry.Entry.Source == log.SourceSecurity || strings.Contains(entry.Entry.Text, "Content Security Policy") {
-			violations = append(violations, entry.Entry.Text)
+		if label, ok := securityLogLabel(entry.Entry); ok {
+			violations = append(violations, label)
 		}
 	})
 
@@ -74,7 +74,7 @@ func TestComponentsPageHasNoCSPViolations(t *testing.T) {
 	}
 
 	if len(violations) > 0 {
-		t.Errorf("CSP violation(s) reported by the browser: %v", violations)
+		t.Errorf("browser reported %d security log entry/entries: %v", len(violations), violations)
 	}
 }
 

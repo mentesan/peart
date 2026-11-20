@@ -65,8 +65,19 @@ var cspHeaderValue = "default-src 'self'; script-src 'self' " + importMapScriptH
 
 // permissionsPolicyValue denies every sensitive browser feature this API's own pages have no
 // legitimate use for.
-const permissionsPolicyValue = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), " +
-	"interest-cohort=()"
+//
+// It no longer names the FLoC opt-out. FLoC was a proposal the browser dropped, so a current Chrome
+// does not know that feature name and answers the header with a security log entry on every page
+// load: an error in the console of an application whose CSP exists to keep that console empty,
+// bought by denying a feature that no longer exists. The name itself is deliberately not written
+// anywhere in this tree, so that searching for it stays a check that can fail rather than one this
+// comment answers; task THE-POLICY-DOES-NOT-NAME-A-FEATURE-THE-BROWSER-DROPPED removed it.
+//
+// Which feature names are valid is the browser's decision and nobody else's, so this list ages on
+// its own. Two things notice: the browser suite running in CI, which task
+// THE-GATE-SAYS-WHEN-THE-BROWSER-NEVER-RAN made happen, and the exact-set test in
+// middleware_test.go, which makes editing the list a visible decision in a diff.
+const permissionsPolicyValue = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 
 // SecurityHeaders sets the fixed set of headers docs/security.md section 11 requires on every
 // response, on both surfaces: CSP, X-Content-Type-Options, Referrer-Policy and Permissions-Policy

@@ -4,10 +4,12 @@ package httpapi
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/browsergate"
 	"github.com/mentesan/peart/internal/browserprofile"
@@ -119,4 +121,27 @@ func reportBrowserProbe(r browserProbeReporter, probeErr error) {
 		return
 	}
 	r.Skip(message)
+}
+
+// securityLogLabel reports how a Log-domain entry should be named in a failure message, and whether
+// it is one a browser test must fail on at all.
+//
+// It is internal/webtest.securityLogLabel, kept here rather than imported for the reason this file
+// already gives twice: that package imports this one. The three listeners in this package's browser
+// tests each carried their own copy of the detection, all of them announcing every security-sourced
+// entry as a CSP violation, which is the mislabel task
+// THE-POLICY-DOES-NOT-NAME-A-FEATURE-THE-BROWSER-DROPPED removed from the Watcher. The copies had
+// the same line, so they get the same fix; that there are now two labelling functions and nothing
+// keeping them in agreement is recorded in that task's report as the structural follow-up.
+func securityLogLabel(entry *log.Entry) (string, bool) {
+	if entry == nil {
+		return "", false
+	}
+	if strings.Contains(entry.Text, "Content Security Policy") {
+		return "CSP violation: " + entry.Text, true
+	}
+	if entry.Source == log.SourceSecurity {
+		return "browser security log entry: " + entry.Text, true
+	}
+	return "", false
 }
