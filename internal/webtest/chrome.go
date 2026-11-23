@@ -25,6 +25,27 @@ import (
 // once, not at every call site.
 const BrowserTestTimeout = 60 * time.Second
 
+// browserProbeTimeout is how long RequireChrome's one-off probe gets to launch a browser and
+// navigate. It is BrowserTestTimeout, derived and never written as a number, because the probe does
+// exactly what every browser test does in its own first seconds, and two rulers for the same work is
+// how the short one went unnoticed. The argument above for being generous is the same argument here:
+// a shared machine, and -race multiplying every Go-side operation.
+//
+// It had a 10s number of its own, and that number was measured wrong. Run 45189771749, 2026-11-23,
+// job browser-webtest: the first attempt failed in 14.5s with every test reporting "no working
+// Chrome/Chromium found: context deadline exceeded", and the second attempt, five seconds later and
+// with the browser's pages warm, launched it and ran the suite for half an hour. Nothing else
+// differed between the two -- same runner, same sandbox setting, same binary.
+//
+// It is a named constant rather than BrowserTestTimeout spelled at the call site so that the probe's
+// deadline is something a reader can find and argue with; it stays derived, because nobody has an
+// argument for one number that is not also an argument for the other. A literal here is how 10s
+// arrived.
+//
+// The cost is paid by a machine that genuinely has no browser: it now waits this long, once per test
+// binary rather than once per test, before the first skip. That is what sync.Once below is for.
+const browserProbeTimeout = BrowserTestTimeout
+
 var (
 	chromeCheckOnce sync.Once
 	chromeCheckErr  error
@@ -52,7 +73,7 @@ func RequireChrome(t *testing.T) {
 		// reported must not be skipped for having one.
 		ctx, cancel := newBrowserContextWith(context.Background(), "")
 		defer cancel()
-		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel = context.WithTimeout(ctx, browserProbeTimeout)
 		defer cancel()
 		chromeCheckErr = chromedp.Run(ctx, chromedp.Navigate("about:blank"))
 	})
