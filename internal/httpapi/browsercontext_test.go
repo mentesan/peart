@@ -91,7 +91,7 @@ func requireBrowser(t *testing.T) {
 		defer allocCancel()
 		ctx, cancel := chromedp.NewContext(allocCtx)
 		defer cancel()
-		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel = context.WithTimeout(ctx, browsergate.ProbeTimeout)
 		defer cancel()
 
 		browserProbeErr = browserrun.Run(ctx, chromedp.Navigate("about:blank"))
