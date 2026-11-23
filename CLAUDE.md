@@ -290,9 +290,15 @@ Antes ele morava na `ci.yml`, porque a action só aceitava a versão literal no 
 extraía de lá com `awk`: um pin que vive num workflow morre com o workflow.
 
 `make check-fast` é o loop rotineiro: os mesmos gates de `make check`, trocando `test` por
-`test-short` — a suíte de browser (`internal/webtest`, `internal/portaltest`) fica de fora, coberta
-pelo job `browser` isolado da CI (runner dedicado, serializado, com retry), que hoje não roda: a CI
-está suspensa, e a rede é a rodada local de `make check-log` descrita adiante. Use `make check`
+`test-short`, de modo que a suíte de browser (`internal/webtest`, `internal/portaltest`) fica de
+fora. Na CI ela é coberta por dois jobs, cada um num runner próprio, serializados por dentro e com
+retry: `browser-webtest` roda `internal/webtest` em até duas tentativas, e `browser-portal` roda
+`internal/portaltest` mais os cinco testes de browser de `internal/httpapi` em até três. A
+assimetria é de custo e não de confiança: uma tentativa do primeiro leva 22 minutos e uma do segundo
+três, então a terceira ali custaria mais do que informa. Os dois declaram `PEART_REQUIRE_BROWSER`,
+que faz máquina sem navegador reprovar o job em vez de pular a suíte e relatar verde. A CI roda, e
+roda depois do push: até o ramo ser empurrado, a leitura de browser que existe é a rodada local de
+`make check-log` descrita adiante. Use `make check`
 completo antes de um marco ou quando a mudança toca código browser-facing (`web/findings.html`, o
 portal, componente em `web/js/components/`, qualquer coisa que a suíte de browser exercita de fato);
 `make check-fast` no dia a dia. `check-fast` não substitui `check` como gate de release:
@@ -645,9 +651,10 @@ mudança toca (`go test -short -race ./internal/<pacote>/...`), e, para sanidade
 `make test-short`. O `make check` completo, que inclui a suíte de browser, não roda a cada tarefa:
 rodar a suíte de browser inteira em toda tarefa é desperdício que trava o trabalho.
 
-A CI está suspensa por falta de créditos e, enquanto estiver, a rede de segurança é local: `make
-check-log` roda a suíte completa no modo do portão duas vezes ao dia, disparado à mão ao sair para o
-almoço e ao fim do expediente. O disparo é manual de propósito: contenção de CPU é causa conhecida de
+A CI roda o portão inteiro, os dois jobs de browser incluídos, mas ela dispara no push para `main` e
+no pull request, e esta árvore empurra direto para `main`: ramo que ninguém empurrou não tem leitura
+de CI nenhuma. Antes do handover, portanto, a rede é local: `make check-log` roda a suíte completa no
+modo do portão duas vezes ao dia, disparado à mão ao sair para o almoço e ao fim do expediente. O disparo é manual de propósito: contenção de CPU é causa conhecida de
 vermelho falso nesta suíte, e quem dispara sabe que está deixando a máquina livre. O resultado cabe
 numa linha de veredito, com os testes reprovados pelo nome; a saída inteira e o tempo de parede da
 rodada ficam num log em `Claude outputs/check-runs`, que é o padrão do `CHECK_LOG_DIR` no `Makefile`
@@ -656,7 +663,9 @@ e não uma prática de quem dispara, então a rodada cai na série mesmo quando 
 árvore; o alvo pergunta ao git em toda rodada e recusa diretório versionado antes de compilar. A
 série desses tempos é o que decide quando reduzir a suíte. Consequência para o que "pronto" significa:
 tarefa que encosta em superfície coberta por teste de browser não se declara pronta contra
-`make check-fast`; fica pronta aguardando a próxima janela, e fecha depois dela.
+`make check-fast`; fica pronta aguardando a próxima janela, e fecha depois dela. O que sustenta essa
+regra é a sequência e não a ausência de CI: os jobs de browser medem depois do push, e o push é
+decisão do mantenedor.
 
 Setup de teste que hasheia senha usa parâmetros rápidos de Argon2id (`Time: 1, MemoryKiB: 8*1024,
 Threads: 1, KeyLen: 32, SaltLen: 16`), nunca `auth.DefaultPasswordParams` (o valor de produção,
@@ -667,8 +676,9 @@ produção (`cmd/`).
 
 O loop rápido local é `make test-short` (só unidade e integração, `-short -race`, browser pulado); o
 `make test` completo, com a suíte de browser, roda nas janelas da rotina `make check-log` descrita
-acima. O job `browser` do `ci.yml` (isolado, com retry, num runner dedicado) continua no repositório
-e volta a valer quando a CI voltar, mas hoje não roda. Localmente, testes de browser (chromedp)
+acima. Os dois jobs de browser do `ci.yml`, `browser-webtest` e `browser-portal` (isolados, com
+retry, cada um num runner próprio), rodam de verdade: `PEART_REQUIRE_BROWSER` nos dois faz máquina
+sem navegador reprovar em vez de pular a suíte. Localmente, testes de browser (chromedp)
 deixam processos Chrome órfãos em sessões longas ou sob contenção, o que aparece como timeout falso;
 antes de suspeitar do código, `pkill -f peart-browser-profile-` e re-rode. O padrão é estreito de
 propósito, e por que ele não pode ser `-i chrome` está no documento adiante, que é a fonte da

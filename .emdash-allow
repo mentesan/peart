@@ -44,20 +44,17 @@ docs/browser-test-conventions.md	TestRunServeAnswersHealthzThenShutsDownCleanly"
 docs/browser-test-conventions.md	`go test` (sem precisar de `-v` — `--- FAIL: TestName` já aparece por padrão) e, se a tentativa
 docs/browser-test-conventions.md	`hasMore` (`true` na primeira página, `false` na segunda) — o próprio sinal que aquele commit
 docs/browser-test-conventions.md	`http.Transport` do cliente de teste, timeout elevado de 1s para 10s — exatamente o que o commit
-docs/browser-test-conventions.md	`internal/portaltest` — `internal/httpapi` tem cinco (task CI-HTTPAPI-BROWSER-GAP, abaixo). O job
 docs/browser-test-conventions.md	`webui_test.go` — `TestAPIClientHandlesCSRFPaginationAndProblemJSON`,
 docs/browser-test-conventions.md	browser ./...` — cobre onde quer que o teste esteja, hoje e no futuro, sem lista para divergir.
 docs/browser-test-conventions.md	exceeded` — o `http.Client` de teste mantinha a conexão viva (keep-alive) entre requisições, e
 docs/browser-test-conventions.md	mesma tela, a resposta de uma requisição anterior — deixa a leitura cair no estado de antes da
 docs/browser-test-conventions.md	optimistically") mudou `paginate()` para produzir `{items, hasMore}` por página — e atualizou
-docs/browser-test-conventions.md	parte do porquê sobreviveram sem nome — o comentário do job `browser` fala de "runner faminto perde
 docs/browser-test-conventions.md	primeira (nunca em paralelo — dois Chrome disputando os poucos núcleos do runner seria pior que o
 docs/browser-test-conventions.md	quarentena explícita (`t.Skip` com o motivo escrito, a categoria, e o que destravaria) — nunca as
 docs/browser-test-conventions.md	sobre o mesmo estado da asserção. Esperar por um sinal vizinho — outro elemento, outra metade da
 docs/browser-test-conventions.md	testes explicitamente em vez de `./internal/httpapi/...` inteiro — esse pacote também tem uma
 docs/browser-test-conventions.md	timeout total de 20s — o sinal claro de que não é timing, é lógica. Instrumentando a página com
 docs/browser-test-conventions.md	um, e sobre os desfechos já registrados — não sobre como escrever um teste novo (isso é
-docs/browser-test-conventions.md	uma lista corrigida à mão, não descoberta automaticamente — o mesmo formato de risco que a lista de
 docs/data-model.md	    severidade, ids), nunca conteúdo — mesmo espírito de `audit_event.detail` (item 4). A linha
 docs/data-model.md	# PEART — Modelo de dados
 docs/data-model.md	(`WithdrawGeneratedReport`) do relatório que o fixou — retirar não desfaz a entrega, o cliente pode já
