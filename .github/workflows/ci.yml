@@ -1,12 +1,17 @@
 name: ci
 
 # Optimised over the previous single-`go`-job layout. Three changes carry the weight:
-#   1. The browser suite (internal/webtest, internal/portaltest) is now its own job with a bounded
-#      retry, instead of running inside `make test` in the same job as the fast checks. Those two
-#      packages each launch a real Chrome and intermittently blow their per-test 20s deadline on a
-#      contended free-tier runner (see the Makefile `test` target's own comment). Isolating them
-#      means a transient flake no longer fails the whole build, and no longer emails you a red run:
-#      the retry absorbs the flake, a genuine regression still fails after every attempt.
+#   1. The browser suite runs outside `make test`, in two jobs of its own with bounded retries:
+#      browser-webtest for internal/webtest, browser-portal for internal/portaltest plus the five
+#      chromedp tests internal/httpapi carries. Those packages each launch a real Chrome and
+#      intermittently blow their per-test 20s deadline on a contended free-tier runner (see the
+#      Makefile `test` target's own comment). Isolating them means a transient flake no longer fails
+#      the whole build, and no longer emails you a red run: the retry absorbs the flake, a genuine
+#      regression still fails after every attempt. They are two jobs and not one because
+#      internal/webtest is 93% of the suite's wall clock, so one ceiling could not hold both and the
+#      smaller package had nothing to gain from waiting behind the larger (task
+#      THE-RETRY-FITS-IN-THE-JOB-THAT-HOLDS-IT); each job's own comment carries the arithmetic of its
+#      ceiling and the number of attempts it promises.
 #   2. Every job has `timeout-minutes`. A hung chromedp process would otherwise run to GitHub's 6h
 #      default, burning free-tier minutes for nothing. This is the single biggest minute-saver.
 #   3. `paths-ignore` skips the whole workflow for pure docs/licence commits. A commit that touches
@@ -146,8 +151,8 @@ jobs:
       - name: Tests (unit + integration, browser skipped)
         # `make test-short` runs js-syntax and then `go test -short -race ./...`: every browser test
         # honours testing.Short() and skips itself, so this is the whole non-browser suite under -race,
-        # including TestPayload and TestBackupRoundTrip. The browser suite runs in the `browser` job
-        # below, through its own wrapper.
+        # including TestPayload and TestBackupRoundTrip. The browser suite runs in the two browser
+        # jobs below, through their own wrapper.
         run: make test-short
 
       - name: Hostile content corpus
@@ -160,20 +165,77 @@ jobs:
         # An untested backup is not a backup. Same rationale as the corpus gate above.
         run: go test -race -run 'TestBackupRoundTrip' ./...
 
-  browser:
-    name: Browser tests (isolated, retried)
+  browser-webtest:
+    name: "Browser tests: internal/webtest (retried)"
     runs-on: ubuntu-latest
-    # Same headroom as the `go` job, plus room for the bounded retry below to use all three of its
-    # attempts without the job dying mid-retry.
-    timeout-minutes: 30
+    # Split out of the single `browser` job by task THE-RETRY-FITS-IN-THE-JOB-THAT-HOLDS-IT, which
+    # found that job's arithmetic did not close: one attempt of the whole suite measures 25m17
+    # (1516s, locally, 2026-11-20), the ceiling was 30 minutes, and the loop promised three attempts.
+    # Two runs show the mode that produces -- 44739293778 and 44603832468, the job cancelled at 1817s
+    # and 1818s with the test step cut off mid-attempt and no test named. Those two predate the
+    # per-binary `-timeout`, so what they measure is the ceiling cutting an attempt off and naming
+    # nothing, not this arithmetic; the arithmetic is what keeps that same mode reachable with the
+    # deadline in place, because 3 x 30m of deadline cannot fit under a 30m ceiling either. A ceiling
+    # that does not hold the attempts its own loop promises is a defect and not conservatism, and a
+    # job killed at the ceiling is precisely the nameless red that the `-timeout` of task
+    # THE-BROWSER-JOB-CAN-ACTUALLY-FINISH exists to replace with a panic that names a test.
+    #
+    # The division is by package and by time, not by subject: internal/webtest is 93% of the suite's
+    # wall clock (1343.561s of 1516s, 2026-11-20), so it is the only split that changes anything. The
+    # day internal/webtest becomes two packages, this job has to learn the second name -- that
+    # boundary now lives in this file, and nothing but this comment says so.
+    #
+    # Serialising the two invocations in one job was the right call while they shared a machine: two
+    # Chromes fighting for a runner's few cores is the same reasoning `-p 1` carries. On two machines
+    # that reason is gone, and all that was left of it was a three-minute package waiting behind a
+    # twenty-two-minute one.
+    #
+    # Ceiling, 70 minutes:
+    #
+    #     2 attempts x 30m, the -timeout this invocation passes, which is the real bound    60m
+    #     compiling internal/webtest's test binary under -race, attempt 1 only             ~3m
+    #     Set up job + checkout + setup-go + sysctl + the record step: 36s and 39s          1m
+    #     slack                                                                             6m
+    #                                                                                      ---
+    #                                                                                      70m
+    #
+    # A normal attempt is not 30m, it is 22m24: 1343.561s, measured 2026-11-20 on an 11-core M3 Pro.
+    # The runner has 4 vCPU, so that is a floor for it and not an estimate of it -- no run has yet
+    # finished the suite on a runner, so no factor between the two machines is measured, and none is
+    # guessed at here. It does not matter for this number: the ceiling is sized by the bound rather
+    # than by the measurement on purpose, because 30m is where go test gives up and panics naming the
+    # test in flight, and any ceiling below attempts x 30m takes that name away again. The setup figure
+    # is measured on the runner, in the two cancelled runs above: 36s and 39s end to end, of which
+    # setup-go is 26s and 36s. The compile sits inside the test step there and is not separable from
+    # it, so the ~3m is an estimate, and it is what the slack is for.
+    #
+    # Two attempts, not three. The contention the third attempt absorbed was the second Chrome on the
+    # same machine, and the split removed it; what remains is the runner's own neighbours. An attempt
+    # here costs 22 minutes, attempt 1 already names what failed, and a ceiling for three attempts
+    # would be 100 minutes, at which point it protects against nothing. A flake that survives both
+    # attempts is named twice in the log, and docs/browser-test-conventions.md has the triage for it.
+    #
+    # The headroom inside that 30m is the thin number here and the first run will settle it: 22m24
+    # against 30m is 34%, and if the runner is more than a third slower than this machine the
+    # per-binary deadline fires on a suite that would have passed. `-timeout` is where the previous
+    # task left it and is not touched here; if that is what the run shows, it is the next ticket, and
+    # it will show as a panic naming a test rather than as a cancelled job.
+    #
+    # Two jobs mean two machines, which is a cost that changes sign with the repository's visibility:
+    # on a public one it is free, which is where this repository is heading, and on a private one it
+    # is billed. It is not double, though: the work is divided and not repeated, so what the second
+    # machine adds is its own setup and its own compile, about 3 of the suite's 29 machine-minutes,
+    # while the wall clock drops from 25m17 to 22m24 of work. The gain is small for the same reason
+    # the split is by package: 93% of the time is in one of them.
+    timeout-minutes: 70
     env:
       # The one job that must not pass by skipping. Without it, a runner where Chrome cannot start
       # skips every test in internal/webtest and internal/portaltest in silence, and the job reports
       # success having executed no browser test at all -- which is the state this job was found in
       # (task THE-GATE-SAYS-WHEN-THE-BROWSER-NEVER-RAN). The variable is this project's own, never a
       # generic CI one, so no other pipeline turns the strict mode on by accident; internal/browsergate
-      # owns its name and its meaning. No other job sets it, and none should: outside this job a
-      # missing browser is a fact about the machine, not a failure.
+      # owns its name and its meaning. Outside the two browser jobs a missing browser is a fact about
+      # the machine, not a failure, and no other job sets it.
       PEART_REQUIRE_BROWSER: "1"
     steps:
       - name: What this run is made of
@@ -196,6 +258,9 @@ jobs:
         # happens to be installed: this image carries both a Chromium and a Google Chrome, and
         # chromium comes first in that list. internal/webtest's PEART_WEBTEST_BROWSER_PATH would
         # override it, and is deliberately not set here.
+        #
+        # browser-portal runs this same step on its own machine. Two runners can be given different
+        # images, and that difference is information rather than noise.
         run: |
           echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown} ($(. /etc/os-release && echo "$PRETTY_NAME"))"
           echo "make: $(make --version | head -1)"
@@ -239,16 +304,17 @@ jobs:
         #
         # Delete this step when the runner image stops restricting user namespaces, or ships a Chrome
         # that does not need them. The job failing again with "No usable sandbox!" is what says it is
-        # still needed, and nothing else here depends on it.
+        # still needed, and nothing else here depends on it. browser-portal needs it for the same
+        # reason and carries the same line.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: webtest + portaltest + httpapi's own browser tests, serialised, with bounded retry
-        # These packages each launch a real Chrome and, on a CPU-starved free-tier runner, can miss
-        # their per-test 20s deadline under contention -- a known transient, not a real failure
-        # (Makefile `test` target's own comment). Serialised with -p 1 as the Makefile does. The
-        # retry re-runs the suite up to three times; a flake self-heals, a genuine break still fails
-        # every attempt and fails the job. No coverage flags here: nothing gates on browser
-        # coverage, and dropping the instrumentation is faster.
+      - name: internal/webtest, with bounded retry
+        # This package launches a real Chrome and, on a CPU-starved runner, can miss a per-test 20s
+        # deadline under contention -- a known transient, not a real failure (the Makefile `test`
+        # target's own comment). `-p 1` is a no-op while `./internal/webtest/...` matches one package,
+        # and is kept because the day it matches two it stops being one, and two Chromes on one
+        # machine is the thing this flag exists to prevent. No coverage flags: nothing gates on
+        # browser coverage, and dropping the instrumentation is faster.
         #
         # Task TRIAGE-BROWSER-FLAKES: the retry used to only print "attempt n/max failed", with no
         # name -- a real flake (or, as that task found twice, a plain broken test wrongly assumed to
@@ -256,37 +322,142 @@ jobs:
         # learn which test it even was. `go test`'s own default output (no -v needed) already prints
         # `--- FAIL: TestName` for every failing test, PASS lines only under -v; tee-ing that to a log
         # and grepping it for FAIL lines is enough to name it right here, in the job's own log and as
-        # a `::warning::` annotation, with no change to the retry logic above it.
+        # a `::warning::` annotation.
         #
-        # Task CI-HTTPAPI-BROWSER-GAP: internal/httpapi carries five chromedp tests of its own
-        # (apiclient_test.go, componentspage_test.go, webui_test.go), every one gated behind
-        # testing.Short() the same way webtest/portaltest's own tests are -- but this job used to run
-        # only webtest and portaltest, and the `go` job runs `make test-short`, which skips every one
-        # of the five. Neither job ever executed them: exactly how TestAPIClientHandlesCSRFPagination
-        # AndProblemJSON stayed 15/15 broken (task TRIAGE-BROWSER-FLAKES) through a green CI the whole
-        # time, and true of any future browser test added to that package. `go test -run` filtering by
-        # test name would ALSO clip webtest/portaltest to whatever the httpapi tests happen to be
-        # named if run in the same invocation as them, so this is its own `go test`, run after the
-        # first (never concurrently -- a second Chrome under `-p 1`'s own reasoning above would race
-        # the first for the runner's few cores), with `-run` naming httpapi's five browser tests
-        # explicitly rather than pulling in the rest of that package's own, much larger unit and
-        # integration suite (already covered by the `go` job's test-short) a second time. A future
-        # sixth browser test in httpapi needs adding to this regex by hand -- docs/browser-test-
-        # conventions.md names the `-tags browser` build-tag redesign that would end that by hand
-        # maintenance for every package at once, tracked separately, not bundled into this fix.
+        # The loop below is the same loop browser-portal runs, differing only in run_suite, in max,
+        # and in the package name it prints. The two record steps and the two sandbox steps above are
+        # byte-identical copies. Nothing keeps any of that in agreement: change one, look at the
+        # other. Lifting the loop into a reusable workflow called twice is the version that cannot
+        # drift, and is proposed rather than taken here, because this task's scope is this file.
         run: |
           set -o pipefail
-          # -timeout 30m is the value the Makefile's `test` target passes for these same two
-          # packages, and the number is written here rather than read from there, so the two
-          # diverge the day one of them changes; the Makefile's own comment records why 20m was
-          # not enough (the browser packages took 1149s against a 1200s ceiling).
-          #
-          # Without it both binaries ran under go test's 600s default, and internal/webtest needs
-          # more than twice that once its tests actually execute: 1394s, measured locally. Nothing
-          # noticed, because the suite was being skipped and then failing early.
+          # -timeout 30m is the value the Makefile's `test` target passes for this same package, and
+          # the number is written here rather than read from there, so the two diverge the day one of
+          # them changes; the Makefile's own comment records why 20m was not enough (the browser
+          # packages took 1149s against a 1200s ceiling). Measured here: 1343.561s on 2026-11-20.
+          run_suite() {
+            go test -race -p 1 -timeout 30m ./internal/webtest/...
+          }
+          n=0; max=2
+          until [ "$n" -ge "$max" ]; do
+            n=$((n + 1))
+            log=$(mktemp)
+            if run_suite 2>&1 | tee "$log"; then
+              rm -f "$log"
+              exit 0
+            fi
+            names=""
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              trimmed="${line#"${line%%[![:space:]]*}"}"
+              if [ -n "$names" ]; then names="$names%0A$trimmed"; else names="$trimmed"; fi
+            done < <(grep -E '^\s*--- FAIL: ' "$log" || true)
+            if [ -n "$names" ]; then
+              echo "::warning::internal/webtest attempt $n/$max failed; retrying -- failing test(s):%0A$names"
+            else
+              echo "::warning::internal/webtest attempt $n/$max failed; retrying (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
+            fi
+            rm -f "$log"
+            sleep 5
+          done
+          echo "internal/webtest failed after $max attempts"
+          exit 1
+
+  browser-portal:
+    name: "Browser tests: internal/portaltest + httpapi's five (retried)"
+    runs-on: ubuntu-latest
+    # The other half of the split described on browser-webtest above: internal/portaltest plus the
+    # five chromedp tests internal/httpapi carries, 173s of the suite's 1516s. It used to wait behind
+    # twenty-two minutes of internal/webtest for no reason other than sharing a machine with it.
+    #
+    # Ceiling, 40 minutes, and this one is NOT attempts x -timeout. That would be 2 invocations x 30m
+    # x 3 attempts = 180 minutes of ceiling over three minutes of work, and a ceiling sixty times the
+    # work has stopped protecting against anything. It is the larger of two numbers instead:
+    #
+    #     three normal attempts: 3 x ~6m + ~2m compile + 1m setup                        ~21m
+    #     one attempt in which an invocation hits its own -timeout 30m and panics naming
+    #     the test in flight, plus the other invocation, the compile and the setup        ~34m
+    #
+    # 40m holds the larger with slack. The ~6m per attempt is 173s measured locally on 2026-11-20
+    # (168.156s for internal/portaltest, 4.988s for httpapi's five, an 11-core M3 Pro) with room for a
+    # 4 vCPU runner; it is not the binding term, so the room is not a claim about the runner.
+    #
+    # What 40m deliberately does not hold is a second and third attempt after a deadline hit. A
+    # 30m deadline on a three-minute package is a hang, not the contention flake the retry is for, and
+    # re-running a hang twice buys nothing. So: a cancellation at this ceiling reads as "a hang whose
+    # own panic in attempt 1 should have named it", and that is the one hole left here, deliberately,
+    # at the price of not writing 180 into this line.
+    #
+    # Three attempts, where browser-webtest takes two, and the asymmetry is the point: an attempt here
+    # costs three minutes, so the third is nearly free insurance, while there it costs twenty-two.
+    timeout-minutes: 40
+    env:
+      # browser-webtest's own copy carries the reasoning. Both jobs run browser tests, and a browser
+      # test that skips itself for want of a browser is the failure mode this variable refuses.
+      PEART_REQUIRE_BROWSER: "1"
+    steps:
+      - name: What this run is made of
+        # Copy of browser-webtest's step, verbatim, because this is a different machine and the whole
+        # point of the step is to record the machine it runs on. Nothing keeps the two copies in
+        # agreement: change one, look at the other. The reasoning, the chromedp search order and the
+        # two image changes that paid for it are written out there and not repeated here.
+        run: |
+          echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown} ($(. /etc/os-release && echo "$PRETTY_NAME"))"
+          echo "make: $(make --version | head -1)"
+          found=""
+          for candidate in headless_shell headless-shell chromium chromium-browser google-chrome \
+            google-chrome-stable google-chrome-beta google-chrome-unstable /usr/bin/google-chrome \
+            /usr/local/bin/chrome /snap/bin/chromium chrome; do
+            found=$(command -v "$candidate" 2>/dev/null) || continue
+            echo "browser: $found -- $("$found" --version 2>&1 | head -1)"
+            break
+          done
+          if [ -z "$found" ]; then
+            echo "browser: none of chromedp's candidates is on PATH"
+          fi
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Let Chrome keep its own sandbox
+        # Copy of browser-webtest's step, which carries the reasoning, the alternative refused and the
+        # condition for deleting both. Same machine image, same AppArmor restriction, same Chrome.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: internal/portaltest and httpapi's five, serialised, with bounded retry
+        # Task CI-HTTPAPI-BROWSER-GAP: internal/httpapi carries five chromedp tests of its own
+        # (apiclient_test.go, componentspage_test.go, webui_test.go), every one gated behind
+        # testing.Short() the same way webtest/portaltest's own tests are -- but the browser job used
+        # to run only webtest and portaltest, and the `go` job runs `make test-short`, which skips
+        # every one of the five. Neither job ever executed them: exactly how TestAPIClientHandlesCSRF
+        # PaginationAndProblemJSON stayed 15/15 broken (task TRIAGE-BROWSER-FLAKES) through a green CI
+        # the whole time, and true of any future browser test added to that package. `go test -run`
+        # filtering by test name would ALSO clip internal/portaltest to whatever the httpapi tests
+        # happen to be named if run in the same invocation as them, so this is its own `go test`, run
+        # after the first and never concurrently -- a second Chrome under `-p 1`'s own reasoning would
+        # race the first for this runner's few cores, which is the one half of the old job's
+        # serialisation that survives the split. `-run` names the five explicitly rather than pulling
+        # in the rest of that package's own, much larger unit and integration suite (already covered
+        # by the `go` job's test-short) a second time. A future sixth browser test in httpapi needs
+        # adding to this regex by hand -- docs/browser-test-conventions.md names the `-tags browser`
+        # build-tag redesign that would end that hand maintenance for every package at once, tracked
+        # separately, not bundled into this fix.
+        #
+        # The loop below is the same loop browser-webtest runs, differing only in run_suite, in max,
+        # and in the package name it prints. Nothing keeps the two copies in agreement: change one,
+        # look at the other.
+        run: |
+          set -o pipefail
+          # -timeout 30m: the value the Makefile's `test` target passes, written here rather than read
+          # from there, so the two diverge the day one of them changes. It is far above what these two
+          # measure (168.156s and 4.988s, 2026-11-20) and that is deliberate -- it is a deadline for a
+          # hang, not a budget for the work.
           run_suite() {
             local rc=0
-            go test -race -p 1 -timeout 30m ./internal/webtest/... ./internal/portaltest/... || rc=1
+            go test -race -p 1 -timeout 30m ./internal/portaltest/... || rc=1
             go test -race -timeout 30m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/... || rc=1
             return $rc
           }
@@ -305,14 +476,14 @@ jobs:
               if [ -n "$names" ]; then names="$names%0A$trimmed"; else names="$trimmed"; fi
             done < <(grep -E '^\s*--- FAIL: ' "$log" || true)
             if [ -n "$names" ]; then
-              echo "::warning::browser suite attempt $n/$max failed; retrying -- failing test(s):%0A$names"
+              echo "::warning::portaltest + httpapi attempt $n/$max failed; retrying -- failing test(s):%0A$names"
             else
-              echo "::warning::browser suite attempt $n/$max failed; retrying (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
+              echo "::warning::portaltest + httpapi attempt $n/$max failed; retrying (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
             fi
             rm -f "$log"
             sleep 5
           done
-          echo "browser suite failed after $max attempts"
+          echo "portaltest + httpapi failed after $max attempts"
           exit 1
 
   vuln:
