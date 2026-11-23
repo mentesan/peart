@@ -190,36 +190,46 @@ jobs:
     # that reason is gone, and all that was left of it was a three-minute package waiting behind a
     # twenty-two-minute one.
     #
-    # Ceiling, 70 minutes:
+    # PROVISIONAL, one attempt and a 60m deadline, until the suite's real time on a runner exists.
+    # Run 45189771749, the first that got a browser up here, answered the question the task before
+    # this one left open: 30m does not fit. The second attempt's binary reported
+    # `FAIL github.com/mentesan/peart/internal/webtest 1800.340s` with the alarm's panic, and the
+    # suite had not finished, so the factor between this machine and the measuring one is above 1.34
+    # and has no measured ceiling at all.
     #
-    #     2 attempts x 30m, the -timeout this invocation passes, which is the real bound    60m
-    #     compiling internal/webtest's test binary under -race, attempt 1 only             ~3m
-    #     Set up job + checkout + setup-go + sysctl + the record step: 36s and 39s          1m
-    #     slack                                                                             6m
+    # Ceiling, 70 minutes, unchanged, and the arithmetic that fits inside it:
+    #
+    #     1 attempt x 60m, the -timeout this invocation passes                              60m
+    #     compiling the test binary, modules included: 14:02:15 to 14:04:10, measured        2m
+    #     Set up job + checkout + setup-go + sysctl + the two record steps, measured         1m
+    #     slack                                                                              7m
     #                                                                                      ---
     #                                                                                      70m
     #
-    # A normal attempt is not 30m, it is 22m24: 1343.561s, measured 2026-11-20 on an 11-core M3 Pro.
-    # The runner has 4 vCPU, so that is a floor for it and not an estimate of it -- no run has yet
-    # finished the suite on a runner, so no factor between the two machines is measured, and none is
-    # guessed at here. It does not matter for this number: the ceiling is sized by the bound rather
-    # than by the measurement on purpose, because 30m is where go test gives up and panics naming the
-    # test in flight, and any ceiling below attempts x 30m takes that name away again. The setup figure
-    # is measured on the runner, in the two cancelled runs above: 36s and 39s end to end, of which
-    # setup-go is 26s and 36s. The compile sits inside the test step there and is not separable from
-    # it, so the ~3m is an estimate, and it is what the slack is for.
+    # 60m covers the suite being 2.68 times slower here than the 1343.561s it took on 2026-11-20 on
+    # an 11-core M3 Pro. The liberty this task was given asks for a factor of 2; this is that with
+    # room, and the room is the point, because a deadline that fires again buys nothing.
     #
-    # Two attempts, not three. The contention the third attempt absorbed was the second Chrome on the
-    # same machine, and the split removed it; what remains is the runner's own neighbours. An attempt
-    # here costs 22 minutes, attempt 1 already names what failed, and a ceiling for three attempts
-    # would be 100 minutes, at which point it protects against nothing. A flake that survives both
-    # attempts is named twice in the log, and docs/browser-test-conventions.md has the triage for it.
+    # A long package deadline does NOT hide a single hung test, which is the obvious objection to it:
+    # internal/webtest/chrome.go caps every browser test at BrowserTestTimeout, 60 seconds, and a
+    # wait inside one at waitHelperLimit. What a long deadline can hide is a slow suite, and a slow
+    # suite is exactly what is being measured.
     #
-    # The headroom inside that 30m is the thin number here and the first run will settle it: 22m24
-    # against 30m is 34%, and if the runner is more than a third slower than this machine the
-    # per-binary deadline fires on a suite that would have passed. `-timeout` is where the previous
-    # task left it and is not touched here; if that is what the run shows, it is the next ticket, and
-    # it will show as a panic naming a test rather than as a cancelled job.
+    # What ends this arrangement: one run whose log carries `ok` or `FAIL ... <seconds>s` for
+    # internal/webtest with the suite finished. With that number the deadline is sized at something
+    # like it plus half again, and the attempt count goes back to 2, whose own arithmetic needs
+    # 2 x deadline + 3m to fit under the ceiling. One attempt is deliberate and temporary: it is the
+    # only count whose worst case fits a 60m deadline under a 70m ceiling, and the price is named in
+    # the next paragraph.
+    #
+    # The price, measured and not hypothetical: in that same run the FIRST attempt failed in 14.5s,
+    # every test reporting `no working Chrome/Chromium found: context deadline exceeded`, and the
+    # second attempt found a browser five seconds later and ran for half an hour. The probe in
+    # RequireChrome gives Chromium 10 seconds to launch and navigate, once per test binary, and a
+    # cold first launch on 4 vCPU did not make it. So the retry this task removes is the very thing
+    # that bought the 1800s measurement, and the step below pays that first launch outside the test
+    # binary rather than leaving one attempt exposed to it. It also prints what the cold launch
+    # costs, which is the number whoever raises that 10s deadline will want.
     #
     # Two jobs mean two machines, which is a cost that changes sign with the repository's visibility:
     # on a public one it is free, which is where this repository is heading, and on a private one it
@@ -308,7 +318,42 @@ jobs:
         # reason and carries the same line.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: internal/webtest, with bounded retry
+      - name: Pay Chromium's first launch before the suite times it
+        # RequireChrome, in internal/webtest/chrome.go, gives Chromium 10 seconds to launch and
+        # navigate to about:blank, once per test binary, and decides from that whether browser tests
+        # run at all. In run 45189771749 a cold first launch on this runner missed it: attempt 1
+        # failed in 14.5s with every test reporting `no working Chrome/Chromium found: context
+        # deadline exceeded`, and attempt 2, five seconds later and with Chromium's pages warm,
+        # launched it and ran the suite for half an hour. Nothing else differed between them.
+        #
+        # So this launches it once, here, where the cost is paid outside that 10s window. It is the
+        # measurement that makes one attempt defensible: with the retry gone, a cold start would take
+        # the whole run and buy nothing.
+        #
+        # It prints what the launch cost, which is the number whoever raises that 10s deadline needs,
+        # and that is the durable repair -- it belongs in internal/webtest and not in a workflow.
+        # This step goes when that lands.
+        #
+        # It never fails the job: the question "is there a working browser" has an owner already,
+        # PEART_REQUIRE_BROWSER inside the suite, and a second answer here could only disagree with
+        # it. The same reasoning as the sandbox step above applies to flags: no flag that turns the
+        # browser's own isolation off, so the launch is the one the suite itself performs.
+        run: |
+          browser=$(command -v chromium || command -v chromium-browser || command -v google-chrome) || true
+          if [ -z "$browser" ]; then
+            echo "no Chromium on PATH: the suite's own probe owns that verdict, not this step"
+            exit 0
+          fi
+          start=$(date +%s)
+          if timeout 120 "$browser" --headless=new --dump-dom about:blank >/dev/null 2>&1; then
+            echo "first launch of $browser took $(( $(date +%s) - start ))s, against the 10s the"\
+              "suite's own probe allows"
+          else
+            echo "first launch of $browser did not finish in $(( $(date +%s) - start ))s; the suite's"\
+              "own probe owns that verdict and will report it"
+          fi
+
+      - name: internal/webtest, one attempt against a provisional deadline
         # This package launches a real Chrome and, on a CPU-starved runner, can miss a per-test 20s
         # deadline under contention -- a known transient, not a real failure (the Makefile `test`
         # target's own comment). `-p 1` is a no-op while `./internal/webtest/...` matches one package,
@@ -329,16 +374,29 @@ jobs:
         # byte-identical copies. Nothing keeps any of that in agreement: change one, look at the
         # other. Lifting the loop into a reusable workflow called twice is the version that cannot
         # drift, and is proposed rather than taken here, because this task's scope is this file.
+        #
+        # max is 1 while the deadline is provisional, so the loop runs once and the retry's own
+        # machinery -- the warning, the names, the sleep -- is reached only by a failure it will not
+        # retry. The loop is kept rather than unwound into a bare invocation for the same reason the
+        # count is written as a number: putting 2 back is one character when the measurement arrives,
+        # and the failure summary that names the test keeps working either way.
+        #
+        # That is also why the two warnings here no longer say "retrying", which browser-portal's
+        # still do: with one attempt the word was a promise the loop does not keep, and a log line
+        # that announces a retry nobody runs is the kind of thing somebody reads at face value a
+        # month later. It is the third thing the two copies differ in, and it goes back when max
+        # does.
         run: |
           set -o pipefail
-          # -timeout 30m is the value the Makefile's `test` target passes for this same package, and
-          # the number is written here rather than read from there, so the two diverge the day one of
-          # them changes; the Makefile's own comment records why 20m was not enough (the browser
-          # packages took 1149s against a 1200s ceiling). Measured here: 1343.561s on 2026-11-20.
+          # -timeout 60m, and this is the one number here that deliberately disagrees with the
+          # Makefile's `test` target, which passes 30m for this same package. 30m is what run
+          # 45189771749 measured as too short on a runner (1800.340s, alarm, suite unfinished), and
+          # the Makefile's value is right for the machine it runs on: 1343.561s there on 2026-11-20.
+          # The job comment carries the arithmetic and what replaces this.
           run_suite() {
-            go test -race -p 1 -timeout 30m ./internal/webtest/...
+            go test -race -p 1 -timeout 60m ./internal/webtest/...
           }
-          n=0; max=2
+          n=0; max=1
           until [ "$n" -ge "$max" ]; do
             n=$((n + 1))
             log=$(mktemp)
@@ -353,9 +411,9 @@ jobs:
               if [ -n "$names" ]; then names="$names%0A$trimmed"; else names="$trimmed"; fi
             done < <(grep -E '^\s*--- FAIL: ' "$log" || true)
             if [ -n "$names" ]; then
-              echo "::warning::internal/webtest attempt $n/$max failed; retrying -- failing test(s):%0A$names"
+              echo "::warning::internal/webtest attempt $n/$max failed -- failing test(s):%0A$names"
             else
-              echo "::warning::internal/webtest attempt $n/$max failed; retrying (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
+              echo "::warning::internal/webtest attempt $n/$max failed (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
             fi
             rm -f "$log"
             sleep 5
