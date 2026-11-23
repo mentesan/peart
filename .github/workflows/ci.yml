@@ -455,26 +455,62 @@ jobs:
     # five chromedp tests internal/httpapi carries, 173s of the suite's 1516s. It used to wait behind
     # twenty-two minutes of internal/webtest for no reason other than sharing a machine with it.
     #
-    # Ceiling, 40 minutes, and this one is NOT attempts x -timeout. That would be 2 invocations x 30m
-    # x 3 attempts = 180 minutes of ceiling over three minutes of work, and a ceiling sixty times the
-    # work has stopped protecting against anything. It is the larger of two numbers instead:
+    # Ceiling, 40 minutes, unchanged, and the inequality that now holds inside it (task
+    # THE-PORTAL-JOB-SURVIVES-ITS-OWN-DEADLINE): the sum of one attempt's `-timeout` values, plus the
+    # rest of the job measured, is at or below this number. That inequality is what makes a hang in
+    # attempt 1 reportable at all -- the panic names the test in flight, the `tee` carries it, the
+    # `::warning::` lists it, and the step's own summary runs. None of that happens if the job is
+    # cancelled at the ceiling instead.
     #
-    #     three normal attempts: 3 x ~6m + ~2m compile + 1m setup                        ~21m
-    #     one attempt in which an invocation hits its own -timeout 30m and panics naming
-    #     the test in flight, plus the other invocation, the compile and the setup        ~34m
+    # It did not hold before, and the arithmetic was never close: two invocations at `-timeout 30m` is
+    # 60 minutes of deadline inside a 40-minute job. One hang panicked at 30m, the second invocation
+    # started, and the job died at the ceiling with the nameless summary this family of tasks exists
+    # to remove.
     #
-    # 40m holds the larger with slack. The ~6m per attempt is 173s measured locally on 2026-11-20
-    # (168.156s for internal/portaltest, 4.988s for httpapi's five, an 11-core M3 Pro) with room for a
-    # 4 vCPU runner; it is not the binding term, so the room is not a claim about the runner.
+    # Measured in run 45189771749, 2026-11-23, this job, attempt 2, with both invocations finished:
     #
-    # What 40m deliberately does not hold is a second and third attempt after a deadline hit. A
-    # 30m deadline on a three-minute package is a hang, not the contention flake the retry is for, and
-    # re-running a hang twice buys nothing. So: a cancellation at this ceiling reads as "a hang whose
-    # own panic in attempt 1 should have named it", and that is the one hole left here, deliberately,
-    # at the price of not writing 180 into this line.
+    #     invocation             measured wall   factor   deadline
+    #     internal/portaltest       202.538s       5.9       20m
+    #     httpapi's five              6.249s        77        8m
+    #                                                      -----
+    #     one attempt                                        28m
+    #     the rest of the job: 379s of job wall less the 334s test step          1m
+    #                                                                        -----
+    #                                                                          29m   <= 40m
     #
-    # Three attempts, where browser-webtest takes two, and the asymmetry is the point: an attempt here
-    # costs three minutes, so the third is nearly free insurance, while there it costs twenty-two.
+    # The factor on internal/portaltest is 5.9 rather than the floor of 3 because the suite is
+    # growing: 168.156s on 2026-11-20 against 179.816s on 2026-11-23, both local, is 6.9% in three
+    # days. 20m survives it growing six-fold from the runner wall above.
+    #
+    # The factor on httpapi's five is 77 and means nothing; that number is set by a floor the factor
+    # cannot see. Three times 6.249s is 19 seconds, which is BELOW one of those tests' own per-test
+    # deadline -- internal/httpapi/browsercontext_test.go, browserTestTimeout, 20 seconds -- so a
+    # factor-3 deadline would cut a legitimately slow test before its own context could name it. The
+    # floor is the five tests each at that cap, 100s, plus the test binary's compile, measured at
+    # about 5s with setup-go's build cache warm and plausibly a couple of minutes cold. 8m is about
+    # four times that floor.
+    #
+    # Shortening a binary deadline in a browser suite costs no diagnosis, which is why this closes by
+    # moving the deadlines and not the ceiling. The deadline that names the test here is never the
+    # binary's: every browser test runs inside its own context, which is BrowserTestTimeout in
+    # internal/webtest/chrome.go, 60 seconds, for internal/portaltest, since that package reuses
+    # webtest's helpers, and browserTestTimeout in internal/httpapi, 20 seconds, for the five.
+    # `go test -timeout` is the last resort, for a hang OUTSIDE that context: in the harness, in a
+    # browser process that never reaps, in a lock nobody releases. Those are the cases where it panics
+    # with every goroutine's stack, and that report is not better for having waited 30 minutes.
+    #
+    # The ceiling and the attempt count are deliberately unchanged: both were sized by an earlier task
+    # and they move by decision, not as a side effect of this one. Three attempts, where
+    # browser-webtest is down to one, and the asymmetry is still the point -- an attempt here costs
+    # about three and a half minutes of test time, so the third is nearly free insurance, while there
+    # it costs twenty-two.
+    #
+    # The hole that remains, named rather than left to be found: the loop still spends attempts 2 and
+    # 3 on top of a deadline panic, which is not the contention flake the retry is for. With the
+    # inequality holding, that no longer kills the job at the ceiling -- attempt 2 starts at about 29m
+    # and is cancelled at 40m, after attempt 1 has already named the test. Not spending an attempt on
+    # a deadline panic is its own task, and it needs the loop as a testable script rather than a
+    # number change.
     timeout-minutes: 40
     env:
       # browser-webtest's own copy carries the reasoning. Both jobs run browser tests, and a browser
@@ -536,14 +572,17 @@ jobs:
         # look at the other.
         run: |
           set -o pipefail
-          # -timeout 30m: the value the Makefile's `test` target passes, written here rather than read
-          # from there, so the two diverge the day one of them changes. It is far above what these two
-          # measure (168.156s and 4.988s, 2026-11-20) and that is deliberate -- it is a deadline for a
-          # hang, not a budget for the work.
+          # 20m and 8m, one deadline per invocation, and both deliberately below the 30m the
+          # Makefile's `test` target passes for these same packages: that value is right for a
+          # machine where nothing caps the job, and here the two of them have to fit inside this
+          # job's own 40 minutes together. The job comment above carries the measured wall, the
+          # factor and the sum. Still deadlines for a hang and not budgets for the work -- 20m is
+          # 5.9 times what internal/portaltest measured on the runner, and 8m is about four times
+          # the floor of httpapi's five tests each burning their own 20s per-test deadline.
           run_suite() {
             local rc=0
-            go test -race -p 1 -timeout 30m ./internal/portaltest/... || rc=1
-            go test -race -timeout 30m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/... || rc=1
+            go test -race -p 1 -timeout 20m ./internal/portaltest/... || rc=1
+            go test -race -timeout 8m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/... || rc=1
             return $rc
           }
           n=0; max=3
