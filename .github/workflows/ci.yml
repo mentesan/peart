@@ -114,9 +114,49 @@ jobs:
   go:
     name: Go (checks + fast tests)
     runs-on: ubuntu-latest
-    # Above the 20m per package `go test -timeout` the Makefile targets now pass: a job killed
-    # before its own test binary's deadline reports a job timeout instead of the package that hung.
-    timeout-minutes: 25
+    # Ceiling, 40 minutes, and it is derived from a number that lives in another file: the
+    # `-timeout 20m` that test-short passes per package, Makefile:974. The property this ceiling
+    # exists to keep is that the per-package deadline fires FIRST, so a package that hangs panics
+    # and names the test in flight instead of the job dying with a summary that names nothing.
+    # Raising that -timeout without raising this number takes the property away, and that is the
+    # direction in which the two can disagree silently. The other direction is not silent: this job
+    # measures close enough to its own ceiling that lowering it shows up as a killed job on the next
+    # run.
+    #
+    # Measured 2026-11-23, run 45189771749, this job:
+    #
+    #     the per-package deadline test-short passes, Makefile:974                           20m
+    #     test-short's remaining wall around a package that burns that deadline: 1115s
+    #       measured, less the 596s of internal/portal, the longest package in it              9m
+    #     every other step in this job, measured and itemised below                            6m
+    #     slack, so the next task to add a test does not meet this number                      5m
+    #                                                                                        ---
+    #                                                                                        40m
+    #
+    # The 9m is an upper bound and not a prediction: it assumes none of the remaining packages
+    # overlap the one that hangs, where the run in fact schedules four at a time on this runner's
+    # 4 vCPU. Taking the bound rather than the measurement is the whole point of a ceiling.
+    #
+    # The 6m is every step other than the tests, from that run's own timings: Set up job 1s,
+    # checkout 2s, setup-go 28s, Install golangci-lint 105s, Install gitleaks 21s, `make check-go`
+    # 126s, the corpus gate 26s, the backup gate 29s, the two post-run steps 14s. That is 352s,
+    # against 356s for the job's wall minus the test step. The two install steps are 126s of it,
+    # which is the part that goes missing when this is counted from the gate's targets instead of
+    # from the job's log.
+    #
+    # Why it moved from 25m: that run finished in 1471s against the 1500s of `timeout-minutes: 25`.
+    # 29 seconds of margin, 2%, measured and not estimated. The comment that stood here was right
+    # that 25m sits above the 20m per-package deadline, and it did, by five minutes -- five minutes
+    # that were never slack, because the rest of the job spends six of them.
+    #
+    # What this ceiling does not do is measure growth, and it hides more of it the higher it goes.
+    # The instruments for that are the check-log series and this job's own wall in each run's log;
+    # the closest any single package gets to the per-package deadline is internal/portal at 596s
+    # against 1200s, a factor of 2.0 on 2026-11-23, and that is the number to watch rather than
+    # this one. The setup cost behind it -- a temporary SQLite file and all the migrations per test,
+    # under -race -- is named in the Makefile's own comment above `test`, with the task that removes
+    # it.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
