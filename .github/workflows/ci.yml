@@ -12,8 +12,18 @@ name: ci
 #      smaller package had nothing to gain from waiting behind the larger (task
 #      THE-RETRY-FITS-IN-THE-JOB-THAT-HOLDS-IT); each job's own comment carries the arithmetic of its
 #      ceiling and the number of attempts it promises.
-#   2. Every job has `timeout-minutes`. A hung chromedp process would otherwise run to GitHub's 6h
-#      default, burning free-tier minutes for nothing. This is the single biggest minute-saver.
+#   2. Every job declares `timeout-minutes`, with one exception the key itself imposes: a job whose
+#      body is a `uses:` call of a reusable workflow may not declare it, so for the two that call
+#      deploy-artifacts.yml -- one here, one in release.yml -- the ceiling lives in that file's own
+#      job, where a single number serves both callers and says so. A hung chromedp process would
+#      otherwise run to GitHub's 6h default, burning free-tier minutes for nothing. This is the
+#      single biggest minute-saver.
+#
+#      This claim was false for a while, which is worth leaving written down. It was made about the
+#      jobs in this file and read as being about the tree, and three jobs elsewhere had no ceiling:
+#      deploy-artifacts.yml's own job, and release.yml's `binaries` and `image`, the two that build
+#      and publish. Task THE-WORKFLOWS-ALL-DECLARE-A-CEILING gave them one. Nothing checks it: a job
+#      born without a ceiling is still nobody's red, and the guard for that is its own task.
 #   3. `paths-ignore` skips the whole workflow for pure docs/licence commits. A commit that touches
 #      any .go/.yaml/.sql/web/api/Makefile file still runs everything; only a commit whose every
 #      changed file is docs or a licence text is skipped. See the caveat at the bottom of this file

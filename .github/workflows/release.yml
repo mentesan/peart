@@ -25,6 +25,27 @@ jobs:
     name: Build, sign and publish binaries
     needs: deploy-artifacts
     runs-on: ubuntu-latest
+    # 30 minutes, and this one is a LIMIT and not a measurement: `gh run list --workflow release.yml`
+    # is empty as of 2026-11-23, so nothing in this repository has ever timed this job. What the
+    # limit is set against, part measured and part named:
+    #
+    #     the four cross compilations, measured: 16s for all four on an 11-core M3 Pro with a warm
+    #       module cache, 2026-11-23. No -race and no tests, so this is the cheap part, and a 4 vCPU
+    #       runner being several times slower still leaves it in the low minutes.
+    #     checkout + setup-go, measured on a runner: 30s, run 45189771749's `go` job.
+    #     `go install cyclonedx-gomod@latest` plus `make sbom`: the nearest measured comparable is
+    #       that same job's `go install` of golangci-lint, 105s.
+    #     the two keyless `cosign sign-blob` calls: a Fulcio certificate and a Rekor entry each, over
+    #       the network, never measured here.
+    #     `gh release create` uploading the assets: about 120 MB of binaries plus the SBOM and the
+    #       signatures, bandwidth-bound and never measured here.
+    #
+    # The last two are what the slack is for, and they are why the number is not tight. The asymmetry
+    # is the argument: a ceiling that fires on the `go` job costs a minute and a re-run, and a ceiling
+    # that fires here costs a release that did not go out, possibly after the signatures were already
+    # published to a public transparency log. First real release replaces this limit with its own
+    # wall clock.
+    timeout-minutes: 30
     permissions:
       contents: write # create the GitHub release and upload its assets
       id-token: write # cosign keyless signing via GitHub's own OIDC token, no private key to manage
@@ -93,6 +114,23 @@ jobs:
     name: Build, sign and publish the container image
     needs: deploy-artifacts
     runs-on: ubuntu-latest
+    # 60 minutes, a LIMIT for the same reason the job above carries one -- this workflow has never
+    # run -- but set twice as high, and the reason is one line of the Dockerfile rather than caution.
+    #
+    # What limits it is the `linux/arm64` leg. Dockerfile:13-28 compiles both binaries INSIDE the
+    # image, in a golang build stage, so on this amd64 runner that leg runs `go mod download` and two
+    # `go build`s under QEMU user-mode emulation, which setup-qemu-action above exists to provide.
+    # Emulated Go compilation is several times native and this repository has no measurement of it at
+    # all; the `amd64` leg runs natively and in parallel, so the wall clock of the build step is the
+    # emulated one. Everything else here is small: three setup actions, a registry login, a push, and
+    # one `cosign sign`.
+    #
+    # The durable fix would remove the emulation rather than wait for it: a build stage pinned to
+    # --platform=$BUILDPLATFORM that cross compiles to $TARGETARCH, which is what release.yml's own
+    # `binaries` job already does natively in 16 seconds. That is a Dockerfile change with its own
+    # task, and until it lands this ceiling is what keeps an emulated build from running to GitHub's
+    # 360-minute default. First real release replaces this limit with its own wall clock.
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write # push to ghcr.io

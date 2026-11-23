@@ -15,6 +15,19 @@ jobs:
   deploy-artifacts:
     name: Deploy artifacts keep their controls
     runs-on: ubuntu-latest
+    # 5 minutes, from measurement: this job ran in 8 seconds in run 45189771749 of 2026-11-23, as
+    # ci.yml's `deploy-artifacts` call of this file. A factor of 37, which is not generosity for its
+    # own sake -- two steps that each invoke one Makefile grep target have no plausible slow path
+    # except a checkout that cannot reach GitHub, and that one is better killed at 5 minutes than
+    # left for 6 hours.
+    #
+    # This ceiling is the only one its two callers can have, and they have different profiles: ci.yml
+    # calls this file on every push and pull request, and release.yml calls it once more before
+    # publishing anything (docs/security.md section 12). `timeout-minutes` is not among the keys a
+    # `uses:` job may declare, so neither caller can set its own, and tightening this number for the
+    # CI's sake tightens it for the release too. Task THE-WORKFLOWS-ALL-DECLARE-A-CEILING: before it,
+    # no ceiling existed here at all and both callers inherited GitHub's 360-minute default.
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Renderer has no network route
