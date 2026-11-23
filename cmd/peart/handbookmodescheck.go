@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -200,27 +201,60 @@ func handbookPages(pattern string) ([]string, error) {
 
 // judgePage reports every mode command on one page whose path is a governed directory and whose mode
 // disagrees with the installation.
+//
+// It reads the page flattened, through the same flattenMarkdown the methodology guard uses, because
+// a command written in prose wraps where the column runs out and the mode then sits on one line with
+// its path on the next. That is not hypothetical: handbook/installation/upgrading.md:150 says to
+// narrow the work directory with `sudo chmod 2750 /var/lib/peart/work`, and the wrap falls between
+// the mode and the path, so a line-based read found the mode, looked forward to the end of the line,
+// found no path, and judged nothing. The Portuguese page has the same sentence wrapped the same way.
+// Both agree with the installation, so flattening added two judgements and no finding, which is the
+// best outcome available: the guard was silent about them either way, and silence from a guard that
+// cannot see is not the same as silence from one that looked (task
+// THE-GUARD-READS-PROSE-THE-WAY-PROSE-IS-WRITTEN).
+//
+// The block boundary is what keeps the flattening from inventing a pair that the page does not
+// contain: flattenMarkdown writes NUL where a newline separates two blocks, and the forward window
+// is cut at the first one, so a mode that ends a paragraph can never pair with a path that opens the
+// next. Cutting it explicitly rather than letting the NUL ride along inside a token is the
+// difference between a case that passes and a case that passes for the reason it claims: as a
+// token, "/var/lib/peart/work\x00" is not the governed path either, which silently stopped the two
+// single-line cases in the table from finding theirs.
+//
+// installedModes, the other half, still reads line by line, and the reason is that two mechanisms
+// already cover it: the empty-source refusal there, and the asymmetry check between the English and
+// Portuguese pages, which a wrapped install -d line in one language would trip. Only the same line
+// wrapped in both pages at once would pass unseen, and the ten install commands in each are written
+// on one line today.
 func judgePage(page string, installed map[string]string) ([]modeFinding, error) {
 	raw, err := os.ReadFile(page) //nolint:gosec // path comes from git ls-files
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", page, err)
 	}
+	flat := flattenMarkdown(raw)
 	var findings []modeFinding
-	for i, line := range strings.Split(string(raw), "\n") {
-		for _, m := range modeCommand.FindAllStringSubmatchIndex(line, -1) {
-			stated := line[m[4]:m[5]]
-			path, ok := governedPathAfter(line[m[5]:], installed)
-			if !ok {
-				continue
-			}
-			if installs := installed[path]; installs != stated {
-				findings = append(findings, modeFinding{
-					page: page, line: i + 1, path: path, stated: stated, installs: installs,
-				})
-			}
+	for _, m := range modeCommand.FindAllSubmatchIndex(flat, -1) {
+		stated := string(flat[m[4]:m[5]])
+		path, ok := governedPathAfter(withinBlock(flat[m[5]:]), installed)
+		if !ok {
+			continue
+		}
+		if installs := installed[path]; installs != stated {
+			findings = append(findings, modeFinding{
+				page: page, line: lineAt(raw, m[0]), path: path, stated: stated, installs: installs,
+			})
 		}
 	}
 	return findings, nil
+}
+
+// withinBlock returns the text up to the next block boundary, which is where the forward window for
+// a path has to stop: flattenMarkdown marks a boundary with NUL, a byte no path contains.
+func withinBlock(rest []byte) string {
+	if i := bytes.IndexByte(rest, 0); i >= 0 {
+		return string(rest[:i])
+	}
+	return string(rest)
 }
 
 // governedPathAfter looks for a governed directory among the next few tokens after the mode.

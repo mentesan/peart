@@ -644,6 +644,11 @@ segundo: o cache da versão mutada passa por válido e a rodada seguinte executa
 fonte certo no disco, com `cmp -s` e `git diff` corretamente silenciosos. Em Go não acontece, porque
 o cache de build do Go é chaveado por conteúdo.
 
+Censo em prosa se faz sobre o texto achatado com fronteira de bloco, porque termo de duas palavras
+quebra na quebra de linha e busca por linha não o encontra. E o censo procura a afirmação que ficou
+falsa, não só o termo que a nomeia: "a CI está suspensa" não continha o nome do job dividido e era a
+mesma desatualização.
+
 # Performance e determinismo da suíte de teste
 
 Verificação por tarefa é dirigida, não a suíte inteira. Rode os testes do pacote (ou pacotes) que a

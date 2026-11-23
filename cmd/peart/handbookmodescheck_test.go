@@ -141,6 +141,33 @@ func TestHandbookModesCheck(t *testing.T) {
 			page:    "Run `chmod 2755 /var/lib/peart/work`, then restart.\n",
 			wantErr: []string{"/var/lib/peart/work", "2755", "2750"},
 		},
+		{
+			// Task THE-GUARD-READS-PROSE-THE-WAY-PROSE-IS-WRITTEN. A command in prose wraps where the
+			// column runs out, and nothing stops the wrap falling between the mode and the path it
+			// governs: handbook/installation/upgrading.md:150 is written exactly this way in both
+			// languages. Read line by line, the mode was found, the forward window ended with the
+			// line, and the command was never judged. The line this names is the mode's, which is
+			// where whoever reads the red starts looking.
+			name:    "a wrapped command with the wrong mode",
+			page:    "Narrow it with `sudo chmod 2770\n/var/lib/peart/work`, then restart.\n",
+			wantErr: []string{"zz.md:1", "/var/lib/peart/work", "2770", "2750"},
+		},
+		{
+			name: "a wrapped command that agrees with the install",
+			page: "Narrow it with `sudo chmod 2750\n/var/lib/peart/work`, then restart.\n",
+		},
+		{
+			// The other half of flattening, and the reason it uses flattenMarkdown rather than joining
+			// every newline: a mode that ends one block and a governed path that opens the next are
+			// two sentences, and a reader pairs neither. The block boundary is a NUL, strings.Fields
+			// hands back a token carrying it, and no governed directory matches across it.
+			name: "a mode and a path separated by a block boundary",
+			page: "Set it with `sudo chmod 0777`.\n\n/var/lib/peart/evidence holds the originals.\n",
+		},
+		{
+			name: "a mode at the end of a paragraph and a heading naming a governed path",
+			page: "The old mode was `chmod 0777`\n## /var/lib/peart/evidence\n",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

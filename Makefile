@@ -1038,8 +1038,16 @@ spec: spec-tool-check ## Validate the OpenAPI contracts, diff them against the r
 # nested inside an ActionFunc, and to this helper each of them is one action. The call inside
 # browserrun itself is the wrapper that supplies the executor and cannot be anything else.
 browser-run-guard: ## Fail on a bare chromedp.Run in a test file of the three browser suites
-	@hits=$$(grep -rn 'chromedp\.Run(' internal/webtest internal/portaltest internal/httpapi \
-		--include='*_test.go' || true); \
+	@files=$$(find internal/webtest internal/portaltest internal/httpapi -name '*_test.go' 2>/dev/null \
+		| sort); \
+	if [ -z "$$files" ]; then \
+		echo "browser-run-guard found no test file in the three browser suites, so it judged nothing"; \
+		echo "(see the Makefile's 'browser-run-guard' target). Nothing to read is not the same as nothing"; \
+		echo "to refuse, and the empty list would otherwise reach awk, which reads standard input when it"; \
+		echo "is given no file at all."; \
+		exit 1; \
+	fi; \
+	hits=$$(awk -f scripts/flatten-go-continuations.awk $$files | grep 'chromedp\.Run(' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "bare chromedp.Run in a browser-suite test (see the Makefile's 'browser-run-guard'):"; \
 		printf '%s\n' "$$hits" | sed 's/^/  /'; \
@@ -1053,7 +1061,16 @@ browser-run-guard: ## Fail on a bare chromedp.Run in a test file of the three br
 
 .PHONY: click-guard
 click-guard: ## Fail on a bare chromedp.Click in any of the three browser suites; every click settles first
-	@hits=$$(grep -rn 'chromedp\.Click(' internal/webtest internal/portaltest internal/httpapi --include='*.go' \
+	@files=$$(find internal/webtest internal/portaltest internal/httpapi -name '*.go' 2>/dev/null | sort); \
+	if [ -z "$$files" ]; then \
+		echo "click-guard found no Go file in the three browser suites, so it judged nothing (see the"; \
+		echo "Makefile's 'click-guard' target). Nothing to read is not the same as nothing to refuse,"; \
+		echo "and the empty list would otherwise reach awk, which reads standard input when it is given"; \
+		echo "no file at all."; \
+		exit 1; \
+	fi; \
+	hits=$$(awk -f scripts/flatten-go-continuations.awk $$files \
+		| grep 'chromedp\.Click(' \
 		| grep -v '^internal/webtest/settle.go:' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "bare chromedp.Click in a browser suite (see the Makefile's 'click-guard' target):"; \
@@ -1317,10 +1334,18 @@ licence-header-guard: ## Fail if an authored .go or .js file carries no SPDX lic
 
 .PHONY: wordmark-home-guard
 wordmark-home-guard: ## Fail if a portal page carries the identity component without the wordmark link, or the reverse
-	@bad=0; \
-	for f in web/portal/*.html; do \
+	@pages=$$(ls web/portal/*.html 2>/dev/null); \
+	if [ -z "$$pages" ]; then \
+		echo "wordmark-home-guard found no page under web/portal, so it judged nothing (see the"; \
+		echo "Makefile's 'wordmark-home-guard' target). Nothing to read is not the same as every page"; \
+		echo "paired: the unexpanded glob used to reach grep as a filename, and the empty count it left"; \
+		echo "behind reached the comparison as an empty string."; \
+		exit 1; \
+	fi; \
+	bad=0; \
+	for f in $$pages; do \
 		id=$$(grep -c '<peart-header-identity' "$$f" || true); \
-		wm=$$(grep -cE '<a[^>]*class="app-header-home"' "$$f" || true); \
+		wm=$$(tr '\n' ' ' < "$$f" | grep -cE '<a[^>]*class="app-header-home"' || true); \
 		if [ "$$id" -gt 0 ] && [ "$$wm" -eq 0 ]; then \
 			echo "$$f carries <peart-header-identity> but its wordmark is not a link home."; \
 			echo "Put the mark inside an anchor to /, in the header, like the other pages do:"; \
@@ -1547,6 +1572,13 @@ mount-guard: ## Fail on a systemd unit path under /var/lib/peart that no Require
 chain-guard: ## Fail on a browser expression chaining off a search by predicate, in all three browser suites
 	@files=$$(ls internal/webtest/*.go internal/portaltest/*.go 2>/dev/null; \
 		grep -l chromedp internal/httpapi/*.go 2>/dev/null || true); \
+	if [ -z "$$files" ]; then \
+		echo "chain-guard found no Go file in the three browser suites, so it judged nothing (see the"; \
+		echo "Makefile's 'chain-guard' target). Nothing to read is not the same as nothing to refuse,"; \
+		echo "and both sweeps below hand this list to awk, which reads standard input when it is given"; \
+		echo "no file at all: the hang, or the silent emptiness, instead of a red."; \
+		exit 1; \
+	fi; \
 	hits=$$(awk ' \
 		FNR == 1 { if (NR > 1) scan(); src = ""; nm = FILENAME } \
 		{ src = src $$0 "\n" } \
@@ -1575,8 +1607,9 @@ chain-guard: ## Fail on a browser expression chaining off a search by predicate,
 		} \
 		END { scan() } \
 	' $$files); \
-	clicks=$$(grep -nE '\+ ?("\.([^"]*\.)?click\(\)|`\.([^`]*\.)?click\(\))' \
-		$$files | sed 's/^/  /' || true); \
+	clicks=$$(awk -f scripts/flatten-go-continuations.awk $$files \
+		| grep -E '\+ ?("\.([^"]*\.)?click\(\)|`\.([^`]*\.)?click\(\))' \
+		| sed 's/^/  /' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "a browser expression chains straight off a search by predicate (see the Makefile's"; \
 		echo "'chain-guard' target):"; \
