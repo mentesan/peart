@@ -2385,6 +2385,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red image-platform-guard "declares no ARG TARGETOS"; restore $$f; green image-platform-guard; \
 	fi; \
 	verdict image-platform-guard "the build stage losing the arguments that pick the target"; \
+	if ready image-platform-guard; then \
+	f=Dockerfile; save $$f; \
+	mutate $$f 's|^FROM gcr.io/distroless|FROM --platform=$$BUILDPLATFORM gcr.io/distroless|'; \
+	red image-platform-guard "assertion 4, the destinations"; restore $$f; green image-platform-guard; \
+	fi; \
+	verdict image-platform-guard "the final stage pinned to the build platform"; \
 	if ready handbook-modes-guard; then \
 		f=handbook/installation/upgrading.md; save $$f; \
 		mutate $$f 's|^sudo chmod 2750 /var/lib/peart/work$$|sudo chmod 2770 /var/lib/peart/work|'; \

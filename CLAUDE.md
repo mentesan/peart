@@ -427,20 +427,30 @@ extraível mecanicamente de qualquer forma.
   na máquina: isso já reprova o portão em voz alta no `render-python-check`, e exigi-lo aqui poria uma
   dependência de Python dentro do `check-go`, cuja definição inteira é precisar só do toolchain Go,
   do `golangci-lint` e do `gitleaks`.
-- `image-platform-guard`: o estágio de build do `Dockerfile` da raiz compila na plataforma de build e
-  escolhe o alvo por variável, em três asserções: o `FROM` carrega `--platform=$BUILDPLATFORM`, o
-  estágio declara `TARGETOS` e `TARGETARCH` como `ARG` e sem valor padrão, e todo `go build` dele tira
-  `GOOS` do primeiro e `GOARCH` do segundo. Sem padrão porque `ARG TARGETARCH=amd64` é declaração que
-  sobrescreve o que o BuildKit passa por destino em vez de importá-lo, que é o mesmo defeito vestindo a
-  forma da defesa. O que a propriedade protege chega depois da assinatura: binário da plataforma de
-  build empacotado na imagem de outra arquitetura, assinado e publicado com digest em log público de
-  transparência, falhando com "exec format error" na máquina de quem baixou e em lugar nenhum antes.
-  Ela afere a entrada e nunca o resultado, e a linha verde diz isso: binário errado por qualquer outra
-  causa passa por ela, e só a inspeção da imagem publicada prova a imagem. Forma não reconhecida
-  reprova nomeando a leitura que falhou, em vez de contribuir zero: arquivo ilegível, nenhum estágio
-  `build`, mais de um, ou nenhum `go build` dentro dele. Junta continuação de barra invertida antes de
-  julgar, porque os dois `go build` da árvore vêm quebrados e guarda que lesse linha física não leria
-  nenhum dos dois.
+- `image-platform-guard`: o `Dockerfile` da raiz compila na plataforma de build e escolhe o alvo por
+  variável, em quatro asserções: o `FROM` do estágio de build carrega `--platform=$BUILDPLATFORM`;
+  aquele estágio declara `TARGETOS` e `TARGETARCH` como `ARG` e sem valor; todo `go build` dele tira
+  `GOOS` do primeiro e `GOARCH` do segundo; e nenhum outro estágio carrega `--platform`. A quarta não
+  é "o estágio final não tem pino": pino em qualquer estágio que não seja o que compila põe as camadas
+  base da plataforma de build sob as duas tags, que é o mesmo defeito uma camada acima do binário. Se
+  um dia um estágio auxiliar precisar de pino, isso é decisão escrita, como a volta à emulação com
+  CGO.
+  Sem valor na segunda porque é a forma documentada de expor argumento automático de plataforma dentro
+  de um estágio ("To expose one of these arguments inside the build stage redefine it without value").
+  O que uma redeclaração **com** padrão faz com o valor que o BuildKit passa por destino não está
+  documentado em lugar nenhum e não foi medido aqui; o risco, dito como risco, é o padrão decidir o
+  alvo e a perna arm64 compilar amd64. Quem resolve a dúvida é uma construção com buildx que
+  redeclare com padrão e imprima o `GOARCH` do binário resultante.
+  O que a propriedade protege chega depois da assinatura: binário da plataforma de build empacotado na
+  imagem de outra arquitetura, assinado e publicado com digest em log público de transparência,
+  falhando com "exec format error" na máquina de quem baixou e em lugar nenhum antes. Ela afere a
+  entrada e nunca o resultado, e a linha verde diz isso: binário errado por qualquer outra causa passa
+  por ela, e só a inspeção da imagem publicada prova a imagem. Forma não reconhecida reprova nomeando
+  a leitura que falhou, em vez de contribuir zero: arquivo ilegível, nenhum estágio `build`, mais de
+  um, nenhum `go build` dentro dele, ou diretiva `escape` de parser. Esta última invalida a leitura e
+  não o arquivo: a junção de continuação assume barra invertida, e com outro caractere de escape a
+  guarda julgaria linhas mal juntadas em silêncio. Junta continuação antes de julgar porque os dois
+  `go build` da árvore vêm quebrados, e guarda que lesse linha física não leria nenhum dos dois.
 - `route-assembly-guard`: toda função `Register...Routes` exportada de `internal/httpapi` está na
   `RegisterAllRoutes`, que é a montagem única das famílias de rota da superfície interna. Antes dela
   havia quatro listas (o servidor real, o `AllRoutePatterns`, o App da suíte de browser e o

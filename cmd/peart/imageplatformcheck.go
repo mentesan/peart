@@ -12,14 +12,29 @@ import (
 	"strings"
 )
 
-// The image platform check asserts three things about the root Dockerfile's build stage, which
-// together are what makes a published multi-platform image carry the right binary per architecture:
+// The image platform check asserts four things about the root Dockerfile, which together are what
+// makes a published multi-platform image carry the right binary per architecture:
 //
-//  1. the stage's FROM carries --platform=$BUILDPLATFORM, so the Go compiler runs natively on the
-//     build platform instead of under QEMU on the destination's;
-//  2. the stage declares TARGETOS and TARGETARCH as ARG and with no default, which is the form that
-//     brings BuildKit's per-destination arguments into it rather than overriding them;
-//  3. every go build in the stage takes GOOS from the first and GOARCH from the second.
+//  1. the build stage's FROM carries --platform=$BUILDPLATFORM, so the Go compiler runs natively on
+//     the build platform instead of under QEMU on the destination's;
+//  2. that stage declares TARGETOS and TARGETARCH as ARG with no value, which is the documented way
+//     to expose an automatic platform argument inside a stage;
+//  3. every go build in that stage takes GOOS from the first and GOARCH from the second;
+//  4. no other stage carries --platform at all, so everything that reaches the image resolves per
+//     destination. The property is not "the final stage is unpinned": a pin on any stage that is not
+//     the compiling one puts the build platform's own base layers under both tags, which is the same
+//     defect one layer above the binary.
+//
+// On assertion 2's "no value", what is known and what is not. The Dockerfile reference says "To
+// expose one of these arguments inside the build stage redefine it without value", and the general
+// rule it gives for defaults is "If an ARG instruction has a default value and if there is no value
+// passed at build-time, the builder uses the default". What a redeclaration WITH a default does to
+// the value BuildKit passes per destination is documented nowhere, and there was no buildx on the
+// machine where this was written to measure it. So the rule rests on the documented form being the
+// one without a value, and not on a mechanism anyone checked. The risk, stated as risk: if the
+// default decided the target, the arm64 leg would compile amd64 and the failure would arrive after
+// signing. What would settle it is one buildx build that redeclares with a default and prints the
+// resulting binary's GOARCH.
 //
 // What the property protects against is a failure that arrives after signing: a binary for the
 // build platform copied into the image of another architecture, signed and published with its
@@ -32,9 +47,10 @@ import (
 // release, not to the gate; the green line says so too, so that nobody reads it as a guarantee.
 //
 // Unrecognised shape fails and never contributes zero: no stage named build, more than one, no go
-// build inside it, or a file that cannot be read are refusals that name the reading which failed,
-// because absence of reading and absence of defect are opposite facts. It is the coupling to this
-// file's shape that group-contract-guard already took, with the same cure.
+// build inside it, a parser directive that changes the escape character, or a file that cannot be
+// read are refusals that name the reading which failed, because absence of reading and absence of
+// defect are opposite facts. It is the coupling to this file's shape that group-contract-guard
+// already took, with the same cure.
 const (
 	// dockerfileDefault is the image this check is about: the root Dockerfile, never render's own,
 	// which builds a Python sidecar and has no Go compilation to place.
@@ -43,6 +59,16 @@ const (
 	// name is what lets a rename be a refusal rather than a silent pass over nothing.
 	dockerfileBuildStage = "build"
 )
+
+// escapeDirectiveLine matches the parser directive that changes the line-continuation character. It
+// is the one directive that invalidates this check's reading rather than the file's meaning, so it is
+// matched loosely -- any spacing, any case -- because over-refusing is the safe direction here.
+var escapeDirectiveLine = regexp.MustCompile(`(?i)^#\s*escape\s*=\s*\S`)
+
+// stagePin matches a platform pin in any spelling, which is what assertion 4 forbids outside the
+// build stage. Wider than buildPlatformPin on purpose: there the question is whether the pin is the
+// build platform, here it is whether there is a pin at all.
+var stagePin = regexp.MustCompile(`--platform[=\s]`)
 
 // dockerfileFrom matches an instruction that opens a stage, anchored so that `COPY --from=build` in a
 // later stage is not mistaken for one.
@@ -103,6 +129,12 @@ func runImagePlatformCheck(path string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("cannot read %s, so nothing about the build stage was measured: %w", path, err)
 	}
+	if directive := escapeDirective(raw); directive != "" {
+		return fmt.Errorf("%s carries the parser directive %q, which changes the line-continuation "+
+			"character. Joining continuations on a backslash is the reading every assertion here is read "+
+			"off, and that reading is now wrong, so the file was not judged. Remove the directive, or teach "+
+			"this check the other character on purpose", path, directive)
+	}
 	stages := dockerfileStages(dockerfileLines(raw))
 	var named []dockerfileStage
 	for _, stage := range stages {
@@ -122,6 +154,7 @@ func runImagePlatformCheck(path string, out io.Writer) error {
 	stage := named[0]
 
 	failures := stage.platformFailures()
+	failures = append(failures, otherStagePins(stages, stage.name)...)
 	builds, buildFailures := stage.targetFailures()
 	if builds == 0 {
 		return fmt.Errorf("the %q stage of %s runs no `go build`, so assertion 3 had nothing to read; a "+
@@ -142,12 +175,62 @@ func runImagePlatformCheck(path string, out io.Writer) error {
 	}
 	// Discarded deliberately, as the sibling checks do: a failed write to the gate's own stdout has no
 	// repair available here, and the verdict this check exists to deliver is the exit status.
-	_, _ = fmt.Fprintf(out, "image-platform-check: the %q stage of %s is pinned to $BUILDPLATFORM, declares "+
-		"TARGETOS and TARGETARCH with no default, and all %d `go build` line(s) take their target from them. "+
-		"This reads the "+
-		"input: only an inspection of the published image proves the binary matches the architecture it ships "+
-		"under.\n", stage.name, path, builds)
+	_, _ = fmt.Fprintf(out, "image-platform-check: four assertions on %s. The %q stage is pinned to "+
+		"$BUILDPLATFORM, declares TARGETOS and TARGETARCH with no value, and all %d `go build` line(s) take "+
+		"their target from them; the other %d stage(s) carry no --platform, so they resolve per destination. "+
+		"This reads the input: only an inspection of the published image proves the binary matches the "+
+		"architecture it ships under.\n", path, stage.name, builds, len(stages)-1)
 	return nil
+}
+
+// otherStagePins reports assertion 4: a platform pin anywhere but the compiling stage. An unnamed
+// stage is included, because the one this Dockerfile has is the final one, which is precisely the
+// stage that has to resolve per destination.
+func otherStagePins(stages []dockerfileStage, buildName string) []string {
+	var failures []string
+	for _, stage := range stages {
+		if stage.name == buildName || !stagePin.MatchString(stage.from) {
+			continue
+		}
+		failure := fmt.Sprintf("assertion 4, the destinations: %s carries --platform, and only the "+
+			"compiling stage may. Every other stage resolves per destination, so a pin there puts the "+
+			"build platform's own base layers under both tags", stage.label())
+		// The line is quoted at the end only for a named stage: an unnamed one is already identified by
+		// the FROM that opens it, and printing it twice makes a long message longer without saying more.
+		if stage.name != "" {
+			failure += ": " + shortenDockerfileLine(stage.from)
+		}
+		failures = append(failures, failure)
+	}
+	return failures
+}
+
+// escapeDirective reports a parser directive that changes the escape character, when one appears
+// before the first instruction. Docker stops looking for directives once a comment, a blank line or
+// an instruction has been processed; this scan goes on past comments and blank lines, which makes it
+// refuse a file Docker would have read with a backslash anyway. That is the direction to err in: a
+// refusal names a line somebody can delete, and a wrong join would be judged in silence.
+func escapeDirective(raw []byte) string {
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			return ""
+		}
+		if escapeDirectiveLine.MatchString(trimmed) {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+// label names a stage in a message: by its own name when it has one, and by the FROM that opens it
+// when it does not. The final stage of this Dockerfile is deliberately unnamed, and "the stage with
+// no name" would not tell anybody which line to go and look at.
+func (s dockerfileStage) label() string {
+	if s.name != "" {
+		return fmt.Sprintf("the %q stage", s.name)
+	}
+	return fmt.Sprintf("the unnamed stage opened by %s", shortenDockerfileLine(s.from))
 }
 
 // platformFailures reports assertions 1 and 2, the pin and the two arguments.
@@ -181,8 +264,11 @@ func (s dockerfileStage) platformFailures() []string {
 				"`GOOS= GOARCH= go build` does not fail, it builds for the build platform", s.name, name))
 		case strings.Contains(token, "="):
 			failures = append(failures, fmt.Sprintf("assertion 2, the arguments: the %q stage declares %q with "+
-				"a default, which overrides what BuildKit passes per destination instead of importing it; "+
-				"`ARG %s` on its own is the form that brings the destination's value in", s.name, token, name))
+				"a value. The documented way to expose an automatic platform argument inside a stage is to "+
+				"redeclare it WITHOUT a value, and that is the only form accepted here; what a default does to "+
+				"the value BuildKit passes per destination is documented nowhere and was not measured here. "+
+				"The risk, as risk: if the default decided the target, the arm64 leg would compile amd64",
+				s.name, token))
 		}
 	}
 	return failures

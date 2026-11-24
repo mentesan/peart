@@ -64,6 +64,11 @@ func TestImagePlatformCheck(t *testing.T) {
 			wantOut: "all 2 `go build` line(s) take their target from them",
 		},
 		{
+			name:    "the shape this tree has, and the green line names the four",
+			body:    treeShape,
+			wantOut: "four assertions on",
+		},
+		{
 			name:    "the pin spelled with braces",
 			body:    strings.Replace(treeShape, "--platform=$BUILDPLATFORM", "--platform=${BUILDPLATFORM}", 1),
 			wantOut: "is pinned to $BUILDPLATFORM",
@@ -71,7 +76,7 @@ func TestImagePlatformCheck(t *testing.T) {
 		{
 			name:    "a stage name in another case",
 			body:    strings.Replace(treeShape, "AS build", "AS Build", 1),
-			wantOut: `the "Build" stage`,
+			wantOut: `The "Build" stage is pinned`,
 		},
 		{
 			name:    "no pin on the stage that compiles",
@@ -128,7 +133,7 @@ func TestImagePlatformCheck(t *testing.T) {
 		{
 			name:    "an argument declared with a default",
 			body:    strings.Replace(treeShape, "ARG TARGETOS TARGETARCH", "ARG TARGETOS\nARG TARGETARCH=amd64", 1),
-			wantErr: `declares "TARGETARCH=amd64" with a default`,
+			wantErr: `declares "TARGETARCH=amd64" with a value`,
 		},
 		{
 			name:    "the arguments declared in the other stage",
@@ -156,6 +161,40 @@ func TestImagePlatformCheck(t *testing.T) {
 			body: strings.Replace(treeShape, `RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" \`+"\n",
 				"RUN GOOS=\"$TARGETOS\" \\\n    GOARCH=\"$TARGETARCH\" \\\n", 1),
 			wantOut: "take their target from them",
+		},
+		{
+			name: "a pin on the final stage",
+			body: strings.Replace(treeShape, "FROM gcr.io/distroless",
+				"FROM --platform=$BUILDPLATFORM gcr.io/distroless", 1),
+			wantErr: "assertion 4, the destinations: the unnamed stage opened by",
+		},
+		{
+			name: "a literal pin on the final stage",
+			body: strings.Replace(treeShape, "FROM gcr.io/distroless",
+				"FROM --platform=linux/amd64 gcr.io/distroless", 1),
+			wantErr: "assertion 4, the destinations",
+		},
+		{
+			name:    "a pin on a third, named stage",
+			body:    treeShape + "\nFROM --platform=$BUILDPLATFORM alpine:3 AS tools\nRUN true\n",
+			wantErr: `assertion 4, the destinations: the "tools" stage carries --platform`,
+		},
+		{
+			name:    "the escape directive",
+			body:    "# escape=`\n" + treeShape,
+			wantErr: "line-continuation",
+		},
+		{
+			name:    "the escape directive in capitals and spaced out",
+			body:    "#  ESCAPE = `\n" + treeShape,
+			wantErr: "line-continuation",
+		},
+		{
+			// Docker stops looking for directives once an instruction has been processed, so one written
+			// after the build stage is an ordinary comment and the backslash still joins.
+			name:    "an escape directive after the first instruction",
+			body:    strings.Replace(treeShape, "WORKDIR /src", "# escape=`\nWORKDIR /src", 1),
+			wantOut: "four assertions on",
 		},
 		{
 			name:    "no stage by that name",
@@ -198,6 +237,8 @@ func TestImagePlatformCheck(t *testing.T) {
 			if tc.wantErr != "" && !strings.Contains(err.Error(), "exec format error") &&
 				!strings.Contains(err.Error(), "nothing to read") &&
 				!strings.Contains(err.Error(), "cannot tell which one") &&
+				!strings.Contains(err.Error(), "was not judged") &&
+				!strings.Contains(err.Error(), "under both tags") &&
 				!strings.Contains(err.Error(), "shape change") {
 				t.Fatalf("a red has to say what it protects or which reading failed, got: %v", err)
 			}
