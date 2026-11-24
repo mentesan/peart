@@ -115,21 +115,21 @@ jobs:
     needs: deploy-artifacts
     runs-on: ubuntu-latest
     # 60 minutes, a LIMIT for the same reason the job above carries one -- this workflow has never
-    # run -- but set twice as high, and the reason is one line of the Dockerfile rather than caution.
+    # run, so there is no wall clock to set a ceiling from -- but no longer the emulation's number.
     #
-    # What limits it is the `linux/arm64` leg. Dockerfile:13-28 compiles both binaries INSIDE the
-    # image, in a golang build stage, so on this amd64 runner that leg runs `go mod download` and two
-    # `go build`s under QEMU user-mode emulation, which setup-qemu-action above exists to provide.
-    # Emulated Go compilation is several times native and this repository has no measurement of it at
-    # all; the `amd64` leg runs natively and in parallel, so the wall clock of the build step is the
-    # emulated one. Everything else here is small: three setup actions, a registry login, a push, and
-    # one `cosign sign`.
+    # It used to be. The Dockerfile's build stage compiled both binaries inside the image without
+    # fixing a platform, so the `linux/arm64` leg ran `go mod download` and two `go build`s under
+    # QEMU user-mode emulation on this amd64 runner, several times native and never measured here.
+    # That stage is now pinned to the build platform and cross compiles to $TARGETOS/$TARGETARCH, so
+    # neither leg emulates the compiler and both legs share the module download. What is left in
+    # this job is small and all of it native: three setup actions, a registry login, two image
+    # builds, a push, and one `cosign sign`.
     #
-    # The durable fix would remove the emulation rather than wait for it: a build stage pinned to
-    # --platform=$BUILDPLATFORM that cross compiles to $TARGETARCH, which is what release.yml's own
-    # `binaries` job already does natively in 16 seconds. That is a Dockerfile change with its own
-    # task, and until it lands this ceiling is what keeps an emulated build from running to GitHub's
-    # 360-minute default. First real release replaces this limit with its own wall clock.
+    # The number stays until a release measures it, because replacing an untested limit with a
+    # smaller untested limit buys nothing. The first real release replaces it with its own wall
+    # clock, and that same run is what decides setup-qemu-action below: the final stage carries no
+    # RUN at all, so it is probably unnecessary, and "probably" is not a reason to touch a path
+    # that has never run.
     timeout-minutes: 60
     permissions:
       contents: read
