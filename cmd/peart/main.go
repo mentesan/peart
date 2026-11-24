@@ -109,6 +109,10 @@ var commands = []command{
 		kindChecking, cmdJobCeilingCheck,
 	},
 	{
+		"image-platform-check", "Check the Dockerfile's build stage cross compiles instead of emulating",
+		kindChecking, cmdImagePlatformCheck,
+	},
+	{
 		"route-authz-check", "Check every route's declared authorization against the reviewed baseline",
 		kindChecking, cmdRouteAuthzCheck,
 	},

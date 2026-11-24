@@ -422,6 +422,20 @@ continua extraível mecanicamente de qualquer forma.
   na máquina: isso já reprova o portão em voz alta no `render-python-check`, e exigi-lo aqui poria uma
   dependência de Python dentro do `check-go`, cuja definição inteira é precisar só do toolchain Go,
   do `golangci-lint` e do `gitleaks`.
+- `image-platform-guard`: o estágio de build do `Dockerfile` da raiz compila na plataforma de build e
+  escolhe o alvo por variável, em três asserções: o `FROM` carrega `--platform=$BUILDPLATFORM`, o
+  estágio declara `TARGETOS` e `TARGETARCH` como `ARG` e sem valor padrão, e todo `go build` dele tira
+  `GOOS` do primeiro e `GOARCH` do segundo. Sem padrão porque `ARG TARGETARCH=amd64` é declaração que
+  sobrescreve o que o BuildKit passa por destino em vez de importá-lo, que é o mesmo defeito vestindo a
+  forma da defesa. O que a propriedade protege chega depois da assinatura: binário da plataforma de
+  build empacotado na imagem de outra arquitetura, assinado e publicado com digest em log público de
+  transparência, falhando com "exec format error" na máquina de quem baixou e em lugar nenhum antes.
+  Ela afere a entrada e nunca o resultado, e a linha verde diz isso: binário errado por qualquer outra
+  causa passa por ela, e só a inspeção da imagem publicada prova a imagem. Forma não reconhecida
+  reprova nomeando a leitura que falhou, em vez de contribuir zero: arquivo ilegível, nenhum estágio
+  `build`, mais de um, ou nenhum `go build` dentro dele. Junta continuação de barra invertida antes de
+  julgar, porque os dois `go build` da árvore vêm quebrados e guarda que lesse linha física não leria
+  nenhum dos dois.
 - `route-assembly-guard`: toda função `Register...Routes` exportada de `internal/httpapi` está na
   `RegisterAllRoutes`, que é a montagem única das famílias de rota da superfície interna. Antes dela
   havia quatro listas (o servidor real, o `AllRoutePatterns`, o App da suíte de browser e o

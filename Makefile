@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard browser-run-guard python-series-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1460,6 +1460,15 @@ ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow
 job-ceiling-guard: ## Every CI job declares a ceiling, and one pass through its steps fits inside it
 	@$(GO) run ./cmd/peart job-ceiling-check
 
+.PHONY: image-platform-guard
+# A program and not a recipe, and the stage decides it rather than preference: judging the three
+# assertions needs the file split into stages, each instruction's backslash continuations joined, and
+# three diagnostics plus four refusals for shapes it cannot read. The precedent for reading this file
+# with `sed` is group-contract-guard, which lifts one number out of one line; three passes of `sed`
+# across a stage boundary would read less and say less.
+image-platform-guard: ## The Dockerfile's build stage cross compiles for the destination instead of emulating it
+	@$(GO) run ./cmd/peart image-platform-check
+
 .PHONY: route-authorization-guard
 route-authorization-guard: ## Every route's declared authorization matches the reviewed baseline
 	@$(GO) run ./cmd/peart route-authz-check
@@ -2370,6 +2379,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "no longer declares SupplementaryGroups=peart-work"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "a unit drops the shared group"; \
+	if ready image-platform-guard; then \
+	f=Dockerfile; save $$f; \
+	mutate $$f '/^ARG TARGETOS TARGETARCH$$/d'; \
+	red image-platform-guard "declares no ARG TARGETOS"; restore $$f; green image-platform-guard; \
+	fi; \
+	verdict image-platform-guard "the build stage losing the arguments that pick the target"; \
 	if ready handbook-modes-guard; then \
 		f=handbook/installation/upgrading.md; save $$f; \
 		mutate $$f 's|^sudo chmod 2750 /var/lib/peart/work$$|sudo chmod 2770 /var/lib/peart/work|'; \
