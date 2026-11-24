@@ -355,8 +355,8 @@ leitura humana do caso, aí sim a regra não é de guarda.
 
 As que seguem entraram depois da primeira versão desta seção e ficaram sem parágrafo até a task
 THE-GUARD-LIST-CANNOT-FALL-BEHIND, que também pôs a aferição que impede a lista de atrasar de novo.
-Agrupadas por assunto, porque vinte e três nomes em lista plana é inventário e não explicação; o nome
-continua extraível mecanicamente de qualquer forma.
+Agrupadas por assunto, porque lista plana de nomes é inventário e não explicação; o nome continua
+extraível mecanicamente de qualquer forma.
 
 **Fronteira entre as superfícies e o que cada processo alcança.**
 
