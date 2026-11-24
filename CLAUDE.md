@@ -311,12 +311,17 @@ Além dos testes, o `make check` e o `make check-fast` rodam guardas de texto, c
 **total** no domínio em que vale, e verificável sem julgamento. Regra que exige julgamento fica
 convenção escrita, nunca guarda, porque guarda cuja exceção se decide caso a caso deixa de proteger.
 
-Duas delas carregam baseline commitada, a `emdash-guard` para `docs/` e a `line-length`, e isso não
-contradiz o parágrafo acima: baseline aqui é dívida herdada congelada por assinatura, não exceção por
-julgamento. A diferença é aferível, e a `emdash-guard` a exerce nos dois sentidos: ela reprova tanto a
-linha nova que a baseline não perdoa quanto a assinatura que sobrou depois de a linha ser arrumada, de
-modo que a lista só encolhe e nunca cresce em silêncio. Quando a decisão de incluir ou não exige
-leitura humana do caso, aí sim a regra não é de guarda.
+Duas delas carregam baseline commitada no sentido estrito desta seção, dívida herdada congelada por
+assinatura e que só encolhe: a `emdash-guard` para `docs/` e a `line-length`. Quem contar arquivos de
+baseline na árvore acha cinco, e os três que não entram dizem por que não: `.govulncheck-exceptions` é
+exceção por julgamento, com data de expiração, e `api/route-authorization-baseline.txt` e
+`web/vendor/SHA256SUMS` são lista de estado corrente revisado, que acompanha a árvore em vez de só
+encolher. O "duas" se refuta contra essa definição, nunca contra um `ls`. E isso não contradiz o
+parágrafo acima, justamente porque baseline aqui não é exceção por julgamento. A diferença é aferível,
+e a `emdash-guard` a exerce nos dois sentidos: ela reprova tanto a linha nova que a baseline não perdoa
+quanto a assinatura que sobrou depois de a linha ser arrumada, de modo que a lista só encolhe e nunca
+cresce em silêncio. Quando a decisão de incluir ou não exige leitura humana do caso, aí sim a regra
+não é de guarda.
 
 - `click-guard`: nenhum `chromedp.Click` cru em `internal/webtest`. Todo clique passa por
   `ClickWhenStill`, que espera o elemento parar de se mexer e confirma que o clique chegou ao alvo,
@@ -459,8 +464,10 @@ extraível mecanicamente de qualquer forma.
   o artefato de revisão de segurança, e o risco de alguém regenerar por reflexo não tem mecanismo
   contra, tem o comentário dizendo o que o arquivo é.
 - `guard-list-guard`: toda guarda que o `check-go` executa está nomeada nesta seção, e todo nome
-  citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`: `fmt-check`,
-  `vet`, `lint`, `secrets` e `i18n-check` são ferramenta ou checagem de outra natureza e não entram.
+  citado aqui existe como alvo. Reprova nos dois sentidos. O escopo é o sufixo `-guard`, e essa é a
+  regra inteira: alvo do `check-go` sem o sufixo é ferramenta ou checagem de outra natureza e não
+  entra nesta aferição. `fmt-check`, `vet` e `lint` são exemplos disso, não o conjunto; alguns dos sem
+  sufixo têm linha própria nesta seção de qualquer forma, como `line-length` e `js-syntax`.
 
 **Licença, procedência e o que entra no repositório.**
 
@@ -532,9 +539,10 @@ extraível mecanicamente de qualquer forma.
   Todo bloco passa por `browserrun.Run`, que tem a mesma semântica e, quando uma ação falha, nomeia
   qual delas era, o tipo Go dela, quanto tempo estava em voo e o que as anteriores custaram. O
   `chromedp.Run` nu reporta só que o bloco não terminou, que é o relatório que a família de teto vem
-  dando em vinte e duas ocorrências. Os catorze sítios em arquivo não-teste de `internal/webtest`
-  ficam de fora: são helpers que já rodam dentro de contexto com executor, e para este helper cada um
-  deles é uma ação só.
+  dando. A medição dessas falhas mora no comentário do alvo, no `Makefile`, e é lá que ela carrega os
+  termos que a tornam refutável: quantas falhas, em quantos nomes de teste, em quantos logs de portão.
+  Os sítios em arquivo não-teste de `internal/webtest` ficam de fora: são helpers que já rodam dentro
+  de contexto com executor, e para este helper cada um deles é uma ação só.
 - `chain-guard`: nenhuma expressão de navegador encadeia a partir de uma busca por predicado, nas três
   suítes que usam chromedp. Encadear em cima de um elemento que a busca pode não ter achado produz
   erro que não diz o que faltou.
