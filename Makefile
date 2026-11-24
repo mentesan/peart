@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard browser-run-guard python-series-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1450,6 +1450,15 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 .PHONY: ci-parity-guard
 ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow under .github/workflows
 	@$(GO) run ./cmd/peart ci-parity-check
+
+.PHONY: job-ceiling-guard
+# The other half of the same acquaintance between this file and .github/workflows. The parity guard
+# asks which targets a job runs; this one asks whether the job has time to finish them. Both numbers
+# it compares are written down -- the ceiling in the workflow, the deadline in a step's script or in
+# the recipe of a target that step invokes -- and the term it deliberately leaves out, the rest of
+# the job measured from a run's step timings, is in no file and stays in the job comments.
+job-ceiling-guard: ## Every CI job declares a ceiling, and one pass through its steps fits inside it
+	@$(GO) run ./cmd/peart job-ceiling-check
 
 .PHONY: route-authorization-guard
 route-authorization-guard: ## Every route's declared authorization matches the reviewed baseline

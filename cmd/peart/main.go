@@ -105,6 +105,10 @@ var commands = []command{
 		kindChecking, cmdStoreModeCheck,
 	},
 	{
+		"job-ceiling-check", "Check every CI job declares a ceiling its own deadlines fit inside",
+		kindChecking, cmdJobCeilingCheck,
+	},
+	{
 		"route-authz-check", "Check every route's declared authorization against the reviewed baseline",
 		kindChecking, cmdRouteAuthzCheck,
 	},

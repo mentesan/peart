@@ -391,6 +391,28 @@ continua extraível mecanicamente de qualquer forma.
   EVERY-GROUP-DECLARES-THE-TOOL-IT-USES dar preflight ao `spec` e ao `secrets`, e nota em linha verde
   é a forma pela qual o defeito de `ca9701c` sobreviveu um mês. Verde aqui não prevê CI verde: ele
   compara o que o job provê com o que os preflights do grupo pedem, e não roda nada da CI.
+- `job-ceiling-guard`: duas perguntas sobre o mesmo número, porque teto de job só quer dizer algo ao
+  lado dos prazos que o job pode queimar. Que todo job de `.github/workflows/` declara
+  `timeout-minutes`, com a única exceção que a própria chave impõe: job cujo corpo é chamada `uses:`
+  não pode declarar, e aí o teto mora no job do arquivo chamado. A exceção é verificada e não suposta,
+  porque chamada local para arquivo que a varredura não leu deixa o chamador sem teto em lugar nenhum,
+  e chamada para fora do repositório reprova nomeando, por não ser mensurável. E que a soma dos prazos
+  de uma passagem pelos passos cabe nesse teto: entra o `-timeout` de cada linha de script e o da
+  receita de todo alvo do `make` que o script invoca, com `go test` sem `-timeout` contando os 600
+  segundos que o toolchain aplica. É uma passagem e nunca o pior caso do laço de repetição, porque o
+  que torna um travamento relatável é a tentativa 1 conseguir panicar e ser lida antes de alguém
+  cancelá-la. O terceiro termo da desigualdade que os comentários dos jobs carregam, o resto do job
+  medido nas marcas de passo de um run, não está em arquivo nenhum e continua prosa; a guarda afere a
+  forma mais frouxa, soma menor ou igual ao teto, que ainda assim reprova os 60 minutos de prazo num
+  teto de 40 que o `browser-portal` carregava. Lê por parser de YAML e descarta comentário antes de
+  varrer um `run:`, as duas pela mesma razão das outras guardas desta família: o corpo do job `go`
+  escreve `timeout-minutes: 25` dentro do comentário que explica por que o teto mudou, e o do
+  `browser-webtest` escreve `-timeout 60m` dentro de um comentário de shell que o bloco literal
+  carrega para dentro da string. A saída imprime soma, teto e margem de todo job, nas duas cores,
+  porque o job `go` passa hoje com margem exatamente zero e verde sem número leria como folga. O
+  conserto de um vermelho de soma é encurtar o prazo onde ele não é o instrumento de diagnóstico, não
+  subir o teto: num teste de navegador quem nomeia o teste é o contexto por teste, nunca o `-timeout`
+  do binário.
 - `python-series-guard`: a série do interpretador do sidecar concorda entre as três declarações, a
   linha `FROM` de `render/Dockerfile`, todo `python-version:` sob `.github/workflows/` e, quando está
   na máquina, o binário que o `check-render` de fato roda. O Dockerfile decide, por ser o único dos
