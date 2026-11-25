@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -289,6 +290,66 @@ func TestJobCeilingCheckPrintsEveryJobInBothColours(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("the table printed with the failure does not contain %q:\n%s", want, out.String())
 		}
+	}
+}
+
+// TestJobCeilingCheckCountsTheJobsItPrints is the arithmetic the header owes the table: a reader who
+// counts rows has to arrive at the number the first line claims. Nothing asserted it before, and the
+// jobs whose body is a `uses:` call are where it would break first -- they declare no ceiling of their
+// own, so a table that printed only the arithmetic would be short of its own count, and a reader could
+// not tell a missing row from a wrong number.
+func TestJobCeilingCheckCountsTheJobsItPrints(t *testing.T) {
+	const callee = "jobs:\n  deploy:\n    timeout-minutes: 5\n    steps:\n      - run: echo ok\n"
+	cases := []struct {
+		name      string
+		workflows map[string]string
+		wantJobs  int
+		wantErr   bool
+	}{
+		{
+			name: "green, with a caller whose callee carries the ceiling",
+			workflows: map[string]string{
+				"ci.yml": "jobs:\n  go:\n    timeout-minutes: 5\n    steps:\n      - run: echo ok\n" +
+					"  deploy:\n    uses: ./.github/workflows/deploy.yml\n",
+				"deploy.yml": callee,
+			},
+			wantJobs: 3,
+		},
+		{
+			name: "red, where the table prints beside a failure",
+			workflows: map[string]string{
+				"ci.yml": "jobs:\n  go:\n    timeout-minutes: 1\n" +
+					"    steps:\n      - run: go test -timeout 5m ./...\n" +
+					"  deploy:\n    uses: ./.github/workflows/deploy.yml\n",
+				"deploy.yml": callee,
+			},
+			wantJobs: 3,
+			wantErr:  true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mk, dir := ceilingFixture(t, noDeadlines, tc.workflows)
+			var out strings.Builder
+			if err := runJobCeilingCheck(mk, dir, &out); (err != nil) != tc.wantErr {
+				t.Fatalf("want a failure: %v, got %v\noutput:\n%s", tc.wantErr, err, out.String())
+			}
+			lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
+			var claimed int
+			if _, err := fmt.Sscanf(lines[0], "job-ceiling-check: %d job(s)", &claimed); err != nil {
+				t.Fatalf("the header does not open with the job count: %q", lines[0])
+			}
+			rows := 0
+			for _, line := range lines[1:] {
+				if strings.HasPrefix(line, "  ") {
+					rows++
+				}
+			}
+			if claimed != tc.wantJobs || rows != tc.wantJobs {
+				t.Fatalf("the header counts %d job(s), the table prints %d row(s), and the fixture"+
+					" has %d\n%s", claimed, rows, tc.wantJobs, out.String())
+			}
+		})
 	}
 }
 

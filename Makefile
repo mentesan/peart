@@ -926,8 +926,9 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 # is folded back into the same profile (both are -race, so both are covermode=atomic, and
 # the two package sets are disjoint, so a single-header concatenation is a valid profile).
 # -timeout 20m, on both invocations, replaced go test's 600s default, which internal/httpapi and
-# internal/store cross on a two core runner purely on setup cost (a temporary SQLite file plus all
-# twenty migrations per test, under -race). That is a band-aid, deliberately: it buys a green CI at
+# internal/store cross on a two core runner purely on setup cost (a temporary SQLite file plus every
+# migration under migrations/ per test, under -race -- `ls migrations/*.sql | wc -l` says how many
+# that is on the day you ask). That is a band-aid, deliberately: it buys a green CI at
 # the price of a slower one, and task PROFILE-SLOW-TESTS removes the need by cutting the setup cost
 # itself, after which this is headroom rather than a requirement.
 # Raised to 30m (task LOCAL-FULL-SUITE-ROUTINE): the browser packages took 1149s against the 1200s

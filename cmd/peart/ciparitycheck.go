@@ -244,7 +244,7 @@ const (
 
 // toolProviders maps a step this repository really writes to the tools that step puts on PATH.
 //
-// Deliberately three entries and not a guess about names: a step is recognised by what it is, not by
+// Deliberately enumerated and not guessed from names: a step is recognised by what it is, not by
 // whether some substring of it looks like a tool. The Go distribution entry carries gofmt as well as
 // go, because the action installs one distribution and gofmt is one of its commands -- fmt-check's own
 // preflight asks for gofmt by name, and it is provided, not exempted.
