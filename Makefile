@@ -2643,6 +2643,42 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red vendor-guard "not covered by web/vendor/SHA256SUMS"; rm -f $$f; green vendor-guard; \
 	fi; \
 	verdict vendor-guard "a vendored file no checksum covers"; \
+	if ready browser-run-guard; then \
+	f=internal/webtest/app_test.go; save $$f; \
+	mutate $$f 's|browserrun\.Run(|chromedp.Run(|'; \
+	red browser-run-guard "bare chromedp.Run in a browser-suite test"; restore $$f; green browser-run-guard; \
+	fi; \
+	verdict browser-run-guard "a wrapped run unwrapped back to the bare call"; \
+	if ready job-ceiling-guard; then \
+	f=.github/workflows/ci.yml; save $$f; \
+	mutate $$f '/timeout-minutes: 70/d'; \
+	red job-ceiling-guard "declare no timeout-minutes"; restore $$f; green job-ceiling-guard; \
+	fi; \
+	verdict job-ceiling-guard "a job losing the ceiling that bounds it"; \
+	if ready python-series-guard; then \
+	f=.github/workflows/docs.yml; save $$f; \
+	mutate $$f "s|python-version: '3.12'|python-version: '3.11'|"; \
+	red python-series-guard "declares a python series other than"; restore $$f; green python-series-guard; \
+	fi; \
+	verdict python-series-guard "a workflow drifting off the interpreter production runs"; \
+	if ready route-assembly-guard; then \
+	f=internal/httpapi/route_assembly.go; save $$f; \
+	mutate $$f '/RegisterHealthRoute(r)/d'; \
+	red route-assembly-guard "absent from"; restore $$f; green route-assembly-guard; \
+	fi; \
+	verdict route-assembly-guard "a route family missing from the single assembly"; \
+	if ready route-authorization-guard; then \
+	f=api/route-authorization-baseline.txt; save $$f; \
+	mutate $$f 's|role:admin|authenticated|'; \
+	red route-authorization-guard "and the baseline says"; restore $$f; green route-authorization-guard; \
+	fi; \
+	verdict route-authorization-guard "an authorization weakened in the reviewed baseline"; \
+	if ready store-mode-guard; then \
+	f=internal/store/account.go; save $$f; \
+	mutate $$f 's|privateFileMode|0o600|'; \
+	red store-mode-guard "spell the mode instead of naming it"; restore $$f; green store-mode-guard; \
+	fi; \
+	verdict store-mode-guard "a file write spelling its mode as an octal literal"; \
 	echo; \
 	dirty=$$(git status --porcelain); \
 	if [ -n "$$dirty" ]; then \
