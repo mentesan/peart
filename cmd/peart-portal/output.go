@@ -10,9 +10,9 @@ import (
 )
 
 // writef is how serve, the one command here that opens the database, writes to a terminal, and it
-// strips terminal escape sequences from everything that goes out. The reasoning, the boundary the
-// cli-escape-guard draws, and why the sanitisation runs both over the arguments and over the
-// rendered line, are all cmd/peart/output.go's.
+// neutralises control sequences in everything that goes out. The reasoning, the boundary the
+// cli-escape-guard draws, and why the two passes use different functions, content.LogValue over the
+// interpolated value and content.Terminal over the rendered line, are all cmd/peart/output.go's.
 //
 // It is repeated here rather than shared because these are two separate main packages and neither
 // can import the other. A shared package whose whole content is one four-line function would buy
@@ -29,16 +29,16 @@ func writef(out io.Writer, format string, args ...any) {
 	_, _ = io.WriteString(out, content.Terminal(fmt.Sprintf(format, sanitisedArgs(args)...)))
 }
 
-// sanitisedArgs returns args with every string and error value stripped of escape sequences, in a
-// fresh slice so a caller that passed its own slice through ... keeps the one it owns.
+// sanitisedArgs returns args with every string and error value escaped for a one-record-per-line
+// sink, in a fresh slice so a caller that passed its own slice through ... keeps the one it owns.
 func sanitisedArgs(args []any) []any {
 	clean := make([]any, len(args))
 	for i, a := range args {
 		switch v := a.(type) {
 		case string:
-			clean[i] = content.Terminal(v)
+			clean[i] = content.LogValue(v)
 		case error:
-			clean[i] = content.Terminal(v.Error())
+			clean[i] = content.LogValue(v.Error())
 		default:
 			clean[i] = a
 		}

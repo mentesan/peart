@@ -264,11 +264,19 @@ porque destrói a evidência. Se `<script>alert(1)</script>` foi digitado, o rel
 | JSON da API | Injeção de estrutura | Serialização pelo encoder da stdlib. Concatenação de string para produzir JSON é proibida |
 | SQL | Injeção | Somente parâmetros vinculados. Construir query com `fmt.Sprintf` ou concatenação é proibido, inclusive para nomes de coluna em ordenação, que devem vir de allowlist |
 | Log estruturado | Injeção de log, vazamento | Nunca registrar o valor de campo de conteúdo nem de evidência. Registrar identificadores. Escapar CR e LF em qualquer valor de log |
-| Saída de terminal da CLI | Sequências de escape ANSI | Remover sequências de controle antes de imprimir qualquer conteúdo vindo do banco |
+| Saída de terminal da CLI | Sequências de escape ANSI, e forja de registro por quebra de linha | Duas passagens, porque o valor interpolado e a linha renderizada são sumidouros diferentes. O valor vindo do banco é escapado como valor de linha única antes da formatação, com `\n`, `\r`, tabulação e ESC saindo como caracteres visíveis, de modo que a largura da coluna conte o que será impresso de fato. A linha já formatada tem sequência de controle removida |
 
 O contexto de terminal costuma ser esquecido e é real: um título de achado contendo sequências ANSI
 pode reescrever a tela de quem roda um comando administrativo, o que abre espaço para induzir o
 operador a erro.
+
+A segunda metade do risco é a mesma do log estruturado, e é o que obriga as duas passagens. A tabela
+de um comando é um registro por linha, então quebra de linha dentro de um valor forja registro, e
+retorno de carro reescreve o que já foi impresso. Remover esses dois da linha renderizada destruiria o
+layout que o próprio programa acabou de montar, e preservá-los no valor destrói o registro: a regra
+escolhe pelo sumidouro, não pela superfície. Escapar em vez de apagar é deliberado nos dois casos, pela
+mesma razão da seção 4.1: o operador vê que o nome carrega um controle, em vez de ver um nome
+silenciosamente encurtado.
 
 ### 4.3 Markdown restrito
 
