@@ -321,9 +321,12 @@ Ordem obrigatória, cada passo antes do seguinte:
 1. **Limite de tamanho** aplicado antes de ler o corpo da requisição, por arquivo e por requisição.
 2. **Detecção de tipo por magic bytes.** A extensão do nome enviado e o `Content-Type` do cliente
    são ignorados para qualquer decisão; servem apenas como metadado exibido.
-3. **Allowlist de tipos.** Imagem PNG, JPEG e WebP; vídeo MP4 e WebM; texto puro. Arquivos
-   compactados não são aceitos na v1. PDF, se habilitado por configuração, é servido apenas como
-   anexo para download e nunca embutido na renderização.
+3. **Allowlist de tipos.** Aceitos: imagem PNG, JPEG e WebP; texto puro. Vídeo MP4 e WebM são
+   tipos reconhecidos e recusados, por `ErrVideoNotSupported`, enquanto não existir a
+   reencodificação que o passo 6 exige: sem ela não há como sustentar a remoção de metadado, e
+   aceitar o tipo sem a garantia seria alegação falsa e não garantia menor. Arquivos compactados não
+   são aceitos na v1. PDF, se habilitado por configuração, é servido apenas como anexo para download
+   e nunca embutido na renderização.
 4. **Verificação de dimensões antes da decodificação completa**, para recusar bomba de
    descompressão. Ler apenas o cabeçalho da imagem e comparar contra o limite de megapixels.
 5. **Reencode obrigatório de imagem.** Decodificar e recodificar destrói payload embutido,
