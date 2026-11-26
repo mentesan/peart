@@ -36,9 +36,16 @@ import (
 //
 // Running them in this order is also what keeps the table in `peart user list` aligned: fmt pads
 // %-20s by the width of what it is given, so a value escaped before formatting is padded at the
-// width it will actually occupy. The second pass stays because it is the catch-all for a value this
-// code cannot see into, a struct or a []byte rendered by %v, and it is a no-op on what the first
-// pass already escaped.
+// width it will actually occupy.
+//
+// The second pass stays because it is the catch-all for a value the first one cannot reach:
+// sanitisedArgs switches on string and error, so a struct under %v, a Stringer under %v or %s, and
+// a []byte under %s all arrive at fmt with their control bytes intact. Those three are the vectors,
+// measured, because the shape is what tells whoever writes the test for it which type to use: %v
+// over a []byte renders "[27 91 50 74 120]" and is the one shape of the four that cannot carry a
+// control byte at all, while %s over that same []byte renders it whole, which is what `peart
+// config` does with the YAML it marshals. On what the first pass already escaped the second is a
+// no-op.
 //
 // Escaping rather than deleting is the deliberate half of the choice. The operator sees that the
 // name carries a control sequence instead of seeing a name quietly shortened, which is the same
