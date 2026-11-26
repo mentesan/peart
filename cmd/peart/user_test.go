@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/crypto"
@@ -440,6 +441,80 @@ func TestRunUserResetTOTPDoesNotCallTheAccountDeactivated(t *testing.T) {
 		if a.ID == id && a.DeactivatedAt != nil {
 			t.Fatalf("ResetSecondFactor set deactivated_at to %v: the wording assertion above is"+
 				" judging a distinction the write no longer makes", *a.DeactivatedAt)
+		}
+	}
+}
+
+// The three display names the terminal sanitisation is judged against. The first is the attack:
+// clear the screen, home the cursor, then print a line that reads like the program's own. The other
+// two are the cost control, because a sanitiser that also ate them would be mutilating text rather
+// than removing control sequences, and nothing in a name makes an accent or a double-width rune
+// less legitimate than an ASCII letter.
+const (
+	escapeDisplayNameTail = "Login incorrect"
+	escapeDisplayName     = "\x1b[2J\x1b[1;1H" + escapeDisplayNameTail
+	accentedDisplayName   = "José Peçanha"
+	doubleWidthName       = "山田太郎"
+)
+
+// TestRunUserListStripsTerminalEscapesAndKeepsTheNameReadable is the end of task
+// THE-TERMINAL-DEFENCE-GETS-INSTALLED: content.Terminal existed, was tested, and had no caller in
+// production code, while this command printed display_name and email straight from the database.
+// The assertions are on runUserList's own output rather than on content.Terminal, because the
+// function was never the thing in doubt: the path was.
+//
+// display_name is written only at account creation (POST /users, role:admin, or `peart user
+// create`), and no UPDATE in internal/store touches it, so planting this payload takes an admin or
+// shell access. That sets the priority, not the verdict: the operator reading the table is the one
+// deceived, and it is the operator who holds everything else.
+func TestRunUserListStripsTerminalEscapesAndKeepsTheNameReadable(t *testing.T) {
+	s, _ := mustTestStore(t)
+	ctx := context.Background()
+
+	mustInvitedAccount(t, s, "escape@acme.test", escapeDisplayName)
+	mustInvitedAccount(t, s, "accent@acme.test", accentedDisplayName)
+	mustInvitedAccount(t, s, "wide@acme.test", doubleWidthName)
+
+	var out bytes.Buffer
+	if code := runUserList(ctx, s, &out); code != 0 {
+		t.Fatalf("runUserList code = %d, want 0; output: %s", code, out.String())
+	}
+	got := out.String()
+
+	if strings.ContainsRune(got, 0x1b) {
+		t.Errorf("the list output still carries ESC (0x1b), so a display name can rewrite the screen"+
+			" of whoever ran the command: %q", got)
+	}
+	if strings.Contains(got, "[2J") {
+		t.Errorf("the ESC went and the CSI body stayed, which means the sequence was cut rather than"+
+			" skipped whole: %q", got)
+	}
+	if !strings.Contains(got, escapeDisplayNameTail) {
+		t.Errorf("the visible text of the payload is gone from the output. Silencing a payload is as"+
+			" wrong as executing it (invariant 4): the operator has to be able to see what the name"+
+			" actually says. Output: %q", got)
+	}
+	if !strings.Contains(got, accentedDisplayName) {
+		t.Errorf("the accented name did not survive sanitisation: %q is not in %q", accentedDisplayName, got)
+	}
+	if !strings.Contains(got, doubleWidthName) {
+		t.Errorf("the double-width name did not survive sanitisation: %q is not in %q", doubleWidthName, got)
+	}
+
+	// Alignment, counted in runes because fmt pads %-20s by rune width and two of these names spend
+	// more than one byte per rune. This is the assertion that fails if the escapes are stripped
+	// after the padding instead of before it: that row comes out short by what the payload spent,
+	// and every column after the display name shifts left on the operator's screen.
+	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("list printed %d lines, want a header and three rows:\n%s", len(lines), got)
+	}
+	header := utf8.RuneCountInString(lines[0])
+	for _, line := range lines[1:] {
+		if width := utf8.RuneCountInString(line); width != header {
+			t.Errorf("row is %d runes wide and the header is %d: sanitisation ran after the padding,"+
+				" so the row lost the width the stripped bytes had been counted for\nheader: %q\nrow:    %q",
+				width, header, lines[0], line)
 		}
 	}
 }

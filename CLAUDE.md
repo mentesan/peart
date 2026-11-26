@@ -479,6 +479,23 @@ extraível mecanicamente de qualquer forma.
   entra nesta aferição. `fmt-check`, `vet` e `lint` são exemplos disso, não o conjunto; alguns dos sem
   sufixo têm linha própria nesta seção de qualquer forma, como `line-length` e `js-syntax`.
 
+**Conteúdo do banco a caminho de um terminal.**
+
+- `cli-escape-guard`: arquivo `.go` não-teste sob `cmd/` que importa `internal/store` não chama
+  `fmt.Fprint...` nem `fmt.Print...`; toda escrita passa pelo `writef`/`writeln` do próprio binário
+  (`cmd/peart/output.go`, `cmd/peart-portal/output.go`), que roda `content.Terminal` sobre os
+  argumentos e sobre a linha renderizada. O domínio é o import porque é o que uma varredura consegue
+  decidir: qual arquivo pode alcançar valor que veio do banco. "Todo sítio que imprime valor do
+  banco" exige julgamento por argumento e por isso não é guarda, e um nome de exibição é texto livre
+  enquanto um ULID não é, de modo que a regra total disponível é a da fronteira de escrita e não a do
+  valor. Nasceu de THE-TERMINAL-DEFENCE-GETS-INSTALLED: a `content.Terminal` existia, tinha teste, e
+  não tinha um único chamador de produção, enquanto o `peart user list` imprimia `email` e
+  `display_name` crus. Duas coisas ficam fora do alcance dela, e as duas são cobertas por teste e não
+  por varredura: o `writef` deixar de sanitizar, que o
+  `TestRunUserListStripsTerminalEscapesAndKeepsTheNameReadable` reprova, e um valor do banco passado
+  para arquivo sob `cmd/` que não importe `internal/store`, que é a evasão que sobra e aparece em
+  revisão por mover o valor de arquivo.
+
 **Licença, procedência e o que entra no repositório.**
 
 - `licence-header-guard`: todo `.go` e `.js` autorado carrega o cabeçalho SPDX `AGPL-3.0-only`.

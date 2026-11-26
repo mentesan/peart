@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard browser-run-guard python-series-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1497,6 +1497,29 @@ route-authorization-baseline: ## Regenerate the route authorization baseline, af
 store-mode-guard: ## Every file write in internal/store names its mode instead of an octal literal
 	@$(GO) run ./cmd/peart store-mode-check
 
+.PHONY: cli-escape-guard
+cli-escape-guard: ## A CLI file that can reach the database writes only through the sanitising writers
+	@files=$$(grep -rl 'peart/internal/store"' --include='*.go' cmd/ | grep -v '_test\.go$$' | sort); \
+	if [ -z "$$files" ]; then \
+		echo "cli-escape-guard found no non-test file under cmd/ importing internal/store, so it judged"; \
+		echo "nothing (see the Makefile's 'cli-escape-guard' target). Nothing to read is not the same as"; \
+		echo "nothing to refuse: the import is how this guard knows which file can reach a value that came"; \
+		echo "from the database, and an empty list means the query broke, not that the rule holds."; \
+		exit 1; \
+	fi; \
+	hits=$$(grep -n 'fmt\.Fprint\|fmt\.Print' $$files || true); \
+	if [ -n "$$hits" ]; then \
+		echo "a CLI file that can reach the database prints without passing through writef/writeln"; \
+		echo "(see the Makefile's 'cli-escape-guard' target):"; \
+		printf '%s\n' "$$hits" | sed 's/^/  /'; \
+		echo "writef and writeln (cmd/peart/output.go, cmd/peart-portal/output.go) run content.Terminal"; \
+		echo "over the rendered bytes, which is what docs/security.md section 4.2 asks for before content"; \
+		echo "from the database reaches a terminal: a display name carrying ANSI sequences can clear the"; \
+		echo "screen and print a fake prompt to whoever runs an administrative command. The sanitisation"; \
+		echo "sits at the write boundary precisely so that no call site has to remember it."; \
+		exit 1; \
+	fi
+
 .PHONY: deployment-isolation-guard
 deployment-isolation-guard: ## compose.yaml for the portal, and compose.yaml plus the render unit for the job directory
 	@$(GO) run ./cmd/peart deployment-isolation-check
@@ -2694,6 +2717,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red store-mode-guard "spell the mode instead of naming it"; restore $$f; green store-mode-guard; \
 	fi; \
 	verdict store-mode-guard "a file write spelling its mode as an octal literal"; \
+	if ready cli-escape-guard; then \
+	f=cmd/peart/user.go; save $$f; \
+	mutate $$f 's|writeln(os.Stderr, userUsage)|fmt.Fprintln(os.Stderr, userUsage)|'; \
+	red cli-escape-guard "prints without passing through"; restore $$f; green cli-escape-guard; \
+	fi; \
+	verdict cli-escape-guard "a CLI write going straight to fmt again"; \
 	echo; \
 	dirty=$$(git status --porcelain); \
 	if [ -n "$$dirty" ]; then \

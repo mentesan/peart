@@ -46,14 +46,14 @@ func cmdSeed(args []string) int {
 
 	resolvedDBPath, err := resolveDBPath(*dbPath, *configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "seed: %v\n", err)
+		writef(os.Stderr, "seed: %v\n", err)
 		return 2
 	}
 	resolvedKeyPath, resolvedEvidenceRoot := *keyPath, *evidenceRoot
 	if *configPath != "" {
 		cfg, err := config.Load(*configPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "seed: %v\n", err)
+			writef(os.Stderr, "seed: %v\n", err)
 			return 2
 		}
 		if resolvedKeyPath == "" {
@@ -73,7 +73,7 @@ func cmdSeed(args []string) int {
 	if err := runSeed(context.Background(), seedConfig{
 		dbPath: resolvedDBPath, keyPath: resolvedKeyPath, evidenceRoot: resolvedEvidenceRoot, catalogPath: *catalogPath,
 	}, os.Stdout); err != nil {
-		fmt.Fprintf(os.Stderr, "seed: %v\n", err)
+		writef(os.Stderr, "seed: %v\n", err)
 		return 1
 	}
 	return 0

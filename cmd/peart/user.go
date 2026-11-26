@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"os"
 	"time"
@@ -33,14 +32,14 @@ const userUsage = "usage: peart user <create|list|deactivate|reset-totp> [flags]
 // the subcommands' own -h used to.
 func cmdUser(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, userUsage)
+		writeln(os.Stderr, userUsage)
 		return 2
 	}
 	switch args[0] {
 	case "help", "-h", "--help":
 		// Discarded like every other write to the process's own streams here: a program that could
 		// not print its usage line has nowhere left to report that it could not print it.
-		_, _ = fmt.Fprintln(os.Stdout, userUsage)
+		writeln(os.Stdout, userUsage)
 		return 0
 	case "create":
 		return cmdUserCreate(args[1:])
@@ -51,7 +50,7 @@ func cmdUser(args []string) int {
 	case "reset-totp":
 		return cmdUserResetTOTP(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "peart user: unknown subcommand %q\n", args[0])
+		writef(os.Stderr, "peart user: unknown subcommand %q\n", args[0])
 		return 2
 	}
 }
@@ -59,17 +58,17 @@ func cmdUser(args []string) int {
 // openUserStore opens dbPath, the one process-level concern every user subcommand shares.
 func openUserStore(dbPath string) (*store.Store, func(), int) {
 	if dbPath == "" {
-		fmt.Fprintln(os.Stderr, "peart user: -db is required")
+		writeln(os.Stderr, "peart user: -db is required")
 		return nil, nil, 2
 	}
 	db, err := store.Open(dbPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "peart user: %v\n", err)
+		writef(os.Stderr, "peart user: %v\n", err)
 		return nil, nil, 2
 	}
 	closeFn := func() {
 		if err := db.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "peart user: close database: %v\n", err)
+			writef(os.Stderr, "peart user: close database: %v\n", err)
 		}
 	}
 	return store.New(db), closeFn, 0
@@ -93,7 +92,7 @@ func cmdUserCreate(args []string) int {
 
 	parsedRole, err := domain.ParseUserRole(*role)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "peart user create: %v\n", err)
+		writef(os.Stderr, "peart user create: %v\n", err)
 		return 2
 	}
 
@@ -125,7 +124,7 @@ func resolveInternalPublicURL(configPath string) (string, int) {
 	}
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "peart user: %v\n", err)
+		writef(os.Stderr, "peart user: %v\n", err)
 		return "", 2
 	}
 	return cfg.Internal.PublicURL, 0
@@ -239,7 +238,7 @@ func cmdUserDeactivate(args []string) int {
 		return 2
 	}
 	if *id == "" {
-		fmt.Fprintln(os.Stderr, "peart user deactivate: -id is required")
+		writeln(os.Stderr, "peart user deactivate: -id is required")
 		return 2
 	}
 
@@ -276,7 +275,7 @@ func cmdUserResetTOTP(args []string) int {
 		return 2
 	}
 	if *id == "" {
-		fmt.Fprintln(os.Stderr, "peart user reset-totp: -id is required")
+		writeln(os.Stderr, "peart user reset-totp: -id is required")
 		return 2
 	}
 

@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -90,24 +89,24 @@ func cmdServe(args []string) int {
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
+		writef(os.Stderr, "serve: %v\n", err)
 		return 2
 	}
 	if err := cfg.ValidatePortal(); err != nil {
-		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
+		writef(os.Stderr, "serve: %v\n", err)
 		return 2
 	}
 	sessionTimeouts, err := cfg.SessionTimeouts()
 	if err != nil {
 		// Unreachable once cfg.ValidatePortal has run, just above; still checked explicitly rather
 		// than trusted, the same discipline this file's own render-timeout-adjacent checks establish.
-		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
+		writef(os.Stderr, "serve: %v\n", err)
 		return 2
 	}
 
 	ln, err := net.Listen("tcp", cfg.Portal.ListenAddr)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "serve: listen on %s: %v\n", cfg.Portal.ListenAddr, err)
+		writef(os.Stderr, "serve: listen on %s: %v\n", cfg.Portal.ListenAddr, err)
 		return 1
 	}
 
@@ -147,38 +146,38 @@ func importMapScriptHash(content string) string {
 func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut io.Writer) int {
 	db, err := portal.OpenDB(cfg.dbPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
+		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
 	defer func() {
 		if err := db.Close(); err != nil {
-			_, _ = fmt.Fprintf(errOut, "serve: close read-only database: %v\n", err)
+			writef(errOut, "serve: close read-only database: %v\n", err)
 		}
 	}()
 	if err := store.CheckMigrated(ctx, db); err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
+		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
 
 	sessionStore, err := portal.OpenSessionStore(cfg.dbPath)
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
+		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
 	defer func() {
 		if err := sessionStore.Close(); err != nil {
-			_, _ = fmt.Fprintf(errOut, "serve: close session store: %v\n", err)
+			writef(errOut, "serve: close session store: %v\n", err)
 		}
 	}()
 
 	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
+		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
 	signer, err := portal.NewChallengeSigner()
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
+		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
 	authSvc := portal.NewAuthService(
@@ -202,7 +201,7 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 	portal.RegisterDeclarationRoutes(apiRouter, authSvc, declareSvc)
 	apiMux, err := apiRouter.Build(portal.AccessLog)
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: build API router: %v\n", err)
+		writef(errOut, "serve: build API router: %v\n", err)
 		return 1
 	}
 
@@ -210,7 +209,7 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 	portal.RegisterWebUIRoutes(uiRouter, webportal.FS, web.TokensCSS(), locales.FS)
 	uiMux, err := uiRouter.Build(portal.AccessLog)
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: build UI router: %v\n", err)
+		writef(errOut, "serve: build UI router: %v\n", err)
 		return 1
 	}
 
@@ -246,19 +245,19 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 		serveErr <- nil
 	}()
 
-	_, _ = fmt.Fprintf(out, "peart-portal: listening on %s\n", ln.Addr())
+	writef(out, "peart-portal: listening on %s\n", ln.Addr())
 
 	select {
 	case err := <-serveErr:
 		if err != nil {
-			_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
+			writef(errOut, "serve: %v\n", err)
 			return 1
 		}
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			_, _ = fmt.Fprintf(errOut, "serve: shutdown: %v\n", err)
+			writef(errOut, "serve: shutdown: %v\n", err)
 			return 1
 		}
 	}

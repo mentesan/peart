@@ -37,14 +37,14 @@ func cmdFsck(args []string) int {
 
 	resolvedDBPath, err := resolveDBPath(*dbPath, *configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "fsck: %v\n", err)
+		writef(os.Stderr, "fsck: %v\n", err)
 		return 2
 	}
 	resolvedEvidenceRoot := *evidenceRoot
 	if resolvedEvidenceRoot == "" && *configPath != "" {
 		cfg, err := config.Load(*configPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "fsck: %v\n", err)
+			writef(os.Stderr, "fsck: %v\n", err)
 			return 2
 		}
 		resolvedEvidenceRoot = cfg.EvidenceRoot
@@ -52,12 +52,12 @@ func cmdFsck(args []string) int {
 
 	db, err := store.Open(resolvedDBPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "fsck: %v\n", err)
+		writef(os.Stderr, "fsck: %v\n", err)
 		return 2
 	}
 	defer func() {
 		if err := db.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "fsck: close database: %v\n", err)
+			writef(os.Stderr, "fsck: close database: %v\n", err)
 		}
 	}()
 
@@ -120,19 +120,6 @@ func runFsck(ctx context.Context, s *store.Store, evidenceRoot string, out io.Wr
 	}
 	writef(out, "fsck: %d problem(s) found\n", len(problems))
 	return 1
-}
-
-// writeln and writef write to out and discard any write error. out is either the process's own
-// stdout or, in tests, an in-memory buffer; there is no recovery this command could attempt for a
-// failed write to either one, and a diagnostic tool that aborts mid-report because its own output
-// stream misbehaved would hide whatever it had already found. Every write is one line, so a
-// failure here does not risk a torn or ambiguous report, only a dropped line.
-func writeln(out io.Writer, s string) {
-	_, _ = fmt.Fprintln(out, s)
-}
-
-func writef(out io.Writer, format string, args ...any) {
-	_, _ = fmt.Fprintf(out, format, args...)
 }
 
 // checkEvidenceFile checks one evidence row against the file evidenceRoot/f.StoragePath actually
