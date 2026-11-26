@@ -236,6 +236,12 @@ func TestEvidenceListDownloadDeleteRoundTrip(t *testing.T) {
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 	}
+	// The portal's rendition delivery has the same assertion in its own test, and this is the other
+	// half: the internal surface serves the original bytes, so a viewer that interpreted them would
+	// run in the engagement's own origin rather than the client's.
+	if got := rec.Header().Get("Content-Security-Policy"); got != "sandbox" {
+		t.Errorf("Content-Security-Policy = %q, want sandbox", got)
+	}
 	if got := rec.Header().Get("Content-Type"); got != "image/png" {
 		t.Errorf("Content-Type = %q, want image/png (detected at ingest, not application/octet-stream)", got)
 	}
