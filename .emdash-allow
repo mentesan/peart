@@ -117,7 +117,6 @@ docs/prompts.md	> expurgo, nenhuma consulta pode devolver dado do engajamento, e
 docs/prompts.md	> quem edita, lista de campos alterados, nem evidência original — só as renditions já com a redação
 docs/security-verification.md	# PEART — Verificação de segurança
 docs/security-verification.md	Esta seção é majoritariamente imposta por configuração de CI/release, não por função de teste Go —
-docs/security-verification.md	Isto não é uma alegação de que o sistema é seguro ou auditado — apenas de que, nesta data, toda
 docs/security-verification.md	TOTP — o portal os serve diretamente e nunca detém a identidade mestra — provado pelos testes já
 docs/security-verification.md	cada teste citado prova, nada além disso — e, onde a leitura de `docs/security.md` linha a linha
 docs/security-verification.md	de teste no repositório — o mesmo espírito de `spec-diff` e `i18n-check`: o documento não pode divergir do

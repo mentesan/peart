@@ -272,14 +272,67 @@ Sem tabela: a seção 13 é uma lista de limitações declaradas, não de propri
 
 ## Lacunas conhecidas
 
-**Nenhuma lacuna estrutural conhecida entre política e código nesta data (2026-08-23), com uma
-reconferência parcial em 2026-09-23.**
+**O estado da verificação não é "nenhuma lacuna conhecida".** A seção 3 foi lida linha a linha e
+aquela leitura achou treze linhas que prometem mais do que o teste citado prova, duas delas por
+divergência entre política e código e não por falta de teste. As seções 4 a 12 nunca foram lidas
+assim. A seção abaixo separa três coisas que são fáceis de confundir e que valem muito diferente: o
+que foi lido linha a linha e quando, o que foi apenas reconferido por existência de teste, e o que
+nunca foi lido de nenhuma das duas formas.
 
-A reconferência de 23/09 não repetiu a leitura seção por seção. Ela fez duas coisas: verificou que
-todos os 152 testes citados neste documento ainda existem com o mesmo nome, e acrescentou as
-propriedades de segurança que entraram entre agosto e setembro (liberação e retirada de documento,
-cascata de retirada, assinatura externa importada, e liberação de trava que nunca força a de outro
-usuário). Uma leitura completa continua valendo a pena antes do 1.0.
+### O que foi lido linha a linha, e quando
+
+A seção 3 (separação das superfícies, autenticação, sessão, autorização), em 17/11/2026, pela task
+THE-CITED-TEST-ASSERTS-WHAT-THE-ROW-CLAIMS: as 38 linhas de tabela, uma a uma, cada teste citado
+lido contra a propriedade que a linha promete. As 83 funções de teste que a seção cita existem todas
+com o nome citado. A classificação daquela leitura:
+
+| Veredito daquela leitura | Linhas |
+|---|---|
+| o teste citado afirma a propriedade da linha | 22 |
+| afirma em parte: o teste prova menos do que a linha promete, ou a terceira coluna descreve mais do que o teste faz | 9 |
+| não afirma: a propriedade está no código e nenhum teste citado a prova | 2 |
+| não afirma: a linha descreve um controle que o código não tem, o que é divergência entre política e código | 2 |
+| a linha não cita teste, e o diz na própria linha | 2 |
+| a linha é aviso e não alegação, o que ela própria declara | 1 |
+
+Nenhuma dessas linhas foi corrigida desde então, então as treze das três faixas do meio seguem
+abertas, e as duas últimas daquelas três são o que falta reconciliar entre `docs/security.md` e o
+código. A itemização não está aqui, e a ausência é deliberada por duas razões. A lista completa sai
+quando a leitura das seções restantes terminar, e uma lista parcial de onde um controle não é provado
+lê como completa sem ser, o que é pior para quem confia nela do que uma contagem honesta.
+
+Essa leitura é datada e não corrente, e carrega duas qualificações que a mantêm assim. Ela foi feita
+contra a `main` em `333e5a0`, e desde então mudaram cinco dos arquivos de teste que a seção 3 cita
+(`internal/httpapi/auth_test.go`, `internal/httpapi/middleware_test.go`,
+`internal/portal/auth_test.go`, `internal/portal/handlers_test.go` e
+`internal/portal/middleware_test.go`); se alguma dessas mudanças move alguma classificação, isso não
+foi reconferido. E "afirma" ali quer dizer que o teste citado prova a propriedade escrita na linha,
+nunca que o controle resiste a um atacante: essa é a pergunta do teste vivo, e as linhas que dependem
+dele seguem nomeadas como tal no corpo deste documento.
+
+### O que foi apenas reconferido por existência de teste
+
+Em 23/09/2026, uma reconferência parcial, que não repetiu a leitura seção por seção, fez duas coisas:
+verificou que todos os 152 testes que este documento então citava ainda existiam com o mesmo nome, e
+acrescentou as propriedades de segurança que entraram entre agosto e setembro (liberação e retirada
+de documento, cascata de retirada, assinatura externa importada, e liberação de trava que nunca força
+a de outro usuário).
+
+Existência com o nome citado é tudo o que isso prova. A guarda que roda a cada `go test`
+(`TestSecurityVerificationCitesOnlyRealTests`, `internal/securitydoc/verification_test.go`) mantém
+essa garantia contínua para o documento inteiro, e ela também é só isso. Um teste pode existir,
+passar, e afirmar menos do que a linha que o cita promete, que é precisamente o que a leitura de
+novembro encontrou em treze linhas da seção 3.
+
+### O que nunca foi lido linha a linha
+
+As seções 4 a 12, que são a maior parte deste documento. Nada autoriza supor que a proporção que a
+seção 3 mostrou, treze linhas de trinta e oito prometendo mais do que provam, não se repita ali. Essa
+leitura tem tarefa própria e ainda não foi feita. Antes dela, o que este documento oferece sobre
+aquelas seções é a existência dos testes citados e a leitura de 23/08/2026, que foi por seção e não
+por linha.
+
+### As quatro lacunas que foram fechadas
 
 As quatro lacunas que este documento chegou a listar aqui, em revisões anteriores, foram todas
 fechadas. Backup nunca cifrado (task C-01, 2026-08-22): `Backup` agora recusa rodar sem uma
@@ -297,8 +350,11 @@ citados na seção 7 acima. Nenhuma barreira automatizada contra `internal/porta
 verifica o fecho transitivo de dependências do binário do portal a cada `go test`, citada na
 seção 3.1 acima.
 
-Isto não é uma alegação de que o sistema é seguro ou auditado — apenas de que, nesta data, toda
-divergência conhecida entre o texto de `docs/security.md` e o comportamento real do código foi
-reconciliada, de um lado ou de outro: ou o código foi corrigido para cumprir a política, ou a
-política foi corrigida para descrever o código honestamente. Uma leitura nova, seção por seção,
-pode sempre encontrar a próxima; é exatamente para isso que este documento existe.
+Isto não é uma alegação de que o sistema é seguro ou auditado. Também não é mais, como foi até esta
+edição, a alegação de que toda divergência conhecida entre o texto de `docs/security.md` e o
+comportamento real do código já foi reconciliada: duas seguem abertas na seção 3, e aquela frase
+deixou de ser verdadeira no dia em que a leitura de novembro as encontrou. O compromisso que fica é o
+que sempre sustentou este documento: divergência achada é reconciliada de um lado ou do outro, ou o
+código corrigido para cumprir a política, ou a política corrigida para descrever o código
+honestamente, e enquanto não for, ela aparece aqui em vez de desaparecer. Uma leitura nova pode
+sempre encontrar a próxima; é exatamente para isso que este documento existe.
