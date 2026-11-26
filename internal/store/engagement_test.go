@@ -24,21 +24,39 @@ import (
 )
 
 // migratedTemplate is one empty, fully migrated database, built once per test binary and handed out
-// as bytes for every test database below to be written from. Task PROFILE-SLOW-TESTS measured what
-// migrating in place instead cost, per store, on an idle machine: 4.378s under -race against 0.227s
-// without it, of which opening the file and applying the four pragmas is 0.018s -- the whole of it
-// is the twenty migration files' DDL, amplified about twenty times by -race instrumenting
-// modernc.org/sqlite's own pure-Go parser and VDBE. The same measurement rules out the other two
-// candidates: a MEMORY journal with synchronous=OFF saves 0.22s of that 4.378s and an in-memory
-// database saves nothing at all, because file I/O is not what is expensive here. Writing a finished
-// schema and opening it is 0.119s, and this package creates one store per test across some six
-// hundred of them.
+// as bytes for every test database below to be written from. What migrating in place instead costs,
+// per store, under -race on an idle machine, has been measured twice. Both measurements are kept and
+// dated, because neither is wrong and the design conclusion is the same under both:
+//
+//   - task PROFILE-SLOW-TESTS, 2026-08, over twenty migration files: 4.378s under -race against
+//     0.227s without it, a factor of 19.3, of which opening the file and applying the four pragmas
+//     is 0.018s -- the rest is the migrations' DDL, amplified by -race instrumenting
+//     modernc.org/sqlite's own pure-Go parser and VDBE. Writing a finished schema and opening it
+//     was 0.119s.
+//   - task THE-SETUP-COST-GETS-MEASURED, 2026-11-25, over thirty-four: 1367.3 ms under -race
+//     against 42.13 ms without it, a factor of 32.5. Writing a finished schema and opening it is
+//     26.98 ms.
+//
+// Per migration file that is 0.219s then against 0.040s now, so the replayed DDL became some five
+// and a half times cheaper while the file count grew by fourteen. Nothing measured here explains
+// that drop. The untested candidate is modernc.org/sqlite, or the race detector itself, having
+// become cheaper; task THE-TEMPLATE-MOVES-TO-A-LEAF deliberately did not test it, and whoever does
+// should write the answer in here.
+//
+// The PROFILE-SLOW-TESTS measurement also rules out the other two candidates: a MEMORY journal with
+// synchronous=OFF saves 0.22s of that 4.378s and an in-memory database saves nothing at all,
+// because file I/O is not what is expensive here. This package creates one store per test across
+// some six hundred of them.
 //
 // The file is produced with VACUUM INTO for the reason CLAUDE.md gives for backups: it writes a
 // self-contained database with no -wal companion, so the bytes read back are the whole database and
-// can never be the half of one a copy of a live WAL database would be. internal/httpapi carries its
-// own copy of this: these tests are in package store, so they cannot import a helper package that
-// imports store, and there is no third place for it that both could reach.
+// can never be the half of one a copy of a live WAL database would be.
+//
+// internal/storetest carries the same mechanism for every other package that needs one, and after
+// THE-TEMPLATE-MOVES-TO-A-LEAF these are the only two copies in the tree. This is the one that
+// cannot go: these tests are in package store, so importing a helper package that imports store
+// would be a cycle. The exception is the cycle, not the absence of a place for it -- every caller
+// that is not in package store reaches internal/storetest without one.
 var migratedTemplate = sync.OnceValues(func() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "peart-store-schema")
 	if err != nil {

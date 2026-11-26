@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,6 +19,7 @@ import (
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 )
@@ -31,15 +31,11 @@ import (
 // renders under at all.
 func newBootstrapTestServer(t *testing.T) string {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "peart.db")
-	db, err := store.Open(dbPath)
+	db, err := store.Open(storetest.Path(t))
 	if err != nil {
 		t.Fatalf("webtest: open database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := store.Migrate(context.Background(), db); err != nil {
-		t.Fatalf("webtest: migrate database: %v", err)
-	}
 	st := store.New(db)
 
 	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)

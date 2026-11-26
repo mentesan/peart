@@ -9,12 +9,12 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/portal"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 	webportal "github.com/mentesan/peart/web/portal"
@@ -69,15 +69,11 @@ func New(t *testing.T) *App {
 	t.Helper()
 	ctx := context.Background()
 
-	dbPath := filepath.Join(t.TempDir(), "peart.db")
-	db, err := store.Open(dbPath)
+	db, err := store.Open(storetest.Path(t))
 	if err != nil {
 		t.Fatalf("portaltest: open database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := store.Migrate(ctx, db); err != nil {
-		t.Fatalf("portaltest: migrate database: %v", err)
-	}
 	st := store.New(db)
 
 	renditionRoot, reportRoot := t.TempDir(), t.TempDir()

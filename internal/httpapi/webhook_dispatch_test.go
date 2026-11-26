@@ -13,6 +13,7 @@ import (
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 	"github.com/mentesan/peart/internal/webhook"
 )
 
@@ -245,7 +246,7 @@ func TestPublishRespondsBeforeSlowWebhookCompletes(t *testing.T) {
 // TestPublishWebhookFailureDoesNotFailPublishAndIsAudited is the ticket's own required proof of the
 // failure half: "webhook que falha... NÃO reprova o Publish... o erro é logado e auditado."
 func TestPublishWebhookFailureDoesNotFailPublishAndIsAudited(t *testing.T) {
-	db := openMigratedTestDB(t)
+	db := storetest.DB(t)
 	st := store.New(db)
 	fake := &fakeDispatcher{err: errWebhookTest, done: make(chan struct{}, 1)}
 	mux := newPublishWebhookTestMux(t, st, fake, "https://portal.example.com", domain.SeverityCritical)

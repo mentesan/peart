@@ -33,9 +33,16 @@ import (
 // without -bench, so they stay off the path of every existing test.
 
 // migratedSchemaTemplate migrates one database, vacuums it into a self-contained file and returns
-// its bytes, once per process. It mirrors internal/httpapi's own template rather than importing it,
-// because that one is an unexported helper inside that package's test binary. VACUUM INTO is what
-// makes the bytes a whole database instead of half of one: it writes no -wal companion.
+// its bytes, once per process. It mirrors the mechanism rather than importing it, and after task
+// THE-TEMPLATE-MOVES-TO-A-LEAF the reason is the cycle and nothing else: internal/storetest serves
+// this to every caller outside package store, and these benchmarks are in package store. VACUUM
+// INTO is what makes the bytes a whole database instead of half of one: it writes no -wal
+// companion.
+//
+// engagement_test.go's own migratedTemplate builds the same thing in the same test binary, so this
+// package pays for two. Collapsing them is possible -- same package, both memoised, both fetched
+// outside the timed region, so no number here would move -- and was left out of that task, which
+// did not touch package store beyond its comments.
 var migratedSchemaTemplate = sync.OnceValues(func() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "peart-store-schema")
 	if err != nil {

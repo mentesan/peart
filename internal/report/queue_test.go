@@ -26,6 +26,7 @@ import (
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 )
 
 // newQueueTestStore returns a fresh, migrated Store, plus the raw *sql.DB backing it: package
@@ -34,14 +35,7 @@ import (
 // internal/store/profile_test.go's own insertRawReportProfile does from inside that package.
 func newQueueTestStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "peart.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := store.Migrate(context.Background(), db); err != nil {
-		t.Fatalf("store.Migrate: %v", err)
-	}
+	db := storetest.DB(t)
 	return store.New(db), db
 }
 

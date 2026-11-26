@@ -9,6 +9,7 @@ import (
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 )
 
 // completeFindingBody is a findingBody with every field docs/prd.md section 4.2 marks Obrigatório
@@ -320,7 +321,7 @@ func TestPublishGeneratesRendition(t *testing.T) {
 // test in this package stays unaffected by this feature): critical is in the list, so publishing a
 // critical finding through the real route must leave a notification row behind.
 func TestPublishOverHTTPWiresNotifySeveritiesThrough(t *testing.T) {
-	db := openMigratedTestDB(t)
+	db := storetest.DB(t)
 	st := store.New(db)
 	master := mustGenerateMaster(t)
 	evidenceRoot, renditionRoot, reportRoot := t.TempDir(), t.TempDir(), t.TempDir()

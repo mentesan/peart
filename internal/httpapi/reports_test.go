@@ -17,6 +17,7 @@ import (
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 )
 
 // newReportsTestStore is newTestStore's own body, plus the raw *sql.DB: this package has no route
@@ -25,7 +26,7 @@ import (
 // insertRawReportProfile does from inside that package.
 func newReportsTestStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
-	db := openMigratedTestDB(t)
+	db := storetest.DB(t)
 	return store.New(db), db
 }
 

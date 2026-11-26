@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 )
@@ -50,15 +50,11 @@ const UnseededPassword = "correct horse battery staple"
 // (task THE-ROUTE-FAMILIES-HAVE-ONE-ASSEMBLY, addendum).
 func NewUnseeded(t *testing.T) (baseURL string, account UnseededAccount) {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "peart.db")
-	db, err := store.Open(dbPath)
+	db, err := store.Open(storetest.Path(t))
 	if err != nil {
 		t.Fatalf("webtest: open database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := store.Migrate(context.Background(), db); err != nil {
-		t.Fatalf("webtest: migrate database: %v", err)
-	}
 	st := store.New(db)
 	ctx := context.Background()
 

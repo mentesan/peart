@@ -928,9 +928,16 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 # -timeout 20m, on both invocations, replaced go test's 600s default, which internal/httpapi and
 # internal/store cross on a two core runner purely on setup cost (a temporary SQLite file plus every
 # migration under migrations/ per test, under -race -- `ls migrations/*.sql | wc -l` says how many
-# that is on the day you ask). That is a band-aid, deliberately: it buys a green CI at
-# the price of a slower one, and task PROFILE-SLOW-TESTS removes the need by cutting the setup cost
-# itself, after which this is headroom rather than a requirement.
+# that is on the day you ask). That was a band-aid, deliberately, and it is no longer what keeps
+# those two packages inside the limit: task PROFILE-SLOW-TESTS cut the setup cost itself for the two
+# that had crossed the default (internal/store and internal/httpapi), and task
+# THE-TEMPLATE-MOVES-TO-A-LEAF did the same for internal/webtest, internal/portaltest and
+# internal/report, through internal/storetest, which migrates once per test binary instead of once
+# per test. What still migrates per test is internal/portal and the two cmd packages, none of which
+# was ever near the default. So for every package this paragraph names the limit is headroom now
+# rather than a requirement. The number stays as it is: what the second invocation spends it on is
+# the browser suite's own wall, which check-log measures run by run, and nothing measured here asks
+# for a different ceiling.
 # Raised to 30m (task LOCAL-FULL-SUITE-ROUTINE): the browser packages took 1149s against the 1200s
 # ceiling, so a slightly busier machine lost the whole run to a timeout that was not a failure. It
 # hides the suite growing, knowingly; check-log records the wall time of every run to keep that seen.

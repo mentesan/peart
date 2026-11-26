@@ -14,6 +14,7 @@ import (
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 )
 
 // attributionMux builds a mux carrying only these two routes, against a real store, because
@@ -45,7 +46,7 @@ func getAs(t *testing.T, mux *http.ServeMux, path string, actor *Actor) *httptes
 // account. The role decision is the route's declaration and never the handler's, so these cases
 // are about which door each caller gets through, not about what the handler chose to do.
 func TestFindingAttributionRoutesEnforceTheirDeclarations(t *testing.T) {
-	db := openMigratedTestDB(t)
+	db := storetest.DB(t)
 	st := store.New(db)
 	mux := attributionMux(t, st)
 

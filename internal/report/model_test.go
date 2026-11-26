@@ -5,7 +5,6 @@ package report
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,23 +12,12 @@ import (
 	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 )
 
 func newTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "peart.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close: %v", err)
-		}
-	})
-	if err := store.Migrate(context.Background(), db); err != nil {
-		t.Fatalf("store.Migrate: %v", err)
-	}
-	return store.New(db)
+	return store.New(storetest.DB(t))
 }
 
 func mustCreateClient(t *testing.T, st *store.Store) store.Client {

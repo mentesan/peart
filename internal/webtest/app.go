@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/mentesan/peart/catalogs"
@@ -17,6 +16,7 @@ import (
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/storetest"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 )
@@ -72,15 +72,11 @@ func New(t *testing.T) *App {
 	t.Helper()
 	ctx := context.Background()
 
-	dbPath := filepath.Join(t.TempDir(), "peart.db")
-	db, err := store.Open(dbPath)
+	db, err := store.Open(storetest.Path(t))
 	if err != nil {
 		t.Fatalf("webtest: open database: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if err := store.Migrate(ctx, db); err != nil {
-		t.Fatalf("webtest: migrate database: %v", err)
-	}
 	st := store.New(db)
 
 	master, err := crypto.GenerateMasterIdentity()
