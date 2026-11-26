@@ -273,42 +273,61 @@ Sem tabela: a seção 13 é uma lista de limitações declaradas, não de propri
 ## Lacunas conhecidas
 
 **O estado da verificação não é "nenhuma lacuna conhecida".** A seção 3 foi lida linha a linha e
-aquela leitura achou treze linhas que prometem mais do que o teste citado prova, duas delas por
-divergência entre política e código e não por falta de teste. As seções 4 a 12 nunca foram lidas
-assim. A seção abaixo separa três coisas que são fáceis de confundir e que valem muito diferente: o
-que foi lido linha a linha e quando, o que foi apenas reconferido por existência de teste, e o que
-nunca foi lido de nenhuma das duas formas.
+aquela leitura achou treze linhas que prometiam mais do que o teste citado provava, duas delas por
+divergência entre política e código e não por falta de teste. Dessas treze, onze seguem abertas hoje;
+as duas divergências foram fechadas no dia seguinte à leitura, por commits que ela própria originou, e
+estão nomeadas adiante. As seções 4 a 12 nunca foram lidas assim. A seção abaixo separa três coisas
+que são fáceis de confundir e que valem muito diferente: o que foi lido linha a linha e quando, o
+que foi apenas reconferido por existência de teste, e o que nunca foi lido de nenhuma das duas
+formas.
 
 ### O que foi lido linha a linha, e quando
 
 A seção 3 (separação das superfícies, autenticação, sessão, autorização), em 17/11/2026, pela task
 THE-CITED-TEST-ASSERTS-WHAT-THE-ROW-CLAIMS: as 38 linhas de tabela, uma a uma, cada teste citado
 lido contra a propriedade que a linha promete. As 83 funções de teste que a seção cita existem todas
-com o nome citado. A classificação daquela leitura:
+com o nome citado. Aquelas 38 linhas não são as 38 de hoje: `fce0ffa` removeu uma e `1d36f0a`
+acrescentou outra, de modo que o total coincidir é coincidência e não estabilidade. A classificação
+daquela leitura, com o que resta aberto dela:
 
-| Veredito daquela leitura | Linhas |
-|---|---|
-| o teste citado afirma a propriedade da linha | 22 |
-| afirma em parte: o teste prova menos do que a linha promete, ou a terceira coluna descreve mais do que o teste faz | 9 |
-| não afirma: a propriedade está no código e nenhum teste citado a prova | 2 |
-| não afirma: a linha descreve um controle que o código não tem, o que é divergência entre política e código | 2 |
-| a linha não cita teste, e o diz na própria linha | 2 |
-| a linha é aviso e não alegação, o que ela própria declara | 1 |
+| Veredito em 17/11/2026 | Linhas então | Dessas, abertas em 26/11/2026 |
+|---|---|---|
+| o teste citado afirma a propriedade da linha | 22 | não é lacuna |
+| afirma em parte: o teste prova menos do que a linha promete, ou a terceira coluna descreve mais do que o teste faz | 9 | 9 |
+| não afirma: a propriedade está no código e nenhum teste citado a prova | 2 | 2 |
+| não afirma: a linha descreve um controle que o código não tem, o que é divergência entre política e código | 2 | 0 |
+| a linha não cita teste, e o diz na própria linha | 2 | não é lacuna |
+| a linha é aviso e não alegação, o que ela própria declara | 1 | não é lacuna |
 
-Nenhuma dessas linhas foi corrigida desde então, então as treze das três faixas do meio seguem
-abertas, e as duas últimas daquelas três são o que falta reconciliar entre `docs/security.md` e o
-código. A itemização não está aqui, e a ausência é deliberada por duas razões. A lista completa sai
-quando a leitura das seções restantes terminar, e uma lista parcial de onde um controle não é provado
-lê como completa sem ser, o que é pior para quem confia nela do que uma contagem honesta.
+A faixa de divergência entre política e código está zerada hoje, e as duas que ela contava foram
+fechadas em 18/11/2026, no dia seguinte à leitura e por causa dela. O limite de taxa por conta na
+verificação do segundo fator passou a existir na superfície interna em `1d36f0a` e no portal em
+`76be681`, sob a chave `totp:<email>` e com teste que fixa a conta, varia a origem e emite desafio
+novo entre as tentativas, que é o que faltava: até ali o único limite na rota era por endereço de
+origem. E a linha que prometia autenticação de API por token saiu do documento em `fce0ffa`, junto com
+a isenção de CSRF por cabeçalho `Authorization` e com a frase de `docs/security.md` que a sustentava,
+porque o recurso que as justificava nunca existiu. Nomear defeito que não existe mais não entrega mapa
+de nada; o que continua fora é a itemização das onze abertas.
+
+As onze restantes seguem abertas, e isso foi reconferido em 26/11/2026 e não suposto: nenhuma das
+onze linhas mudou de texto desde `333e5a0`, e os vinte e seis testes que elas citam têm corpo
+idêntico byte a byte entre aquele commit e hoje. A itemização não está aqui, e a ausência é
+deliberada por duas razões. A lista completa sai quando a leitura das seções restantes terminar, e
+uma lista parcial de onde um controle não é provado lê como completa sem ser, o que é pior para quem
+confia nela do que uma contagem honesta.
 
 Essa leitura é datada e não corrente, e carrega duas qualificações que a mantêm assim. Ela foi feita
 contra a `main` em `333e5a0`, e desde então mudaram cinco dos arquivos de teste que a seção 3 cita
 (`internal/httpapi/auth_test.go`, `internal/httpapi/middleware_test.go`,
 `internal/portal/auth_test.go`, `internal/portal/handlers_test.go` e
-`internal/portal/middleware_test.go`); se alguma dessas mudanças move alguma classificação, isso não
-foi reconferido. E "afirma" ali quer dizer que o teste citado prova a propriedade escrita na linha,
-nunca que o controle resiste a um atacante: essa é a pergunta do teste vivo, e as linhas que dependem
-dele seguem nomeadas como tal no corpo deste documento.
+`internal/portal/middleware_test.go`), por quatro commits, os três de 18/11 citados acima e o
+`280047a`, que mudou linha da seção 11 e nenhuma da seção 3. A reconferência de 26/11 leu esses
+quatro e os corpos dos testes citados pelas linhas abertas, o que é estreito de propósito: ela
+mostra que nada se moveu por baixo daquelas classificações, e não que as classificações estejam
+certas. Essa segunda pergunta só uma leitura nova responde. E "afirma" ali quer dizer que o teste
+citado prova a propriedade escrita na linha, nunca que o controle resiste a um atacante: essa é a
+pergunta do teste vivo, e as linhas que dependem dele seguem nomeadas como tal no corpo deste
+documento.
 
 ### O que foi apenas reconferido por existência de teste
 
@@ -350,11 +369,13 @@ citados na seção 7 acima. Nenhuma barreira automatizada contra `internal/porta
 verifica o fecho transitivo de dependências do binário do portal a cada `go test`, citada na
 seção 3.1 acima.
 
-Isto não é uma alegação de que o sistema é seguro ou auditado. Também não é mais, como foi até esta
-edição, a alegação de que toda divergência conhecida entre o texto de `docs/security.md` e o
-comportamento real do código já foi reconciliada: duas seguem abertas na seção 3, e aquela frase
-deixou de ser verdadeira no dia em que a leitura de novembro as encontrou. O compromisso que fica é o
-que sempre sustentou este documento: divergência achada é reconciliada de um lado ou do outro, ou o
-código corrigido para cumprir a política, ou a política corrigida para descrever o código
-honestamente, e enquanto não for, ela aparece aqui em vez de desaparecer. Uma leitura nova pode
-sempre encontrar a próxima; é exatamente para isso que este documento existe.
+Isto não é uma alegação de que o sistema é seguro ou auditado, nem a alegação de que toda divergência
+conhecida entre o texto de `docs/security.md` e o comportamento real do código já foi reconciliada.
+Essa segunda frase esta seção carregou por meses, perdeu em 17/11/2026 e não recupera por ter fechado
+as duas: afirmá-la exige ter lido as seções 4 a 12 linha a linha, e isso não foi feito. O que se pode
+afirmar é a forma estreita, que é a que ficou escrita acima: duas divergências achadas e fechadas, não
+nenhuma divergência aberta. O compromisso que fica é o que sempre sustentou este documento:
+divergência achada é reconciliada de um lado ou do outro, ou o código corrigido para cumprir a
+política, ou a política corrigida para descrever o código honestamente, e enquanto não for, ela
+aparece aqui em vez de desaparecer. Uma leitura nova pode sempre encontrar a próxima; é exatamente
+para isso que este documento existe.
