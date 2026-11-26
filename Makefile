@@ -934,10 +934,18 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 # THE-TEMPLATE-MOVES-TO-A-LEAF did the same for internal/webtest, internal/portaltest and
 # internal/report, through internal/storetest, which migrates once per test binary instead of once
 # per test. What still migrates per test is internal/portal and the two cmd packages, none of which
-# was ever near the default. So for every package this paragraph names the limit is headroom now
-# rather than a requirement. The number stays as it is: what the second invocation spends it on is
-# the browser suite's own wall, which check-log measures run by run, and nothing measured here asks
-# for a different ceiling.
+# was ever near the default. Task THE-SECOND-WAVE-GETS-MEASURED measured what that costs, on
+# 2026-11-26, one package at a time on an idle laptop under -race: internal/portal creates 117
+# migrated databases inside a 196.553s wall, 81% of it; cmd/peart creates 48 inside 86.980s, of which
+# 16 come through runMigrate and loadSQLSchema and convert to nothing, those two being production
+# code whose whole job is to apply the migrations; cmd/peart-portal creates 1 inside 3.562s. None of
+# the three is converted, and the measurement was deliberately the whole deliverable: converting
+# internal/portal would leave internal/store the longest package here, and that one cannot take the
+# same cure, because its wall is test work rather than setup.
+#
+# So for every package this paragraph names the limit is headroom now rather than a requirement. The
+# number stays as it is: what the second invocation spends it on is the browser suite's own wall,
+# which check-log measures run by run, and nothing measured here asks for a different ceiling.
 # Raised to 30m (task LOCAL-FULL-SUITE-ROUTINE): the browser packages took 1149s against the 1200s
 # ceiling, so a slightly busier machine lost the whole run to a timeout that was not a failure. It
 # hides the suite growing, knowingly; check-log records the wall time of every run to keep that seen.
