@@ -3,6 +3,7 @@
 package webtest
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -15,12 +16,18 @@ import (
 // report prints what the sampling cost, so this stays honest if the machine gets busier.
 const censusInterval = time.Minute
 
-// TestMain wraps the browser suite in the census task BROWSER-SUITE-HANGS-AT-THE-DEADLINE asks for.
+// TestMain wraps the browser suite in the census task BROWSER-SUITE-HANGS-AT-THE-DEADLINE asks for,
+// and reports what the run's browser error channel dropped.
 // It runs for every invocation of this package's tests, including a single -run, so a hang observed
 // while investigating one test carries the same series as a full run.
 func TestMain(m *testing.M) {
 	census := startBrowserCensus(os.Stderr, censusInterval)
 	code := m.Run()
 	census.stopAndReport()
+	// One line for the whole run, or none: the lines themselves are dropped where the browser reports
+	// them, and this is the only place that says how many there were (internal/browsererror).
+	if summary := browserErrors.Summary(); summary != "" {
+		fmt.Fprintln(os.Stderr, summary)
+	}
 	os.Exit(code)
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browsererror"
 	"github.com/mentesan/peart/internal/browsergate"
 	"github.com/mentesan/peart/internal/browserprofile"
 )
@@ -89,6 +90,16 @@ func reportBrowserProbe(r browserProbeReporter, probeErr error) {
 	r.Skip(message)
 }
 
+// browserErrors is this package's one browser error channel, shared by every browser it starts: the
+// hook is installed per context and the summary is printed once per package run, and package scope is
+// the only thing that connects the two. Threading a sink through newBrowserContext instead would put
+// a counter in the signature of a hundred call sites whose single reader is TestMain. The state is a
+// count, written by the hook and read at the end (internal/browsererror), and nothing in cmd/ can
+// reach this package.
+var browserErrors = browsererror.NewSink(func(format string, args ...any) {
+	log.Printf("webtest-browser-error: "+format, args...)
+})
+
 // newBrowserContext is what every browser test uses instead of a bare
 // chromedp.NewContext(context.Background()): it launches Chrome with an explicit WindowSize above
 // shell.css's own 900px "fixed shell" breakpoint, rather than trusting chromedp's own
@@ -125,9 +136,7 @@ func newBrowserContextWith(parent context.Context, execPath string) (context.Con
 
 	allocCtx, allocCancel := chromedp.NewExecAllocator(parent, opts...)
 	ctx, cancel := chromedp.NewContext(allocCtx,
-		chromedp.WithErrorf(func(format string, args ...any) {
-			log.Printf("webtest-browser-error: "+format, args...)
-		}),
+		chromedp.WithErrorf(browserErrors.Printf),
 	)
 	return context.WithValue(ctx, browserOutputKey{}, output), func() {
 		// Order: the browser first, its profile after. allocCancel waits for the browser process to
