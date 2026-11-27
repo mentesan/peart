@@ -137,6 +137,14 @@ func TestIngestRejectsVideoAsNotYetSupported(t *testing.T) {
 	if err == nil {
 		t.Fatal("Ingest accepted an MP4 upload, want a refusal until video ingestion exists")
 	}
+	// Which error it is, and not only that there is one. docs/security.md section 5 step 3 names
+	// ErrVideoNotSupported as the mechanism, which is what tells an upload that video is recognised
+	// and deferred rather than unknown; a regression letting the MP4 fall through to the default
+	// case would refuse it too, with ErrUnsupportedType, and that policy sentence would be false
+	// with the assertion above still green.
+	if !errors.Is(err, ErrVideoNotSupported) {
+		t.Errorf("Ingest refused the MP4 with %v, want ErrVideoNotSupported", err)
+	}
 }
 
 func TestIngestRejectsDeclaredSizeOverLimit(t *testing.T) {
