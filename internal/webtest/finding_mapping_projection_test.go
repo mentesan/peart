@@ -195,6 +195,32 @@ func waitChipCodes(want []string, got *[]string) chromedp.Action {
 	})
 }
 
+// waitMappingChipsDrawn waits until the Mappings card is showing codes for the finding now open. It
+// is the wait for the two readings that learn what a finding shows and so cannot name a set to
+// compare against, and it is as close to the asserted state as such a reading can get: the codes
+// arrive with that finding's own classification read, which is the request the assertion's state
+// comes from. Anything that lands earlier -- the form being on screen, that GET finishing -- is a
+// signal the emptied card already satisfies, and the switch empties the card.
+//
+// Chips and not "chips or the card's own empty sentence", although the two findings read here do have
+// mappings and so could not legitimately be empty: mappingCardEmptyExpr's empty is any
+// .peart-card-empty inside the card, and the compliance section renders one of its own whenever it has
+// no controls (finding-rail.js renderComplianceSection). Measured, as the mutation evidence for this
+// task records: held, the card reports empty=true with another finding's seven codes on screen.
+// Accepting it here would let a wait for this finding's classification be satisfied by the
+// neighbouring section's placeholder.
+//
+// Through WaitFor, so that a card which never draws them gives up naming what it saw -- both halves
+// of the card's state, so that "no card", "showing a placeholder" and "drew the wrong thing" read
+// differently -- instead of expiring on the whole run's deadline with nothing to read.
+func waitMappingChipsDrawn(findingID string) chromedp.Action {
+	return WaitFor("the Mappings card to have drawn finding "+findingID+"'s own codes", `(() => {
+		const card = `+mappingCardEmptyExpr+`;
+		const codes = `+mappingChipCodesExpr+`;
+		return { done: !!card && card.present && !!codes && codes.length > 0, seen: { card, codes } };
+	})()`)
+}
+
 // TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques is the reported defect: the Mappings card
 // accumulated every finding visited since the page loaded. A finding covering one technique was
 // showing 22 chips, from techniques belonging to other rows of the list.
@@ -208,6 +234,17 @@ func waitChipCodes(want []string, got *[]string) chromedp.Action {
 // wrong: opened first, with nothing visited before it. That is Fabio's own manual reproduction, and
 // it avoids restating the card's normalisation rules (CWE codes pass through, others gain their
 // framework prefix) in a test that would then have to be kept in step with them forever.
+//
+// Every reading here waits for the state its assertion reads, and none for the classification GET
+// finishing: that request is one step before the chips exist, and the switch empties the card, so the
+// reading landed on the emptied card whenever the render lost the race -- which is how this test went
+// red on 27/11 reporting `shows []` (docs/browser-test-conventions.md, "Espere pelo sinal que você vai
+// afirmar"). The two readings that know their expected set wait for it with waitChipCodes; the two
+// that learn it wait for the card to be showing codes.
+//
+// And the switch itself is held rather than raced: the finding being opened has its classification
+// paused, which turns the window the report came from into the whole hold, so what the card shows
+// inside it is read instead of being hoped for.
 func TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -219,45 +256,33 @@ func TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	requests := newRequestHold(ctx)
-	// Each reading waits for that finding's own answer, counted across the whole run: the card is
-	// emptied on every switch, so reading as soon as edit mode opens would read the empty card the
-	// switch draws rather than the finding's classification.
-	answered := func(findingID string, times int) chromedp.Tasks {
-		return chromedp.Tasks{requests.waitGetsFinished("/findings/"+findingID+"/mappings", times), nextPaint()}
+	hold := newRequestHold(ctx)
+
+	openFresh := func(findingID string) chromedp.Tasks {
+		return chromedp.Tasks{
+			chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + fx.engagementID),
+			chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+			openFindingForEditing(t, app, findingID),
+		}
 	}
 
-	var wantForB, wantForA, gotForA, gotForB []string
+	// Uncontaminated readings: one finding per page load, nothing visited before it.
+	var wantForB, wantForA []string
 	if err := browserrun.Run(ctx,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
-
-		// Uncontaminated readings: one finding per page load, nothing visited before it.
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
-		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-		openFindingForEditing(t, app, fx.onB),
-		answered(fx.onB, 1),
+		openFresh(fx.onB),
+		waitMappingChipsDrawn(fx.onB),
 		chromedp.Evaluate(mappingChipCodesExpr, &wantForB),
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
-		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-		openFindingForEditing(t, app, fx.onA),
-		answered(fx.onA, 1),
+		openFresh(fx.onA),
+		waitMappingChipsDrawn(fx.onA),
 		chromedp.Evaluate(mappingChipCodesExpr, &wantForA),
-
-		// And now the gesture that produced the report: two findings in one page, no reload between.
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
-		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-		openFindingForEditing(t, app, fx.onA),
-		answered(fx.onA, 2),
-		chromedp.Evaluate(mappingChipCodesExpr, &gotForA),
-		openFindingForEditing(t, app, fx.onB),
-		answered(fx.onB, 2),
-		chromedp.Evaluate(mappingChipCodesExpr, &gotForB),
 	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
+		t.Fatalf("chromedp.Run (what each finding shows on a page of its own): %v", err)
 	}
-	watcher.Assert(t)
 
+	// Known out here, which is why the run is split in two: what the readings below wait for is these
+	// two lists, the ones their assertions compare against.
 	if len(wantForB) == 0 {
 		t.Fatal("the second finding's own technique contributes no chips at all: this fixture cannot " +
 			"tell a correct card from an empty one")
@@ -266,8 +291,42 @@ func TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques(t *testing.T) {
 		t.Fatalf("both findings show the same codes (%v): this fixture cannot tell a finding's own "+
 			"mappings from the union of every finding visited", sortedCodes(wantForA))
 	}
+
+	// And now the gesture that produced the report: two findings in one page, no reload between.
+	var gotForA, gotForB, heldCodes []string
+	var heldCard *mappingCardState
+	if err := browserrun.Run(ctx,
+		openFresh(fx.onA),
+		waitChipCodes(wantForA, &gotForA),
+
+		// The finding switched to has its classification held, so the window between the switch and its
+		// answer is the whole hold and the reading inside it is not a race. Two evaluations in a row are
+		// safe for the same reason: nothing can land on the card while the answer is paused.
+		hold.hold(fx.onB),
+		openFindingForEditing(t, app, fx.onB),
+		hold.waitPaused(),
+		chromedp.Evaluate(mappingCardEmptyExpr, &heldCard),
+		chromedp.Evaluate(mappingChipCodesExpr, &heldCodes),
+
+		hold.release(),
+		hold.waitReleasedFinished(),
+		waitChipCodes(wantForB, &gotForB),
+	); err != nil {
+		t.Fatalf("chromedp.Run (two findings in one page, no reload between): %v", err)
+	}
+	watcher.Assert(t)
+
 	if got, want := sortedCodes(gotForA), sortedCodes(wantForA); !sameCodes(got, want) {
 		t.Errorf("first finding opened shows %v, want %v", got, want)
+	}
+	// Present first, because "no codes on screen" is also what an absent card reports.
+	if heldCard == nil || !heldCard.Present {
+		t.Fatal("no Mappings card while the finding switched to had its classification held")
+	}
+	if len(heldCodes) != 0 {
+		t.Errorf("while the finding switched to had its classification held the card showed %v, want no "+
+			"codes at all -- the finding left showed %v, and those are not this finding's mappings",
+			sortedCodes(heldCodes), sortedCodes(wantForA))
 	}
 	if got, want := sortedCodes(gotForB), sortedCodes(wantForB); !sameCodes(got, want) {
 		t.Errorf("after switching findings without a reload the card shows %v, want exactly %v -- the "+
