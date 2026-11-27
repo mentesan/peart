@@ -1479,10 +1479,11 @@ job-ceiling-guard: ## Every CI job declares a ceiling, and one pass through its 
 .PHONY: weasyprint-floor-guard
 # A program and not a recipe, and assertion 1 is the whole reason: the Go side is read by parsing Go,
 # because a constant commented out leaves the text in the file and the declaration gone, and no
-# `grep` tells those two apart. The other three readings would fit in shell, and they stay beside it
-# rather than in a second language, since one agreement split across two implementations is how the
-# four copies of this number got out of step to begin with.
-weasyprint-floor-guard: ## The WeasyPrint floor agrees across render.go, app.py and the pin, and no workflow names one
+# `grep` tells those two apart. The other readings would fit in shell, and they stay beside it rather
+# than in a second language, since one agreement split across two implementations is how the copies of
+# this number got out of step to begin with. Four declarations and not three: the pip source and the
+# resolved file it generates are both read, so the first failure names the file to edit.
+weasyprint-floor-guard: ## The WeasyPrint floor agrees across render.go, app.py and both pip pins, and no workflow names one
 	@$(GO) run ./cmd/peart weasyprint-floor-check
 
 .PHONY: image-platform-guard
@@ -2454,7 +2455,13 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	mutate $$f 's|^weasyprint==68.0 |weasyprint==67.9 |'; \
 	red weasyprint-floor-guard "declarations disagree"; restore $$f; green weasyprint-floor-guard; \
 	fi; \
-	verdict weasyprint-floor-guard "the pin moving under both floors"; \
+	verdict weasyprint-floor-guard "the resolved pin moving under both floors"; \
+	if ready weasyprint-floor-guard; then \
+	f=render/requirements.in; save $$f; \
+	mutate $$f 's|^weasyprint==68.0$$|weasyprint==67.9|'; \
+	red weasyprint-floor-guard "render/requirements.in"; restore $$f; green weasyprint-floor-guard; \
+	fi; \
+	verdict weasyprint-floor-guard "the pip source moving under the file it generates"; \
 	if ready weasyprint-floor-guard; then \
 	f=.github/workflows/ci.yml; save $$f; \
 	mutate $$f 's|^      - run: python -m py_compile render/app.py$$|      - run: echo weasyprint 68.0 or newer|'; \

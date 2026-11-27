@@ -18,19 +18,33 @@ import (
 )
 
 // The WeasyPrint floor check asserts that the single version floor ADR 0005 sets is written the same
-// way in the three files that have to agree about it, and that no fourth place judges it with a
-// literal of its own:
+// way in the four files that have to agree about it, and that no fifth place judges it with a literal
+// of its own:
 //
 //  1. internal/report/render.go declares sidecarMinVersion exactly once, read by parsing Go and not
 //     by scanning text, so a declaration commented out is an absence rather than a hit;
 //  2. render/app.py assigns MIN_VERSION exactly once, at module level, to a tuple of two integers;
-//  3. render/requirements.txt pins weasyprint exactly once;
+//  3. render/requirements.in and render/requirements.txt pin weasyprint exactly once each. The .in is
+//     the source pip-compile reads, the .txt the resolved output it writes with hashes, so the .in
+//     decides what the next recompile produces and the .txt decides what the image installs today;
 //  4. no file under .github/workflows/ names WeasyPrint next to a number.
 //
-// The first three values have to be equal. They cannot share a source, since one is Go, one is
-// Python and one is a pip requirement, and render.go's comment used to promise instead that whoever
-// changed the number would change it in all of them together: a wish, with nothing to notice when it
-// was not kept.
+// Neither the count of declarations nor the list of their paths is written down in this file's own
+// output any more, both being derived from what was read: a hand-written three is exactly the way
+// this check came to assert less than it claimed, having been built against a ticket that counted
+// three files when the tree held four.
+//
+// The first four values have to be equal. They cannot share a source, since one is Go, one is Python
+// and two are pip requirements one generated from the other, and render.go's comment used to promise
+// instead that whoever changed the number would change it in all of them together: a wish, with
+// nothing to notice when it was not kept.
+//
+// Reading both pip files rather than only the installed one is what makes the first failure name the
+// file to edit. Editing the .txt by hand to follow a new floor is not silent either way, since the
+// next recompile puts the old pin back and the guard then fails against the two code declarations,
+// but that diagnosis arrives a round late and points at the generated file. It also couples this
+// check to the pip-compile flow on purpose: if the .txt is ever hand written, or the .in stops
+// existing, this fails on an unreadable file, which is the behaviour wanted over counting zero.
 //
 // What the floor buys is the fix for CVE-2025-68616, a url_fetcher SSRF bypass via HTTP redirect, and
 // the defence that actually refuses a downgraded build is app.py's own check_version at sidecar
@@ -54,10 +68,11 @@ import (
 // shape, and zero or several pins are refusals that name the reading which failed, because absence of
 // reading and absence of divergence are opposite facts.
 const (
-	floorRenderGoDefault     = "internal/report/render.go"
-	floorAppPyDefault        = "render/app.py"
-	floorRequirementsDefault = "render/requirements.txt"
-	floorWorkflowsDefault    = ".github/workflows"
+	floorRenderGoDefault       = "internal/report/render.go"
+	floorAppPyDefault          = "render/app.py"
+	floorRequirementsDefault   = "render/requirements.txt"
+	floorRequirementsInDefault = "render/requirements.in"
+	floorWorkflowsDefault      = ".github/workflows"
 	// floorGoConstName is the Go declaration assertion 1 looks for. Finding it by name is what makes
 	// a rename a refusal instead of a silent pass over nothing.
 	floorGoConstName = "sidecarMinVersion"
@@ -109,7 +124,10 @@ func cmdWeasyprintFloorCheck(args []string) int {
 	fs.SetOutput(os.Stderr)
 	renderGo := fs.String("render-go", floorRenderGoDefault, "Go file declaring "+floorGoConstName)
 	appPy := fs.String("app-py", floorAppPyDefault, "sidecar module assigning "+floorPyName)
-	requirements := fs.String("requirements", floorRequirementsDefault, "pip requirements pinning "+floorPackage)
+	requirementsIn := fs.String("requirements-in", floorRequirementsInDefault,
+		"pip-compile source pinning "+floorPackage)
+	requirements := fs.String("requirements", floorRequirementsDefault,
+		"resolved pip requirements pinning "+floorPackage)
 	workflows := fs.String("workflows", floorWorkflowsDefault, "directory of CI workflows that may not name the floor")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -117,17 +135,18 @@ func cmdWeasyprintFloorCheck(args []string) int {
 		}
 		return 2
 	}
-	if err := runWeasyprintFloorCheck(*renderGo, *appPy, *requirements, *workflows, os.Stdout); err != nil {
+	if err := runWeasyprintFloorCheck(*renderGo, *appPy, *requirementsIn, *requirements, *workflows,
+		os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "weasyprint-floor-check: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-// runWeasyprintFloorCheck fails when the three declarations of the floor stop agreeing, when a
-// workflow starts naming a floor of its own, and equally when any of the four cannot be read well
-// enough to say.
-func runWeasyprintFloorCheck(renderGo, appPy, requirements, workflows string, out io.Writer) error {
+// runWeasyprintFloorCheck fails when the four declarations of the floor stop agreeing, when a
+// workflow starts naming a floor of its own, and equally when any of them cannot be read well enough
+// to say.
+func runWeasyprintFloorCheck(renderGo, appPy, requirementsIn, requirements, workflows string, out io.Writer) error {
 	fromGo, err := floorFromGo(renderGo)
 	if err != nil {
 		return err
@@ -136,11 +155,14 @@ func runWeasyprintFloorCheck(renderGo, appPy, requirements, workflows string, ou
 	if err != nil {
 		return err
 	}
-	fromPin, err := floorFromRequirements(requirements)
-	if err != nil {
-		return err
+	declared := []floorValue{fromGo, fromPy}
+	for _, file := range floorPipDeclarations(requirementsIn, requirements) {
+		fromPin, pinErr := floorFromRequirements(file)
+		if pinErr != nil {
+			return pinErr
+		}
+		declared = append(declared, fromPin)
 	}
-	declared := []floorValue{fromGo, fromPy, fromPin}
 	if err := requireOneFloor(declared); err != nil {
 		return err
 	}
@@ -154,22 +176,26 @@ func runWeasyprintFloorCheck(renderGo, appPy, requirements, workflows string, ou
 		for _, mention := range mentions {
 			fmt.Fprintf(&b, "\n  %s", mention)
 		}
-		b.WriteString("\n  A fourth copy of the floor is a copy nothing compares with the other three: the step this " +
-			"replaced judged " + requirements + " against a tuple written in the YAML, so the two could drift and " +
-			"only the YAML's own opinion would be enforced. The floor belongs in the three files this check reads, " +
-			"and the gate is what compares them.")
+		b.WriteString("\n  A copy of the floor outside the files this check reads is a copy nothing compares with " +
+			"them: the step this replaced judged " + requirements + " against a tuple written in the YAML, so the " +
+			"two could drift and only the YAML's own opinion would be enforced. The floor belongs in the four " +
+			"files this check reads, and the gate is what compares them.")
 		return errors.New(b.String())
 	}
 	// Discarded deliberately, as the sibling checks do: a failed write to the gate's own stdout has
 	// no repair available here, and the verdict this check exists to deliver is the exit status.
-	_, _ = fmt.Fprintf(out, "weasyprint-floor-check: the floor is %d.%d in all three declarations (%s, %s, %s), and "+
-		"none of the %d workflow file(s) names one. The refusal that stops a downgraded sidecar is app.py's own "+
+	paths := make([]string, len(declared))
+	for i, value := range declared {
+		paths[i] = value.path
+	}
+	_, _ = fmt.Fprintf(out, "weasyprint-floor-check: the floor is %d.%d in all %d declarations (%s), and none of "+
+		"the %d workflow file(s) names one. The refusal that stops a downgraded sidecar is app.py's own "+
 		"check_version at startup; this says the number it compares against is the number the Go side believes "+
-		"in.\n", fromGo.major, fromGo.minor, renderGo, appPy, requirements, scanned)
+		"in.\n", fromGo.major, fromGo.minor, len(declared), strings.Join(paths, ", "), scanned)
 	return nil
 }
 
-// requireOneFloor reports assertion 1 to 3's agreement, printing every declaration when they differ:
+// requireOneFloor reports assertions 1 to 3's agreement, printing every declaration when they differ:
 // which one is wrong is a decision for whoever reads the failure, and printing only the mismatch
 // would hide that the Dockerfile's interpreter series moved for the same reason.
 func requireOneFloor(declared []floorValue) error {
@@ -184,14 +210,14 @@ func requireOneFloor(declared []floorValue) error {
 		return nil
 	}
 	var b strings.Builder
-	b.WriteString("the WeasyPrint floor is declared three times and the declarations disagree:")
+	fmt.Fprintf(&b, "the WeasyPrint floor is declared %d times and the declarations disagree:", len(declared))
 	for _, value := range declared {
 		fmt.Fprintf(&b, "\n  %s", value)
 	}
 	b.WriteString("\n  The floor exists for CVE-2025-68616, a url_fetcher SSRF bypass via HTTP redirect. The sidecar " +
 		"refuses to start below its own floor, so a Go side that believes in a lower one would accept a build the " +
 		"sidecar would have refused, and a Go side that believes in a higher one would refuse a sidecar that is " +
-		"actually fine. Move all three together, and ADR 0005 is where the number is decided.")
+		"actually fine. Move them together, and ADR 0005 is where the number is decided.")
 	return errors.New(b.String())
 }
 
@@ -323,14 +349,46 @@ func floorFromPython(path string) (floorValue, error) {
 	}
 }
 
-// floorFromRequirements reports assertion 3. Exactly one pin, because a requirements file with two
-// pins of the same distribution installs whichever pip resolves last, and the floor this check
-// compares would be the one that happened to be written first.
-func floorFromRequirements(path string) (floorValue, error) {
-	raw, err := os.ReadFile(path) //nolint:gosec // path is this subcommand's own -requirements flag
+// pipDeclaration is one of assertion 3's two pins together with what its file is for. The role is
+// carried rather than inferred from the path because the same missing pin means two different things,
+// and a refusal that said only "pins no weasyprint" would leave whoever reads it to work out which of
+// the two files to open.
+type pipDeclaration struct {
+	path string
+	// role names the file's part in the pip-compile flow, for the first clause of a refusal.
+	role string
+	// stake says what goes wrong when this particular file's pin is unreadable, which is what tells
+	// the two refusals apart.
+	stake string
+}
+
+// floorPipDeclarations pairs the two pip files with their roles, source before output, which is the
+// direction the generation runs in and therefore the order a reader needs them in.
+func floorPipDeclarations(requirementsIn, requirements string) []pipDeclaration {
+	return []pipDeclaration{
+		{
+			path: requirementsIn,
+			role: "the source pip-compile reads",
+			stake: "this file decides what the next recompile produces, and its own first line says to edit " +
+				"it and never the generated one, so a floor missing here is a floor the next regeneration drops",
+		},
+		{
+			path: requirements,
+			role: "the resolved output pip-compile writes, with hashes",
+			stake: "this file is what the sidecar image installs, so a floor missing here is a floor nothing " +
+				"installs, whatever the source says",
+		},
+	}
+}
+
+// floorFromRequirements reports one half of assertion 3. Exactly one pin, because a requirements file
+// with two pins of the same distribution installs whichever pip resolves last, and the floor this
+// check compares would be the one that happened to be written first.
+func floorFromRequirements(file pipDeclaration) (floorValue, error) {
+	raw, err := os.ReadFile(file.path) //nolint:gosec // path is one of this subcommand's own flags
 	if err != nil {
-		return floorValue{}, fmt.Errorf("cannot read %s, so nothing about the installed version was measured: %w",
-			path, err)
+		return floorValue{}, fmt.Errorf("cannot read %s, %s, so nothing about the pinned version was measured: %w",
+			file.path, file.role, err)
 	}
 	matches := floorPinLine.FindAllStringSubmatch(string(raw), -1)
 	switch len(matches) {
@@ -338,15 +396,14 @@ func floorFromRequirements(path string) (floorValue, error) {
 		major, _ := strconv.Atoi(matches[0][1])
 		minor, _ := strconv.Atoi(matches[0][2])
 		return floorValue{
-			path: path, raw: fmt.Sprintf("%s==%d.%d", floorPackage, major, minor), major: major, minor: minor,
+			path: file.path, raw: fmt.Sprintf("%s==%d.%d", floorPackage, major, minor), major: major, minor: minor,
 		}, nil
 	case 0:
-		return floorValue{}, fmt.Errorf("%s pins no %s at the start of a line, so assertion 3 had nothing to read. "+
-			"The pin is what is actually installed, and the two floors in code are claims about it", path,
-			floorPackage)
+		return floorValue{}, fmt.Errorf("%s pins no %s at the start of a line, so assertion 3 had nothing to read "+
+			"there. That file is %s: %s", file.path, floorPackage, file.role, file.stake)
 	default:
-		return floorValue{}, fmt.Errorf("%s pins %s %d times and this check cannot tell which pin is installed; "+
-			"the pin is one version", path, floorPackage, len(matches))
+		return floorValue{}, fmt.Errorf("%s pins %s %d times and this check cannot tell which pin counts; that "+
+			"file is %s, and the pin is one version", file.path, floorPackage, len(matches), file.role)
 	}
 }
 

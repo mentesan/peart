@@ -13,10 +13,11 @@ import (
 // floorTree is one arrangement of the four things the check reads. An empty field means "write the
 // agreeing default", so each case names only what it changes.
 type floorTree struct {
-	renderGo     string
-	appPy        string
-	requirements string
-	workflow     string
+	renderGo       string
+	appPy          string
+	requirementsIn string
+	requirements   string
+	workflow       string
 	// noWorkflow writes no workflow file at all, which is the one case where the default cannot be
 	// expressed by content.
 	noWorkflow bool
@@ -41,6 +42,9 @@ weasyprint==68.0 \
 pydyf==0.11.0
     # via weasyprint
 `
+	floorPinInAgreeing = `# Source for requirements.txt. Edit this file, never requirements.txt directly.
+weasyprint==68.0
+`
 	floorWorkflowClean = `name: CI
 jobs:
   render:
@@ -50,8 +54,8 @@ jobs:
 `
 )
 
-// writeFloorTree lays the case out on disk and returns the four paths the check takes.
-func writeFloorTree(t *testing.T, tree floorTree) (string, string, string, string) {
+// writeFloorTree lays the case out on disk and returns the five paths the check takes.
+func writeFloorTree(t *testing.T, tree floorTree) (string, string, string, string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	workflows := filepath.Join(dir, "workflows")
@@ -70,6 +74,7 @@ func writeFloorTree(t *testing.T, tree floorTree) (string, string, string, strin
 	}
 	renderGo := write("render.go", tree.renderGo, floorGoAgreeing)
 	appPy := write("app.py", tree.appPy, floorPyAgreeing)
+	requirementsIn := write("requirements.in", tree.requirementsIn, floorPinInAgreeing)
 	requirements := write("requirements.txt", tree.requirements, floorPinAgreeing)
 	if !tree.noWorkflow {
 		content := tree.workflow
@@ -80,13 +85,13 @@ func writeFloorTree(t *testing.T, tree floorTree) (string, string, string, strin
 			t.Fatalf("write workflow: %v", err)
 		}
 	}
-	return renderGo, appPy, requirements, workflows
+	return renderGo, appPy, requirementsIn, requirements, workflows
 }
 
-func TestRunWeasyprintFloorCheckAcceptsThreeAgreeingDeclarations(t *testing.T) {
-	renderGo, appPy, requirements, workflows := writeFloorTree(t, floorTree{})
+func TestRunWeasyprintFloorCheckAcceptsFourAgreeingDeclarations(t *testing.T) {
+	renderGo, appPy, requirementsIn, requirements, workflows := writeFloorTree(t, floorTree{})
 	var out strings.Builder
-	if err := runWeasyprintFloorCheck(renderGo, appPy, requirements, workflows, &out); err != nil {
+	if err := runWeasyprintFloorCheck(renderGo, appPy, requirementsIn, requirements, workflows, &out); err != nil {
 		t.Fatalf("runWeasyprintFloorCheck on an agreeing tree: %v", err)
 	}
 	if !strings.Contains(out.String(), "68.0") {
@@ -156,14 +161,29 @@ func TestRunWeasyprintFloorCheckRefusals(t *testing.T) {
 			want: "assigns MIN_VERSION 2 times at module level",
 		},
 		{
-			name: "the pin is gone",
+			name: "the resolved pin is gone",
 			tree: floorTree{requirements: "pydyf==0.11.0\n    # via weasyprint\n"},
-			want: "pins no weasyprint",
+			want: "a floor missing here is a floor nothing installs",
 		},
 		{
-			name: "the distribution is pinned twice",
+			name: "the source pin is gone",
+			tree: floorTree{requirementsIn: "# nothing pinned here any more\n"},
+			want: "a floor missing here is a floor the next regeneration drops",
+		},
+		{
+			name: "the source pins the distribution twice",
+			tree: floorTree{requirementsIn: floorPinInAgreeing + "weasyprint==68.1\n"},
+			want: "that file is the source pip-compile reads",
+		},
+		{
+			name: "the source floor moved under the resolved one",
+			tree: floorTree{requirementsIn: strings.Replace(floorPinInAgreeing, "68.0", "67.9", 1)},
+			want: "declarations disagree",
+		},
+		{
+			name: "the resolved file is pinned twice",
 			tree: floorTree{requirements: floorPinAgreeing + "weasyprint==68.1\n"},
-			want: "pins weasyprint 2 times",
+			want: "that file is the resolved output pip-compile writes",
 		},
 		{
 			name: "a workflow names the product next to a number",
@@ -184,8 +204,8 @@ func TestRunWeasyprintFloorCheckRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			renderGo, appPy, requirements, workflows := writeFloorTree(t, tc.tree)
-			err := runWeasyprintFloorCheck(renderGo, appPy, requirements, workflows, io.Discard)
+			renderGo, appPy, requirementsIn, requirements, workflows := writeFloorTree(t, tc.tree)
+			err := runWeasyprintFloorCheck(renderGo, appPy, requirementsIn, requirements, workflows, io.Discard)
 			if err == nil {
 				t.Fatalf("runWeasyprintFloorCheck accepted the tree, want a refusal saying %q", tc.want)
 			}
@@ -201,8 +221,8 @@ func TestRunWeasyprintFloorCheckRefusals(t *testing.T) {
 // a workflow that says nothing about WeasyPrint is not a floor.
 func TestRunWeasyprintFloorCheckLeavesAnUnrelatedTupleAlone(t *testing.T) {
 	tree := floorTree{workflow: floorWorkflowClean + "      - run: python -c 'print((3, 12))'\n"}
-	renderGo, appPy, requirements, workflows := writeFloorTree(t, tree)
-	if err := runWeasyprintFloorCheck(renderGo, appPy, requirements, workflows, io.Discard); err != nil {
+	renderGo, appPy, requirementsIn, requirements, workflows := writeFloorTree(t, tree)
+	if err := runWeasyprintFloorCheck(renderGo, appPy, requirementsIn, requirements, workflows, io.Discard); err != nil {
 		t.Fatalf("a tuple in a workflow that never names WeasyPrint was treated as a floor: %v", err)
 	}
 }

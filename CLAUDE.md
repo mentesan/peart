@@ -427,16 +427,23 @@ extraível mecanicamente de qualquer forma.
   na máquina: isso já reprova o portão em voz alta no `render-python-check`, e exigi-lo aqui poria uma
   dependência de Python dentro do `check-go`, cuja definição inteira é precisar só do toolchain Go,
   do `golangci-lint` e do `gitleaks`.
-- `weasyprint-floor-guard`: o piso de versão do WeasyPrint concorda entre as três declarações que
+- `weasyprint-floor-guard`: o piso de versão do WeasyPrint concorda entre as quatro declarações que
   precisam concordar, a constante `sidecarMinVersion` de `internal/report/render.go`, o `MIN_VERSION`
-  de `render/app.py` e o pino de `render/requirements.txt`, e nenhum arquivo sob `.github/workflows/`
-  nomeia um piso próprio. A primeira é lida por parse de Go e não por varredura, e o caso que separa
-  as duas é a constante comentada: o texto continua no arquivo e a declaração não, e só uma das duas
-  leituras percebe. Nasceu de um comentário que prometia o que nenhum mecanismo cumpria, "if this
-  number ever changes, it changes in both places together", que é desejo e não aferição. A quarta
-  asserção é a única por texto, e é sólida porque proíbe a menção em vez de exigi-la: o passo que ela
-  substituiu julgava o pino contra um `(68, 0)` escrito no YAML, quarta cópia que nada comparava com
-  as outras três. O ADR 0005 fica fora, e os dois comentários continuam nomeando ele: o piso é prosa
+  de `render/app.py` e os dois pinos de pip, e nenhum arquivo sob `.github/workflows/` nomeia um piso
+  próprio. Os dois pinos são `render/requirements.in`, que é a entrada que o `pip-compile` lê e cuja
+  primeira linha manda editar ele e nunca o gerado, e `render/requirements.txt`, que é a saída
+  resolvida com hashes e o que a imagem do sidecar instala. Os dois são lidos porque a relação entre
+  eles é de geração: o `.in` decide o que a próxima recompilação produz e o `.txt` decide o que se
+  instala hoje, então ler só o segundo diagnostica o arquivo gerado quando quem precisa de conserto é
+  a fonte. Nasceu com três e não com quatro, por um ticket que contou três arquivos numa árvore que
+  tinha quatro, e por isso nem a contagem nem a lista de caminhos é escrita à mão na saída da guarda:
+  as duas saem do que foi lido.
+  A primeira asserção é lida por parse de Go e não por varredura, e o caso que separa as duas é a
+  constante comentada: o texto continua no arquivo e a declaração não, e só uma das duas leituras
+  percebe. Nasceu de um comentário que prometia o que nenhum mecanismo cumpria, "if this number ever
+  changes, it changes in both places together", que é desejo e não aferição. A última asserção é a
+  única por texto, e é sólida porque proíbe a menção em vez de exigi-la: o passo que ela substituiu
+  julgava o pino contra um `(68, 0)` escrito no YAML, cópia que nada comparava com as outras. O ADR 0005 fica fora, e os dois comentários continuam nomeando ele: o piso é prosa
   lá, prosa escreve número de muitas formas, e aferir prosa pediria ou varredura, que acharia o
   número da CVE, ou um parser de prosa. A defesa que de fato recusa um sidecar rebaixado é o
   `check_version` do próprio `app.py`, que sai em vez de servir, e ela vale o que valer a
