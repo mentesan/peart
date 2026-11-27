@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1476,6 +1476,15 @@ ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow
 job-ceiling-guard: ## Every CI job declares a ceiling, and one pass through its steps fits inside it
 	@$(GO) run ./cmd/peart job-ceiling-check
 
+.PHONY: weasyprint-floor-guard
+# A program and not a recipe, and assertion 1 is the whole reason: the Go side is read by parsing Go,
+# because a constant commented out leaves the text in the file and the declaration gone, and no
+# `grep` tells those two apart. The other three readings would fit in shell, and they stay beside it
+# rather than in a second language, since one agreement split across two implementations is how the
+# four copies of this number got out of step to begin with.
+weasyprint-floor-guard: ## The WeasyPrint floor agrees across render.go, app.py and the pin, and no workflow names one
+	@$(GO) run ./cmd/peart weasyprint-floor-check
+
 .PHONY: image-platform-guard
 # A program and not a recipe, and the stage decides it rather than preference: judging the three
 # assertions needs the file split into stages, each instruction's backslash continuations joined, and
@@ -2418,6 +2427,40 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "no longer declares SupplementaryGroups=peart-work"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "a unit drops the shared group"; \
+	if ready weasyprint-floor-guard; then \
+	f=internal/report/render.go; save $$f; g=internal/report/doc.go; save $$g; \
+	mutate $$f 's|^const sidecarMinVersion = "68.0"$$|// const sidecarMinVersion = "68.0"|'; \
+	printf '\nconst sidecarMinVersion = "68.0"\n' >> $$g; \
+	red weasyprint-floor-guard "declares no const sidecarMinVersion"; \
+	restore $$f; restore $$g; green weasyprint-floor-guard; \
+	fi; \
+	verdict weasyprint-floor-guard "the Go declaration commented out, its text left in place"; \
+	if ready weasyprint-floor-guard; then \
+	rm -rf render/__pycache__; f=render/app.py; save $$f; \
+	mutate $$f 's|^MIN_VERSION = (68, 0)$$|# MIN_VERSION = (68, 0)|'; \
+	red weasyprint-floor-guard "no module-level assignment of MIN_VERSION"; \
+	restore $$f; rm -rf render/__pycache__; green weasyprint-floor-guard; \
+	fi; \
+	verdict weasyprint-floor-guard "the sidecar's own assignment commented out"; \
+	if ready weasyprint-floor-guard; then \
+	rm -rf render/__pycache__; f=render/app.py; save $$f; \
+	mutate $$f 's|^MIN_VERSION = (68, 0)$$|MIN_VERSION = (67, 0)|'; \
+	red weasyprint-floor-guard "declarations disagree"; \
+	restore $$f; rm -rf render/__pycache__; green weasyprint-floor-guard; \
+	fi; \
+	verdict weasyprint-floor-guard "the sidecar's floor moving under the Go one"; \
+	if ready weasyprint-floor-guard; then \
+	f=render/requirements.txt; save $$f; \
+	mutate $$f 's|^weasyprint==68.0 |weasyprint==67.9 |'; \
+	red weasyprint-floor-guard "declarations disagree"; restore $$f; green weasyprint-floor-guard; \
+	fi; \
+	verdict weasyprint-floor-guard "the pin moving under both floors"; \
+	if ready weasyprint-floor-guard; then \
+	f=.github/workflows/ci.yml; save $$f; \
+	mutate $$f 's|^      - run: python -m py_compile render/app.py$$|      - run: echo weasyprint 68.0 or newer|'; \
+	red weasyprint-floor-guard "names WeasyPrint next to a number"; restore $$f; green weasyprint-floor-guard; \
+	fi; \
+	verdict weasyprint-floor-guard "a workflow naming a floor of its own again"; \
 	if ready image-platform-guard; then \
 	f=Dockerfile; save $$f; \
 	mutate $$f '/^ARG TARGETOS TARGETARCH$$/d'; \

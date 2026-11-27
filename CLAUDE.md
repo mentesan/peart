@@ -427,6 +427,21 @@ extraível mecanicamente de qualquer forma.
   na máquina: isso já reprova o portão em voz alta no `render-python-check`, e exigi-lo aqui poria uma
   dependência de Python dentro do `check-go`, cuja definição inteira é precisar só do toolchain Go,
   do `golangci-lint` e do `gitleaks`.
+- `weasyprint-floor-guard`: o piso de versão do WeasyPrint concorda entre as três declarações que
+  precisam concordar, a constante `sidecarMinVersion` de `internal/report/render.go`, o `MIN_VERSION`
+  de `render/app.py` e o pino de `render/requirements.txt`, e nenhum arquivo sob `.github/workflows/`
+  nomeia um piso próprio. A primeira é lida por parse de Go e não por varredura, e o caso que separa
+  as duas é a constante comentada: o texto continua no arquivo e a declaração não, e só uma das duas
+  leituras percebe. Nasceu de um comentário que prometia o que nenhum mecanismo cumpria, "if this
+  number ever changes, it changes in both places together", que é desejo e não aferição. A quarta
+  asserção é a única por texto, e é sólida porque proíbe a menção em vez de exigi-la: o passo que ela
+  substituiu julgava o pino contra um `(68, 0)` escrito no YAML, quarta cópia que nada comparava com
+  as outras três. O ADR 0005 fica fora, e os dois comentários continuam nomeando ele: o piso é prosa
+  lá, prosa escreve número de muitas formas, e aferir prosa pediria ou varredura, que acharia o
+  número da CVE, ou um parser de prosa. A defesa que de fato recusa um sidecar rebaixado é o
+  `check_version` do próprio `app.py`, que sai em vez de servir, e ela vale o que valer a
+  concordância entre o piso que ele compara e o piso em que o lado Go acredita, que é o que esta
+  guarda afere.
 - `image-platform-guard`: o `Dockerfile` da raiz compila na plataforma de build e escolhe o alvo por
   variável, em quatro asserções: o `FROM` do estágio de build carrega `--platform=$BUILDPLATFORM`;
   aquele estágio declara `TARGETOS` e `TARGETARCH` como `ARG` e sem valor; todo `go build` dele tira

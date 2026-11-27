@@ -27,8 +27,11 @@ import (
 
 // sidecarMinVersion is the WeasyPrint version floor ADR 0005 sets, identical to render/app.py's own
 // MIN_VERSION: the fix for CVE-2025-68616, a url_fetcher SSRF bypass via HTTP redirect, landed in
-// 68.0. The two copies cannot share a source, since one is Python and one is Go, so both name the
-// ADR in a comment instead: if this number ever changes, it changes in both places together.
+// 68.0. The two copies cannot share a source, since one is Python and one is Go, and what keeps them
+// equal is measurement and not intent: weasyprint-floor-guard reads this declaration, app.py's
+// assignment and render/requirements.txt's pin, and fails when the three disagree. Both comments
+// still name the ADR, because the ADR is where the number is decided and the guard deliberately does
+// not read prose.
 const sidecarMinVersion = "68.0"
 
 // Asset is one evidence image a render job stages into its own job directory before invoking the
@@ -123,9 +126,17 @@ type healthResponse struct {
 // fatal: a sidecar not yet reachable must not refuse every other route this process serves); Render
 // calls it again itself, lazily, the first time a real generation is attempted while unverified, so
 // a sidecar that came up after the process did still recovers on its own rather than needing a
-// restart. Either caller's own result is what Render checks -- a Client no caller ever verified, or
-// whose sidecar was downgraded after it last succeeded, still refuses to render instead of quietly
-// trusting a build nobody confirmed.
+// restart. Either caller's own result is what Render checks, so a Client no caller ever verified
+// refuses to render instead of quietly trusting a build nobody confirmed.
+//
+// It is once per process and not once per render: render only calls this while c.verified is false,
+// so a sidecar downgraded after a success keeps rendering as far as this check is concerned. What
+// covers that is the other half of the defence, render/app.py's own check_version at startup, which
+// exits rather than serve below MIN_VERSION, so a downgraded build does not come back up at all.
+// Paying an HTTP round trip per render to re-ask would buy nothing that boot does not already
+// refuse. The trade rests on two things staying true: that the sidecar keeps refusing its own boot,
+// which is a decision to revisit here if it ever changes, and that the two floors agree, which
+// weasyprint-floor-guard measures.
 func (c *Client) CheckVersion(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

@@ -703,17 +703,6 @@ jobs:
         # py_compile above is kept rather than subsumed: it says the file parses even when the venv
         # cannot be built, and it is the one thing that still runs if pip is unreachable.
         run: make check-render
-      - name: Minimum WeasyPrint version is pinned
-        # ADR 0005: 68.0 or newer, because of CVE-2025-68616. Also verified at runtime.
-        run: |
-          python - <<'PY'
-          import re, sys
-          text = open('render/requirements.txt').read()
-          m = re.search(r'^weasyprint==(\d+)\.(\d+)', text, re.M)
-          if not m or (int(m.group(1)), int(m.group(2))) < (68, 0):
-              print('weasyprint must be pinned to 68.0 or newer'); sys.exit(1)
-          print('pinned at', m.group(0))
-          PY
 
   deploy-artifacts:
     name: Deploy artifacts keep their controls

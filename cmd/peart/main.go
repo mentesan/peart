@@ -113,6 +113,10 @@ var commands = []command{
 		kindChecking, cmdImagePlatformCheck,
 	},
 	{
+		"weasyprint-floor-check", "Check the WeasyPrint floor agrees across the three files that declare it",
+		kindChecking, cmdWeasyprintFloorCheck,
+	},
+	{
 		"route-authz-check", "Check every route's declared authorization against the reviewed baseline",
 		kindChecking, cmdRouteAuthzCheck,
 	},
