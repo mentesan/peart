@@ -32,15 +32,30 @@ const mappingChipCodesExpr = `(() => {
 		.map((b) => b.textContent.trim());
 })()`
 
-// mappingCardEmptyExpr answers whether that same card is showing its own "no mappings" sentence.
-// Asked separately from the chip count because zero chips is also what a card that has not rendered
-// yet reports, and this test has to tell "empty" from "not there".
+// mappingCardEmptyExpr answers whether the Mappings half of that same card is showing its own "no
+// mappings" sentence. Asked separately from the chip count because zero chips is also what a card
+// that has not rendered yet reports, and this test has to tell "empty" from "not there".
+//
+// The half matters because the card has two of them. .peart-card-empty is the house's general class
+// for an empty-state paragraph, and renderComplianceSection draws one of its own inside this same
+// <section> whenever the finding derives no compliance control -- in either of its two branches, "no
+// crosswalk match" and "no controls" (web/js/components/finding-rail.js). Unscoped, this field
+// answered for whichever half happened to be empty: task THE-CARD-READING-WAITS-FOR-THE-CARD
+// measured a card holding another finding's seven codes reporting empty=true, and left the
+// assertion that trusted it standing until this one.
+//
+// The one fact about the template the scope rests on: both paragraphs the Mappings half can draw --
+// "no mappings", and the "not while creating" note over the curation form -- are rendered straight
+// into .peart-card-body, while the compliance half's lives inside the .peart-compliance-section div
+// that function wraps its own output in. If the Mappings half ever gains a wrapper of its own, this
+// stops finding its sentence, and TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique goes red
+// naming it rather than this drifting quietly.
 const mappingCardEmptyExpr = `(() => {
 	const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
 	if (!card) return null;
 	return {
 		present: true,
-		empty: !!card.querySelector(".peart-card-empty"),
+		empty: !!card.querySelector(".peart-card-body > .peart-card-empty"),
 		chips: card.querySelectorAll(".peart-finding-mapping-chip").length,
 	};
 })()`
@@ -203,12 +218,11 @@ func waitChipCodes(want []string, got *[]string) chromedp.Action {
 // signal the emptied card already satisfies, and the switch empties the card.
 //
 // Chips and not "chips or the card's own empty sentence", although the two findings read here do have
-// mappings and so could not legitimately be empty: mappingCardEmptyExpr's empty is any
-// .peart-card-empty inside the card, and the compliance section renders one of its own whenever it has
-// no controls (finding-rail.js renderComplianceSection). Measured, as the mutation evidence for this
-// task records: held, the card reports empty=true with another finding's seven codes on screen.
-// Accepting it here would let a wait for this finding's classification be satisfied by the
-// neighbouring section's placeholder.
+// mappings and so could not legitimately be empty. When this was written, mappingCardEmptyExpr's empty
+// answered for either half of the card, so accepting it would have let a wait for this finding's
+// classification be satisfied by the compliance half's placeholder; task
+// THE-EMPTY-SENTENCE-BELONGS-TO-ONE-HALF scoped that field to the Mappings half. The wait stays on
+// chips regardless, because chips are the state the assertion reads.
 //
 // Through WaitFor, so that a card which never draws them gives up naming what it saw -- both halves
 // of the card's state, so that "no card", "showing a placeholder" and "drew the wrong thing" read
@@ -383,6 +397,9 @@ func TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique(t *testing.T) {
 		t.Errorf("a finding covering no technique shows %d mapping chips, want none -- they belong to "+
 			"the finding opened before it (%v)", card.Chips, sortedCodes(afterTechniqueFinding))
 	}
+	// "Its own" is the Mappings half's, which is what mappingCardEmptyExpr now answers for: before task
+	// THE-EMPTY-SENTENCE-BELONGS-TO-ONE-HALF this same line was satisfied by the compliance half's
+	// placeholder, so it said "its own" and measured "some empty sentence somewhere in this card".
 	if !card.Empty {
 		t.Error("the Mappings card is not showing its own empty sentence for a finding that has no mappings")
 	}
@@ -647,5 +664,111 @@ func TestFindingMappingExcludeAndRestoreOverBrowser(t *testing.T) {
 	if got := sortedCodes(afterRestoreReload); !sameCodes(got, sortedCodes(before)) {
 		t.Errorf("after restoring and reloading, the list shows %v, want the original %v -- restoring has "+
 			"to be as durable as excluding", got, sortedCodes(before))
+	}
+}
+
+// TestMappingCardEmptySentenceBelongsToTheMappingsHalf is what mappingCardEmptyExpr's empty field
+// means, on the one card in this front-end whose <section> holds two halves that can each be empty
+// on their own.
+//
+// The state asserted is the one the unscoped field got wrong: the Mappings half showing a chip while
+// the compliance half shows its own "no controls" paragraph. Task
+// THE-CARD-READING-WAITS-FOR-THE-CARD measured that as empty=true on a card carrying another
+// finding's seven codes, which is how an assertion reading "its own empty sentence" came to be
+// satisfied by the neighbouring half.
+//
+// The other direction -- a finding with no mappings at all answering empty=true -- is
+// TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique's own last assertion, above, and is not
+// repeated here.
+func TestMappingCardEmptySentenceBelongsToTheMappingsHalf(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingFixture(t, app)
+	ctx := context.Background()
+
+	// A CWE no crosswalk carries: the chip exists and derives no control, which is the combination
+	// this test needs. Checked against the store below rather than trusted, because a crosswalk that
+	// one day names it would turn this case into the one it exists to tell apart.
+	const unmatchedCWE = "CWE-999999"
+
+	assets, err := app.Store.ListAssets(ctx, fx.engagementID)
+	if err != nil {
+		t.Fatalf("ListAssets: %v", err)
+	}
+	if len(assets) == 0 {
+		t.Fatal("the fixture engagement has no asset to hang a finding on")
+	}
+	withChip, err := app.Store.CreateFinding(ctx, fx.engagementID, store.FindingInput{
+		AssetID: assets[0].ID, Title: "Achado com chip e sem controle", Severity: domain.SeverityLow,
+	}, &app.Demo.Admin.UserID)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	if _, err := app.Store.SetFindingMappings(ctx, fx.engagementID, withChip.ID,
+		[]domain.FindingMapping{{Taxonomy: "cwe", Code: unmatchedCWE, Label: "Sem travessia"}}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+
+	// Both preconditions read from the store the two routes themselves call, so the reading below
+	// cannot be green over a card that could not have shown what it is asked about.
+	union, err := app.Store.FindingMappingUnion(ctx, fx.engagementID, withChip.ID)
+	if err != nil {
+		t.Fatalf("FindingMappingUnion: %v", err)
+	}
+	if len(union) == 0 {
+		t.Fatal("the finding carries no mapping: with nothing in the Mappings half, empty=true would be " +
+			"the right answer and this case could not tell the halves apart")
+	}
+	controls, err := app.Store.ComposedNISTControls(ctx, fx.engagementID, withChip.ID)
+	if err != nil {
+		t.Fatalf("ComposedNISTControls: %v", err)
+	}
+	if len(controls) != 0 {
+		t.Fatalf("%s now derives %d compliance control(s): this case needs the compliance half empty while "+
+			"the Mappings half has a chip, and a crosswalk has started matching that code", unmatchedCWE,
+			len(controls))
+	}
+
+	bctx, cancel := newBrowserContext(ctx)
+	defer cancel()
+	bctx, cancel = context.WithTimeout(bctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(bctx, t)
+
+	var card *mappingCardState
+	if err := browserrun.Run(bctx,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		openFindingForEditing(t, app, withChip.ID),
+		waitMappingChipsDrawn(withChip.ID),
+		// The confounder has to be on screen before the reading, or a green here would only mean the
+		// compliance half had not rendered yet -- which is the state this test exists to be read
+		// against. Waited for as a precondition and never as the asserted state: what is asserted is
+		// the Mappings half's own answer.
+		WaitFor("the compliance half to be showing its own empty-state paragraph", `(() => {
+			const section = document.querySelector(".peart-finding-form .peart-compliance-section");
+			const empty = section?.querySelector(".peart-card-empty");
+			return { done: !!empty, seen: { section: !!section, text: empty?.textContent.trim() ?? null } };
+		})()`),
+		chromedp.Evaluate(mappingCardEmptyExpr, &card),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if card == nil || !card.Present {
+		t.Fatal("no Mappings card on the finding this test built")
+	}
+	if card.Chips == 0 {
+		t.Fatal("the card drew no chip: the store says the finding has one, so this reading cannot tell " +
+			"the halves apart")
+	}
+	if card.Empty {
+		t.Errorf("the card reports its Mappings half empty while drawing %d chip(s): the empty sentence it "+
+			"found belongs to the compliance half, which has no control to show for %s", card.Chips,
+			unmatchedCWE)
 	}
 }
