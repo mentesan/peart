@@ -207,6 +207,69 @@ func TestPurgeEngagementDeletesThroughGeneratedReportRevisionRestrict(t *testing
 	}
 }
 
+// TestPurgeEngagementLeavesNoRowCarryingTheEngagementKey is the assertion PurgeEngagement's own
+// account of data_key_enc had been going without. Cryptographic destruction is the strongest thing
+// docs/security.md section 10 claims of the purge, and it is the one claim every other assertion in
+// this file would still hold under: a purge that committed while leaving the wrapped key on a
+// surviving row empties no table and fails no lookup here.
+//
+// The key is provisioned lazily, on the first CreateEvidence, so the test earns its precondition
+// before asserting the postcondition: it reads the wrapped key out of the row while the engagement
+// still exists, and only then purges. Both questions are then asked, because they fail apart: a row
+// that survived with the column blanked would answer the first one the way a destroyed row does,
+// and the claim is that the key goes with the row rather than being cleared beside it.
+//
+// Naming the column in SQL is the point and not a leak of the implementation into the test. There is
+// no schema invariant in this package asserting that name, and this test breaking on a rename is the
+// behaviour wanted: whoever renames the column has to come here and say what the new name is.
+func TestPurgeEngagementLeavesNoRowCarryingTheEngagementKey(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	master := mustGenerateMaster(t)
+	root := t.TempDir()
+
+	if _, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestPNG(t, 4, 4), "a.png", "", nil, master, root); err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+	var wrapped []byte
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT data_key_enc FROM engagement WHERE id = ?`, e.ID).Scan(&wrapped); err != nil {
+		t.Fatalf("read data_key_enc before the purge: %v", err)
+	}
+	if len(wrapped) == 0 {
+		t.Fatal("test setup broken: data_key_enc is empty before the purge, so its absence afterwards proves nothing")
+	}
+
+	if _, err := s.PurgeEngagement(ctx, e.ID, e.Code, "admin1", PurgeOptions{EvidenceRoot: root}); err != nil {
+		t.Fatalf("PurgeEngagement: %v", err)
+	}
+
+	var carrying int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM engagement WHERE id = ? AND data_key_enc IS NOT NULL`, e.ID,
+	).Scan(&carrying); err != nil {
+		t.Fatalf("count rows still carrying data_key_enc: %v", err)
+	}
+	if carrying != 0 {
+		t.Errorf("%d row(s) still carry data_key_enc for the purged engagement, want 0: the material the "+
+			"engagement's evidence was encrypted to survived the purge", carrying)
+	}
+
+	var surviving int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM engagement WHERE id = ?`, e.ID).Scan(&surviving); err != nil {
+		t.Fatalf("count the purged engagement's own row: %v", err)
+	}
+	if surviving != 0 {
+		t.Errorf("the purged engagement's row survives (%d row(s)), so whatever happened to data_key_enc, it was "+
+			"not destroyed with the row this purge is supposed to remove", surviving)
+	}
+}
+
 func TestPurgeEngagementRefusesWrongConfirmationCode(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
