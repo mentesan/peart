@@ -167,6 +167,13 @@ docker compose exec peart export-key -key /etc/peart/master.key -confirm
 
 Perdê-la significa perder todas as evidências, sem recuperação.
 
+Rotação de chave está fora da v1. Nenhum comando rotaciona a identidade mestra nem a identidade de um
+engajamento: rotacionar exigiria decifrar e recifrar todo o material já cifrado para a chave antiga, e
+esse caminho não está implementado. A consequência operacional é que uma chave exposta não se troca, o
+material cifrado para ela segue legível por quem tenha a cópia, e a única operação que o PEART oferece
+sobre a chave de um engajamento é destruí-la, pelo expurgo por retenção, o que torna aquele material
+ilegível para todos, inclusive para a consultoria.
+
 ## Segurança
 
 O PEART armazena a lista consolidada de vulnerabilidades ainda não corrigidas dos clientes de uma
