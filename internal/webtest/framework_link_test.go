@@ -23,7 +23,14 @@ import (
 // excluded deliberately: it fills a different table and answering it says nothing about the list.
 //
 // Counted from the Go side rather than asked of the page, because the page cannot report a request
-// that never came back, and "started but never finished" is one of the outcomes to tell apart.
+// that never came back at all. What these two numbers cannot do is say that a read is in flight now,
+// and the failure below used to claim exactly that (task THE-FLIGHT-COUNT-SAYS-WHAT-IT-CAN-KNOW).
+// They are fed by CDP events arriving in this process: nothing orders a loadingFinished for a
+// response the browser already delivered against the reply to the Evaluate that reads the page, and
+// chromedp hands events to listeners on its own goroutine, so the write below can trail a read taken
+// after it. EventLoadingFinished is also not emitted for every request. So started > finished bounds
+// how many reads had not been seen to finish by the moment they were read, and states nothing about
+// the page's own condition.
 type frameworkListReads struct {
 	mu       sync.Mutex
 	started  map[network.RequestID]bool
@@ -193,8 +200,11 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 			" the name was %t in the element and %t in the rows.\n"+
 			"GET /frameworks (the list read, bundled excluded): %d started, %d finished.\n"+
 			"Reading those two together: in the element but not in the rows means the answer arrived"+
-			" and something replaced it; absent from both means it never arrived; started > finished"+
-			" means one was still in flight.\n%s",
+			" and something replaced it; absent from both means it never arrived.\n"+
+			"The counters are a bound and not a state: started > finished reads either as a read still"+
+			" in flight or as one the browser already answered and this process had not yet been told"+
+			" about, and nothing here tells the two apart. What settles it is _items.length above, which"+
+			" is only ever assigned after a list read completes.\n%s",
 			listState.Status, listState.Items, listState.Rows, listState.InElement, listState.InRows,
 			started, finished, frameworkListHTML)
 	}
