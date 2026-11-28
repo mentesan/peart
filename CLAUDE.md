@@ -202,6 +202,32 @@ deveria proteger. O vetor real é o backup em nível de sistema de arquivos, nã
 recusar no boot um `master_key_path` igual a, ou contido em, qualquer diretório de dados
 configurado — verificado uma vez na inicialização, não em tempo de uso.
 
+**Estado de carga de lista é sobre ausência de dado, nunca sobre existência de requisição.** Lista que
+já tem itens continua mostrando os itens enquanto a próxima resposta não chega, e troca o conteúdo só
+quando ele muda. O indicador de carga de largura inteira fica reservado para quando não há nada a
+mostrar; a revalidação sinaliza ao lado do conteúdo (`aria-busy` na tabela) ou não sinaliza. A forma
+errada custa duas coisas de uma vez: quem lê vê um piscar, e quem testa vê o conteúdo que acabou de
+esperar desaparecer, porque `this._status = "loading"` é a primeira linha síncrona de todo `_load` e a
+janela dura uma ida e volta de rede inteira. Foi o vermelho de 27/11 no
+`TestImportAndLinkFrameworkOverBrowser`, cuja causa medida é a leitura do `connectedCallback` do
+`framework-list.js` chegando por último, enfileirada atrás de `listBundledCatalogues()`, sobre uma
+tabela que já mostrava o catálogo importado. E a tentação óbvia ali, adiantar a leitura de lista para
+antes das outras, é armadilha própria e foi medida como tal: `_isAdmin` condiciona o formulário de
+import e toda ação de administrador do mesmo elemento, então a tabela adiantada renderiza antes de a
+sessão responder e um administrador clica numa lista cujos botões ainda não existem. Ordem de leitura
+no `connectedCallback` só muda com a medição das duas direções na mão.
+
+Isto é direção, não descrição da árvore. Dezoito componentes de `web/js/components/` escrevem
+`_status = "loading"`, e dois seguem a regra: o `findings-list.js`, que já nasceu assim, condicionando
+o indicador a `_items.length === 0`, e o `framework-list.js`, pela task
+THE-LIST-KEEPS-WHAT-IT-HAS-WHILE-IT-REVALIDATES. Os dezesseis restantes não foram convertidos, e sete
+deles têm teste de navegador na forma em que o defeito morde, espera conteúdo e depois lê aquele
+conteúdo numa avaliação separada: `client-list`, `library-list`, `engagement-detail`,
+`portfolio-dashboard`, `cockpit`, `finding-editor` e `user-list`. Converter um é tarefa própria, e a
+forma do teste está em `internal/webtest/framework_list_revalidation_test.go`: segurar a leitura de
+lista transforma a janela de uma ida e volta no teste inteiro, de modo que a asserção dentro dela não
+passa por chegar tarde.
+
 ## Protocolo de tarefa
 
 O desenvolvimento segue um ticket por vez, num ramo por ticket a partir de `main`, sem push: o merge

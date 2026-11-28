@@ -245,6 +245,16 @@ export class PeartFrameworkList extends BaseElement {
       // failed GET /frameworks/bundled just leaves the bundled section empty; the file upload form
       // below still works on its own.
     }
+    // The list read stays behind both reads above, and that order is load-bearing rather than
+    // incidental: _isAdmin gates the import form and every admin-only action in this element, so a
+    // table rendered before the session answered is a table an administrator can click before their
+    // own buttons exist. Measured, by holding the second GET /auth/session while letting i18n's
+    // own through: moved ahead of the session read, this element renders two rows with
+    // _isAdmin false, and TestDeleteFrameworkButtonVisibilityOverBrowser loses its Delete button
+    // under contention. The read that does not belong on this path is the bundled catalogue one;
+    // taking it off is its own task (task THE-LIST-KEEPS-WHAT-IT-HAS-WHILE-IT-REVALIDATES, which
+    // measured the inversion this ordering can still produce and left it named rather than traded
+    // for a worse one).
     this._load();
   }
 
@@ -265,6 +275,25 @@ export class PeartFrameworkList extends BaseElement {
     } finally {
       this._importingBundledKey = "";
     }
+  }
+
+  /** True while a list read is in flight with nothing on screen to keep, which is the one case a
+   * full-width loading indicator is the right thing to show. A list's loading state is about the
+   * absence of data, never about the existence of a request (CLAUDE.md, "Estado de carga de lista").
+   * @returns {boolean} */
+  get _loadingWithNothingToShow() {
+    return this._status === "loading" && this._items.length === 0;
+  }
+
+  /** True while a list read is in flight over rows that are already rendered. Those rows stay, and
+   * the table reports aria-busy rather than being swapped for an indicator: `_status = "loading"` is
+   * set synchronously at the top of every `_load`, so a template that showed the indicator on that
+   * alone took the table off screen for a whole round trip, every time anything reloaded. A reader
+   * saw a flicker; an assertion taken in that window saw the content it had just waited for vanish
+   * (task THE-LIST-KEEPS-WHAT-IT-HAS-WHILE-IT-REVALIDATES).
+   * @returns {boolean} */
+  get _revalidating() {
+    return this._status === "loading" && this._items.length > 0;
   }
 
   async _load() {
@@ -635,7 +664,7 @@ export class PeartFrameworkList extends BaseElement {
       ${this._isAdmin && this._bundled.length > 0 ? this._renderBundled() : ""}
       ${this._isAdmin ? this._renderImportForm() : ""}
       ${this._renderDetailDrawer()}
-      ${this._status === "loading"
+      ${this._loadingWithNothingToShow
         ? html`<peart-list-state state="loading" message=${this.t("frameworks.loading")}></peart-list-state>`
         : ""}
       ${this._status === "error"
@@ -648,7 +677,7 @@ export class PeartFrameworkList extends BaseElement {
       ${this._status === "empty"
         ? html`<peart-list-state state="empty" message=${this.t("frameworks.empty")}></peart-list-state>`
         : ""}
-      ${this._status === "ready" ? this._renderTable() : ""}
+      ${this._status === "ready" || this._revalidating ? this._renderTable() : ""}
     `;
   }
 
@@ -707,7 +736,7 @@ export class PeartFrameworkList extends BaseElement {
 
   _renderTable() {
     return html`
-      <table class="peart-table peart-table--card">
+      <table class="peart-table peart-table--card" aria-busy=${this._revalidating ? "true" : "false"}>
         <thead>
           <tr>
             <th>${this.t("frameworks.nameLabel")}</th>
