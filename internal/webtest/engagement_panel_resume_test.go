@@ -4,6 +4,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -99,6 +100,21 @@ func TestPainelResumeStripFollowsLastVisitedEngagementOverBrowser(t *testing.T) 
 		// rememberEngagementFromURL already reads for the Cockpit nav item.
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+resumed.ID),
 		chromedp.WaitVisible(`peart-findings-list`, chromedp.ByQuery),
+		// The visit is only a visit once the id has been written down, and WaitVisible above cannot
+		// say that: <peart-findings-list> is in findings.html's own static markup (invariant 16), so it
+		// matches within a few milliseconds, before any module has run. The write is
+		// rememberEngagementFromURL() in nav-menu.js's own connectedCallback, which sits after
+		// BaseElement's await of the string catalogue, a network round trip this test has no other
+		// reason to wait for. Navigating away before it landed leaves nothing to resume, and the
+		// failure then arrives sixty seconds later at the resume strip, naming a selector rather than
+		// the step that was skipped -- the gate run of 28/11 is where that was measured. Asked through
+		// nav-state.js's own accessor rather than localStorage.getItem with the key spelled again
+		// here, so a renamed key moves the test with the product instead of silently passing.
+		WaitFor("the visited engagement to have been written down", fmt.Sprintf(`(async () => {
+			const { lastEngagementId } = await import("/js/nav-state.js");
+			const remembered = lastEngagementId();
+			return { done: remembered === %q, seen: { remembered } };
+		})()`, resumed.ID)),
 
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-resume`, chromedp.ByQuery),
