@@ -1,6 +1,6 @@
 // @ts-check
 // SPDX-License-Identifier: AGPL-3.0-only
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import "./list-state.js";
@@ -294,6 +294,39 @@ export class PeartFrameworkList extends BaseElement {
    * @returns {boolean} */
   get _revalidating() {
     return this._status === "loading" && this._items.length > 0;
+  }
+
+  /** True when a read failed with nothing on screen to keep, which is the one case the full-width
+   * error state is the right thing to show: there is no content for a warning to qualify.
+   * @returns {boolean} */
+  get _errorWithNothingToShow() {
+    return this._status === "error" && this._items.length === 0;
+  }
+
+  /** True when a read failed over rows that are already rendered. `_load`'s own catch never clears
+   * `_items`, so the rows were always still in hand and only the template hid them: a refresh that
+   * did not come back took the whole list off screen and left a sentence in its place.
+   *
+   * Those rows stay, with a warning above them, and the warning is the part that needs saying out
+   * loud. When the failed read followed a write (an import, a delete, a derive), the rows on screen
+   * contradict something that just happened: the imported catalogue is missing from them, or the
+   * deleted one is still there. Of the three available answers, showing nothing is not usable,
+   * showing the old rows silently is the only one that misleads, and showing them under a warning
+   * that says the list may be out of date is usable and honest. What the warning cannot do is say
+   * which rows are wrong, because a read that failed brought back nothing to compare against
+   * (task THE-FAILED-REFRESH-KEEPS-THE-ROWS).
+   * @returns {boolean} */
+  get _staleAfterFailedRefresh() {
+    return this._status === "error" && this._items.length > 0;
+  }
+
+  /** True whenever the list has rows, which is the whole of when the table renders. It replaces a
+   * disjunction over `_status` that had to grow by one branch for every state able to hold content,
+   * and that is the principle rather than a tidying: a full-width state (loading, empty, error) is
+   * about the absence of data, so rows in hand always win over it.
+   * @returns {boolean} */
+  get _hasRows() {
+    return this._items.length > 0;
   }
 
   async _load() {
@@ -667,7 +700,7 @@ export class PeartFrameworkList extends BaseElement {
       ${this._loadingWithNothingToShow
         ? html`<peart-list-state state="loading" message=${this.t("frameworks.loading")}></peart-list-state>`
         : ""}
-      ${this._status === "error"
+      ${this._errorWithNothingToShow
         ? html`<peart-list-state
             state="error"
             message=${this.t("frameworks.loadError")}
@@ -677,7 +710,8 @@ export class PeartFrameworkList extends BaseElement {
       ${this._status === "empty"
         ? html`<peart-list-state state="empty" message=${this.t("frameworks.empty")}></peart-list-state>`
         : ""}
-      ${this._status === "ready" || this._revalidating ? this._renderTable() : ""}
+      ${this._staleAfterFailedRefresh ? this._renderStaleNotice() : ""}
+      ${this._hasRows ? this._renderTable() : ""}
     `;
   }
 
@@ -734,9 +768,32 @@ export class PeartFrameworkList extends BaseElement {
     `;
   }
 
+  /** The warning that rides above rows a failed refresh left on screen. role="alert" and not colour
+   * alone, the same role list-state.js's own error state already carries, so the contradiction is
+   * announced rather than merely visible; the table below points at this sentence with
+   * aria-describedby, so a reader who reaches the rows later still finds out they may be stale,
+   * after the alert has been announced and forgotten.
+   *
+   * The retry is bound to the same `_load` the full-width error state binds, not to a second
+   * handler: two paths to one action are two places to diverge. */
+  _renderStaleNotice() {
+    return html`
+      <div class="peart-stale-notice" role="alert">
+        <p id="framework-stale-notice">${this.t("frameworks.refreshFailedStale")}</p>
+        <button type="button" class="peart-button peart-button--secondary" @click=${this._load}>
+          ${this.t("listState.retry")}
+        </button>
+      </div>
+    `;
+  }
+
   _renderTable() {
     return html`
-      <table class="peart-table peart-table--card" aria-busy=${this._revalidating ? "true" : "false"}>
+      <table
+        class="peart-table peart-table--card"
+        aria-busy=${this._revalidating ? "true" : "false"}
+        aria-describedby=${this._staleAfterFailedRefresh ? "framework-stale-notice" : nothing}
+      >
         <thead>
           <tr>
             <th>${this.t("frameworks.nameLabel")}</th>

@@ -65,6 +65,31 @@
   to { transform: rotate(360deg); }
 }
 
+/* The warning that rides above rows a failed refresh left on screen (task
+   THE-FAILED-REFRESH-KEEPS-THE-ROWS). It is the counterpart to .peart-list-state above, and lives
+   here beside it for that reason: those three states replace the content, this one qualifies it.
+   --color-warning and not --color-severity-high, by the same reasoning .peart-status-badge--draft
+   already carries for a draft: a read that did not come back is not a severity, and the rows under
+   it are still usable. Flex row because the retry acts on the sentence, not on the table; a
+   full-width button below the text would read as acting on the rows. */
+.peart-stale-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
+  border-radius: var(--radius);
+}
+
+.peart-stale-notice p {
+  margin: 0;
+  font-weight: 600;
+}
+
 .peart-button {
   display: inline-flex;
   align-items: center;

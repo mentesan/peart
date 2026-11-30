@@ -228,6 +228,37 @@ forma do teste está em `internal/webtest/framework_list_revalidation_test.go`: 
 lista transforma a janela de uma ida e volta no teste inteiro, de modo que a asserção dentro dela não
 passa por chegar tarde.
 
+**A metade de erro é a mesma regra, com uma decisão a mais.** Releitura que falha também não apaga as
+linhas: o `catch` nunca limpou `_items`, de modo que o conteúdo sempre esteve na mão e só o template o
+escondia, trocando uma lista inteira e utilizável por uma frase. O estado de erro de largura inteira
+fica para quando não há nada que um aviso possa qualificar; com linhas na tela, elas ficam e o aviso
+vem junto delas, com a mesma afordância de repetir, ligada ao mesmo carregador e não a um segundo
+manipulador.
+
+A decisão a mais é esta, e ela é desconfortável de propósito: quando a leitura que falhou vem depois de
+uma escrita (importar, excluir, derivar), as linhas preservadas contradizem algo que acabou de
+acontecer. O item importado não aparece nelas, ou o excluído ainda aparece. Das três saídas, tela vazia
+não é utilizável, manter as linhas em silêncio é a única que mente, e manter as linhas sob um aviso de
+que a lista pode estar desatualizada é utilizável e honesto. O aviso não consegue dizer *quais* linhas
+estão erradas, porque a leitura que falhou não trouxe nada com que comparar, e por isso ele afirma
+desatualização possível e nunca correção. Ele está na árvore de acessibilidade (`role="alert"`, com a
+tabela apontando para ele por `aria-describedby`) e não só na cor: a contradição precisa ser anunciada
+para quem não vê a tarja.
+
+Também isto é direção e não descrição. Dos dezoito componentes que escrevem `_status = "error"`, um já
+mantinha as linhas por conta própria (`findings-list.js`, que condiciona a tabela a
+`_items.length > 0` e desenha o estado de erro ao lado dela) e um foi convertido pela task
+THE-FAILED-REFRESH-KEEPS-THE-ROWS (`framework-list.js`). Dos dezesseis restantes, onze escondem
+conteúdo que ainda têm e alcançam esse estado, porque o carregador que escreve o erro tem mais de um
+sítio de chamada: `client-list`, `library-list`, `methodology-list`, `user-list`, `engagement-panel`,
+`portfolio-dashboard`, `cockpit`, `engagement-detail`, `finding-editor`, `installation-settings` e
+`evidence-annotator`. Os outros cinco escondem pela mesma forma de template, mas não alcançam o estado:
+`coverage-matrix`, `engagement-dashboard`, `kit-view`, `import-findings` e `finding-deep-link` carregam
+uma vez só, no `connectedCallback`, e o único religamento que têm é o repetir do próprio estado de
+erro, que exige uma falha anterior e portanto nenhum conteúdo carregado. Essa distinção é o que decide
+prioridade, e refazê-la é contar sítios de chamada do carregador que escreve `_status = "error"`, nunca
+ler o template sozinho.
+
 ## Protocolo de tarefa
 
 O desenvolvimento segue um ticket por vez, num ramo por ticket a partir de `main`, sem push: o merge

@@ -678,6 +678,7 @@
   "frameworks.newTestCaseHeading": "Novo caso de teste",
   "frameworks.newTestCaseNoCategoryHint": "Adicione uma categoria primeiro -- um caso de teste precisa de uma para pertencer.",
   "frameworks.reactivateTestCaseButton": "Reativar",
+  "frameworks.refreshFailedStale": "Não foi possível atualizar esta lista. O que aparece abaixo pode estar desatualizado.",
   "frameworks.showInactiveTestCasesLabel": "Mostrar casos de teste inativos",
   "frameworks.sourceUrlLabel": "Fonte",
   "frameworks.testCaseCategoryLabel": "Categoria",

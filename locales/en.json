@@ -678,6 +678,7 @@
   "frameworks.newTestCaseHeading": "New test case",
   "frameworks.newTestCaseNoCategoryHint": "Add a category first -- a test case needs one to belong to.",
   "frameworks.reactivateTestCaseButton": "Reactivate",
+  "frameworks.refreshFailedStale": "Could not refresh this list. What is shown below may be out of date.",
   "frameworks.showInactiveTestCasesLabel": "Show inactive test cases",
   "frameworks.sourceUrlLabel": "Source",
   "frameworks.testCaseCategoryLabel": "Category",
