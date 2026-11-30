@@ -109,6 +109,10 @@ var commands = []command{
 		kindChecking, cmdJobCeilingCheck,
 	},
 	{
+		"action-pin-check", "Check every third-party action a workflow runs is pinned to a commit",
+		kindChecking, cmdActionPinCheck,
+	},
+	{
 		"image-platform-check", "Check the Dockerfile's build stage cross compiles instead of emulating",
 		kindChecking, cmdImagePlatformCheck,
 	},

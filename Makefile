@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1476,6 +1476,18 @@ ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow
 job-ceiling-guard: ## Every CI job declares a ceiling, and one pass through its steps fits inside it
 	@$(GO) run ./cmd/peart job-ceiling-check
 
+.PHONY: action-pin-guard
+# The third acquaintance between this file and .github/workflows, and the only one about what runs
+# rather than about whether it finishes. A tag of an action is a pointer its own owner reaims, and
+# release.yml is the single workflow here that writes outside this tree: contents, packages and
+# id-token write. Pinned by commit, what runs with those three cannot change without a commit here.
+# A program and not a recipe for the reason the ceiling family already carries: two workflows mention
+# `uses:` inside a comment, so a sweep by text has to carve them out by hand, while a parse never sees
+# them. The tag beside the pin is read from the YAML line comment, which is the one thing a parse of
+# the plain document throws away, and .github/dependabot.yml is what keeps the pins from going stale.
+action-pin-guard: ## Every third-party action a workflow runs is pinned to a commit, with its tag beside it
+	@$(GO) run ./cmd/peart action-pin-check
+
 .PHONY: weasyprint-floor-guard
 # A program and not a recipe, and assertion 1 is the whole reason: the Go side is read by parsing Go,
 # because a constant commented out leaves the text in the file and the declaration gone, and no
@@ -2743,6 +2755,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red job-ceiling-guard "declare no timeout-minutes"; restore $$f; green job-ceiling-guard; \
 	fi; \
 	verdict job-ceiling-guard "a job losing the ceiling that bounds it"; \
+	if ready action-pin-guard; then \
+	f=.github/workflows/docs.yml; save $$f; \
+	mutate $$f 's|uses: actions/setup-python@[0-9a-f]* # v[0-9.]*|uses: actions/setup-python@v7|'; \
+	red action-pin-guard "other than a full commit"; restore $$f; green action-pin-guard; \
+	fi; \
+	verdict action-pin-guard "an action reference back on a tag its owner can reaim"; \
 	if ready python-series-guard; then \
 	f=.github/workflows/docs.yml; save $$f; \
 	mutate $$f "s|python-version: '3.12'|python-version: '3.11'|"; \

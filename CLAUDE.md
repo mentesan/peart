@@ -600,8 +600,8 @@ extraível mecanicamente de qualquer forma.
   presença já reconhece. Essa metade é provada pelos casos de `internal/makefile` e não pela
   `guards-selftest`: aquele arranjo muta arquivo versionado e roda o alvo contra esta árvore, e o
   assunto desta guarda é mensagem de commit, então plantar o defeito aqui exigiria reescrever o
-  histórico, e a alternativa, variável que move a janela, poria bypass na única guarda cujo assunto é
-  procedência. A regra sempre esteve no `CONTRIBUTING.md` e no checklist daqui, e a única coisa que a
+  histórico, e a alternativa, variável que move a janela, poria bypass na única guarda cujo assunto é a
+  procedência de autoria. A regra sempre esteve no `CONTRIBUTING.md` e no checklist daqui, e a única coisa que a
   verificava era um job da CI preso em `if: github.event_name == 'pull_request'`, num fluxo que
   empurra direto para a `main` e nunca abre PR: o job jamais rodou, e cinco commits chegaram à
   `origin/main` sem o trailer. A janela é `origin/main..HEAD` porque é onde o conserto custa um
@@ -611,6 +611,22 @@ extraível mecanicamente de qualquer forma.
   ninguém, o conteúdo veio dos dois pais e cada um foi assinado por quem o escreveu. Janela que não
   resolve é vermelho e não passe livre: em clone novo, ou com o ref podado, `origin/main` não nomeia
   nada, e medir o intervalo vazio anunciaria que está tudo assinado sem ter lido um commit.
+- `action-pin-guard`: toda ação de terceiro que um workflow roda é nomeada por commit, com a tag que
+  aquele commit carregava no momento do pino escrita ao lado, e referência local (`uses: ./...`) fica
+  isenta por já estar fixada pelo commit em que o chamador roda. Tag de ação é ponteiro que o dono do
+  repositório dela reaponta quando quiser, e o `release.yml` é o único workflow desta árvore que
+  escreve fora dela, com `contents: write`, `packages: write` e `id-token: write`: por tag, o que roda
+  com essas três permissões muda sem um commit aqui. O domínio é o diretório e nunca uma lista de
+  arquivos, porque quem esquece o pino não é um dos quatro workflows que existem, é o próximo. Lê por
+  parse de YAML, pela mesma razão da família de teto: dois workflows mencionam `uses:` dentro de
+  comentário, ao explicar por que job cujo corpo é chamada não declara teto próprio, e varredura por
+  texto teria de recortá-los à mão. A tag sai do comentário de linha, que é justamente o que um parse
+  do documento simples descartaria, e o `yaml.v3` a guarda no nó de valor. Reprova por não ter lido
+  arquivo nenhum, em vez de passar: varredura sobre diretório vazio que imprime verde dá status a uma
+  medição que não houve, e aí o caminho de release leria como fixado por ninguém ter olhado. Afere
+  forma e nunca valor de SHA, e é isso que faz o PR do dependabot, que move os 28 pinos e os 28
+  comentários de uma vez, passar sem ninguém editar lista de SHA guardada em outro lugar; lista assim
+  transforma a atualização em trabalho manual, que é como um pino envelhece.
 
 **Front-end e documentação.**
 

@@ -1,0 +1,34 @@
+# Updates for the action pins, and nothing else.
+#
+# A pin without automatic updates is debt nobody sees: task THE-RELEASE-PATH-PINS-EVERY-ACTION fixed
+# every third-party action to a commit, which is what stops an action's owner from changing what runs
+# with release.yml's contents, packages and id-token write permissions. The cost of that is that a
+# pinned commit never moves on its own, so a fix published upstream reaches this tree only when
+# somebody notices. This file is what notices.
+#
+# Dependabot opens a pull request that moves the commit and rewrites the `# v1.2.3` comment beside it
+# in the same edit. action-pin-guard checks the form of a pin and never its value, so such a pull
+# request passes the gate with nothing to edit by hand. If it ever stops passing, the guard has grown
+# an assertion about a value and that is the thing to fix, not this file.
+#
+# Only github-actions. The gomod ecosystem is deliberately absent: vulnerability pressure on Go
+# dependencies is already answered by govulncheck inside check-vuln, whose findings are declared, dated
+# and reviewed in .govulncheck-exceptions, and a second stream of upgrade pull requests over the same
+# surface would compete with that review rather than add to it (ADR 0024).
+#
+# Weekly, grouped. Eight distinct actions appear 28 times across four workflows, and one grouped pull
+# request moves them together, which keeps the occurrences of a given action in agreement and costs one
+# gate run instead of eight. The gate on a public repository runs for everyone to see, so the noise
+# saved is not only local.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: ci
