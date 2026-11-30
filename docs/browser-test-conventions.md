@@ -278,6 +278,94 @@ Antes do commit que muda caminho, parâmetro ou método de uma requisição do f
 os padrões sobre aquela URL (`grep -rn "URLPattern" internal/webtest | grep <trecho do caminho>`) e
 rode isolados os testes que os usam. Custa um minuto; esperar a rodada completa achar custa vinte.
 
+### Tag de elemento customizado prova documento parseado, nunca módulo rodado (task THE-SECOND-RESUME-VISIT-WAITS-TOO, 2026-11-30)
+
+`chromedp.WaitVisible("peart-alguma-coisa")` casa no instante em que o parser do navegador constrói
+aquele nó. Numa página cuja marcação estática já traz a tag (invariante 16, página estática por rota,
+sem dado dentro), isso acontece antes de qualquer módulo rodar: 8ms, medido no relatório de ação do
+`browserrun.Run` na ocorrência de 29/10 citada abaixo.
+
+O que decide se essa espera serve é o que o passo seguinte precisa:
+
+- Só da navegação em si, ler `chromedp.Location` ou o estado de visitado de um link. Aí a tag basta, e
+  é o idioma da maioria dos sítios desta suíte que a usam.
+- De algo que os módulos da página escrevem, buscam ou renderizam. Aí a tag não basta, e a espera é
+  pelo efeito, como manda a seção acima.
+
+No segundo caso a tag continua útil na frente da espera pelo efeito, por outra razão: a avaliação do
+efeito roda no documento que estiver corrente, e um módulo como o `web/js/nav-state.js` responde em
+toda página desta superfície, então sozinha ela poderia estar lendo a página que está sendo deixada. A
+tag é o que fixa a leitura no documento de destino (seção "Antes de avaliar, pergunte em qual documento
+isto vai rodar", adiante).
+
+O defeito nessa forma custou três reprovações do portão ao mesmo teste,
+`TestPainelResumeCardShrinksBesideActionsColumnOverBrowser`, em 05/10, 14/10 e 29/10, e nenhuma foi
+diagnosticada na hora, porque a reprovação nomeia a tarja de retomada que não apareceu e não a visita
+que não foi anotada. A de 29/10 é a que mede a janela, por já rodar sob `browserrun.Run`: `action 5 of
+7 (*chromedp.Selector) failed after 59.04s; completed before it: (...) 3 *chromedp.Selector 8ms, 4
+chromedp.ActionFunc 167ms`. A ação 3 é a espera pela tag, satisfeita em 8ms sobre marcação estática; a
+ação 5 é a tarja, que nunca chegou porque a visita nunca foi gravada.
+
+Quais tags estão em marcação estática é fato datado, e por isso entra o comando junto do resultado.
+Primeiro as esperas cujo seletor é só uma tag de elemento customizado:
+
+```
+grep -rnoE 'chromedp\.Wait(Visible|Ready)\((`|")peart-[a-z-]+(`|")' internal/webtest internal/portaltest internal/httpapi
+```
+
+Depois cada tag contra a marcação das páginas, as duas árvores na mesma passada:
+
+```
+for tag in $(grep -rhoE 'chromedp\.Wait(Visible|Ready)\((`|")peart-[a-z-]+(`|")' internal/webtest internal/portaltest internal/httpapi \
+  | grep -oE 'peart-[a-z-]+' | sort -u); do \
+  printf '%-32s%s\n' "$tag" "$(grep -l "<$tag" web/*.html web/portal/*.html 2>/dev/null | tr '\n' ' ')"; done
+```
+
+O padrão do segundo comando é o mesmo do primeiro, com a aspa de fechamento inclusive, e isso não é
+zelo: tirá-la passa a casar seletor composto, e a lista sai com dezessete tags em vez de dez, cinco
+delas estáticas e nenhuma em risco. Seletor que alcança dentro do elemento, do tipo
+`peart-client-list table tr`, só fica verdadeiro depois que o módulo renderizou, então ele já é espera
+por efeito de módulo e nunca a forma que esta seção descreve. A primeira versão deste comando perdeu a
+aspa e foi pega rodando o que estava escrito, que é a única forma de pegar.
+
+Em 30/11/2026, sobre esta árvore: **24 esperas, dez tags distintas, cinco em marcação estática.** Na
+superfície interna, `peart-findings-list` (`web/findings.html`) e `peart-engagement-dashboard`
+(`web/engagement.html`); no portal, `peart-engagement-list` (`web/portal/index.html`),
+`peart-engagement-detail` (`web/portal/engagement.html`) e `peart-finding-detail`
+(`web/portal/finding.html`). As outras cinco tags são renderizadas por um módulo pai, então esperar
+por elas já é esperar por efeito de módulo.
+
+**O par é suíte com árvore de páginas, nunca tag com tag.** `internal/webtest` e `internal/httpapi`
+contra `web/*.html`, `internal/portaltest` contra `web/portal/*.html`. As duas superfícies têm um
+elemento de nome `peart-engagement-detail`, e ele é estático só no portal: no lado interno quem o
+renderiza é um módulo pai. Casar pelo nome da tag faz o `engagement_image_test.go:96` parecer um sítio
+de risco, e ele não é. O inverso custou mais: a medição que abriu esta task rodou a primeira busca
+sobre as três suítes e a segunda só sobre `web/*.html`, e com isso os cinco sítios do portal entraram
+no censo classificados como "renderizado por módulo pai", que é o veredito oposto ao verdadeiro.
+
+Dos dez sítios que hoje esperam por uma das cinco tags estáticas na superfície dela, um é o ajudante
+compartilhado `visitEngagementUntilRemembered` (`engagement_panel_resume_test.go`), que espera pelo
+efeito e serve as duas visitas daquele arquivo. Os outros nove ficam como estão, em três classes:
+
+- Quatro são seguidos de `chromedp.Location`, e ali a tag é o sinal de navegação, que é tudo de que a
+  asserção sobre a URL precisa: `finding_test.go:847`, `portaltest/browser_test.go:122` e as duas de
+  `portaltest/notifications_test.go`.
+- Três são redundantes e inócuos, porque um `WaitForLocationContaining` logo acima já provou a
+  navegação: `engagement_lead_test.go:90`, `nav_test.go:135` e `link_consistency_test.go:151`. Este
+  último afirma cor de link visitado, que é estado do navegador e não de módulo.
+- Duas são as esperas de redirecionamento dos ajudantes de login do portal (`portaltest/session.go`),
+  e os chamadores delas alcançam o resto por ajudante que faz polling por conta própria, do tipo
+  `ClickWhenStill`, que fecha a janela sozinho.
+
+Trocar a tag por `WaitForLocationContaining` nos quatro da primeira classe é ganho de precisão e não
+correção, e por isso não foi feito aqui.
+
+Não há guarda para isto, e a medição acima é o motivo. Dos sítios sobre tag estática, a grande maioria
+está correta justamente na forma que uma guarda sobre o texto reprovaria, e a propriedade que de fato
+discrimina, o passo seguinte precisa dos módulos da página, não é decidível por varredura. Regra
+escrita mais o comando de censo custam nada e respondem a pergunta em segundos; guarda que obriga a
+mexer em nove sítios certos para pegar um errado perde a autoridade na primeira exceção.
+
 ## Em componente Lit, estado e tela são momentos diferentes
 
 Atribuir uma propriedade reativa não atualiza o DOM na mesma hora: o Lit agenda a atualização, e ela

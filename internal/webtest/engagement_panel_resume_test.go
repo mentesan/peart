@@ -58,6 +58,39 @@ func containsAll(s string, subs ...string) bool {
 	return true
 }
 
+// visitEngagementUntilRemembered navigates to a per-engagement findings page and returns only once
+// that visit has been written down, which is the whole point of making it: the resume strip and the
+// Cockpit nav item both read nav-state.js's own lastEngagementId(), so a visit that was not recorded
+// leaves them nothing to resume.
+//
+// Two waits, and neither one is redundant. The first proves only that the destination document was
+// parsed: <peart-findings-list> is in findings.html's own static markup (invariant 16), so it matches
+// before any module has run, measured at 8ms in the gate occurrence of 29/10. The write is
+// rememberEngagementFromURL() in nav-menu.js's own connectedCallback, which sits after BaseElement's
+// await of the string catalogue, a network round trip these tests have no other reason to wait for,
+// and the second wait is the only one that covers it. Navigating away before it landed leaves nothing
+// to resume, and the failure then arrives sixty seconds later at the resume strip, naming a selector
+// rather than the step that was skipped.
+//
+// The order is load-bearing the other way too. The effect wait evaluates in whatever document is
+// current, and nav-state.js answers on every page of this surface, so on its own it could read the
+// page being left rather than the one being opened. The tag wait is what pins it to the destination
+// (docs/browser-test-conventions.md, "Antes de avaliar, pergunte em qual documento isto vai rodar").
+//
+// Asked through nav-state.js's own accessor rather than localStorage.getItem with the key spelled
+// again here, so a renamed key moves these tests with the product instead of silently passing.
+func visitEngagementUntilRemembered(baseURL, engagementID string) chromedp.Tasks {
+	return chromedp.Tasks{
+		chromedp.Navigate(baseURL + "/findings.html?engagement=" + engagementID),
+		chromedp.WaitVisible(`peart-findings-list`, chromedp.ByQuery),
+		WaitFor("the visited engagement to have been written down", fmt.Sprintf(`(async () => {
+			const { lastEngagementId } = await import("/js/nav-state.js");
+			const remembered = lastEngagementId();
+			return { done: remembered === %q, seen: { remembered } };
+		})()`, engagementID)),
+	}
+}
+
 // TestPainelResumeStripFollowsLastVisitedEngagementOverBrowser is task PAINEL's own required proof
 // for the resume strip: it reuses nav-state.js's own lastEngagementId() -- the identical mechanism
 // the Cockpit nav item already uses (TestNavCockpitItemOpensLastVisitedEngagementOverBrowser) --
@@ -98,23 +131,7 @@ func TestPainelResumeStripFollowsLastVisitedEngagementOverBrowser(t *testing.T) 
 
 		// findings.html?engagement=<id> is the same convention nav-state.js's own
 		// rememberEngagementFromURL already reads for the Cockpit nav item.
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+resumed.ID),
-		chromedp.WaitVisible(`peart-findings-list`, chromedp.ByQuery),
-		// The visit is only a visit once the id has been written down, and WaitVisible above cannot
-		// say that: <peart-findings-list> is in findings.html's own static markup (invariant 16), so it
-		// matches within a few milliseconds, before any module has run. The write is
-		// rememberEngagementFromURL() in nav-menu.js's own connectedCallback, which sits after
-		// BaseElement's await of the string catalogue, a network round trip this test has no other
-		// reason to wait for. Navigating away before it landed leaves nothing to resume, and the
-		// failure then arrives sixty seconds later at the resume strip, naming a selector rather than
-		// the step that was skipped -- the gate run of 28/11 is where that was measured. Asked through
-		// nav-state.js's own accessor rather than localStorage.getItem with the key spelled again
-		// here, so a renamed key moves the test with the product instead of silently passing.
-		WaitFor("the visited engagement to have been written down", fmt.Sprintf(`(async () => {
-			const { lastEngagementId } = await import("/js/nav-state.js");
-			const remembered = lastEngagementId();
-			return { done: remembered === %q, seen: { remembered } };
-		})()`, resumed.ID)),
+		visitEngagementUntilRemembered(app.BaseURL(), resumed.ID),
 
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-resume`, chromedp.ByQuery),
@@ -163,8 +180,7 @@ func TestPainelResumeCardShrinksBesideActionsColumnOverBrowser(t *testing.T) {
 		// convention TestPainelResumeStripFollowsLastVisitedEngagementOverBrowser, above, already
 		// establishes), so this proof covers the row with both the card and the actions column
 		// present together, not the degenerate case of the column alone.
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+resumed.ID),
-		chromedp.WaitVisible(`peart-findings-list`, chromedp.ByQuery),
+		visitEngagementUntilRemembered(app.BaseURL(), resumed.ID),
 		chromedp.Navigate(app.BaseURL()+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-resume`, chromedp.ByQuery),
 		// No h2 anywhere in the dashboard's own light DOM: the duplicate "Painel" heading task
