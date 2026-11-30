@@ -18,7 +18,7 @@ const SupportedSchema = "peart.methodology/v1"
 // File, checking only that each file's own Schema equals SupportedSchema. Sorted by file name, so
 // the result never depends on directory iteration order, which fs.ReadDir makes no promise about
 // across platforms -- the same reasoning internal/techniques.Load and
-// internal/httpapi.readBundledCatalogues already follow for their own embedded file sets.
+// internal/httpapi.parseBundledCatalogues already follow for their own embedded file sets.
 func Load() ([]File, error) {
 	entries, err := fs.ReadDir(catalogs.MethodologiesFS, "methodologies")
 	if err != nil {

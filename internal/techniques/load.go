@@ -17,7 +17,7 @@ const SupportedSchema = "peart.techniques/v1"
 // Load parses every catalogs/techniques/*.yaml file embedded in catalogs.TechniquesFS into a File,
 // checking only that each file's own Schema equals SupportedSchema. Sorted by file name, so the
 // result never depends on directory iteration order, which fs.ReadDir makes no promise about across
-// platforms -- the same reasoning internal/httpapi.readBundledCatalogues already follows for
+// platforms -- the same reasoning internal/httpapi.parseBundledCatalogues already follows for
 // framework catalogues.
 func Load() ([]File, error) {
 	entries, err := fs.ReadDir(catalogs.TechniquesFS, "techniques")

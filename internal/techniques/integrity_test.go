@@ -138,7 +138,7 @@ var codeCheckedFamily = map[string]string{
 
 // TestMappingsResolveAgainstFrameworkCatalogues is table-driven over every WSTG/ASVS/APISEC mapping
 // in every loaded technique file: each one must name an id that actually exists in the matching
-// bundled framework catalogue (catalogs.FS, parsed the same way internal/httpapi.readBundledCatalogues
+// bundled framework catalogue (catalogs.FS, parsed the same way internal/httpapi.parseBundledCatalogues
 // parses it, through internal/framework.Import). Every offender is collected and reported together,
 // rather than stopping at the first one, so a reviewer sees the whole gap in one run.
 func TestMappingsResolveAgainstFrameworkCatalogues(t *testing.T) {
