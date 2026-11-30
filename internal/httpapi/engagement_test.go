@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,6 +60,15 @@ categories:
 
 func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	t.Helper()
+	return newTestMuxWithCatalogues(t, st, testBundledCatalogueFS)
+}
+
+// newTestMuxWithCatalogues is newTestMux with the bundled catalogue set chosen by the caller, for
+// the cases whose subject is that set: one counting which files were read, one asserting that two
+// muxes answer from their own FS and not from each other's, one shipping a catalogue that does not
+// parse (task THE-BUNDLED-CATALOGUES-ARE-PARSED-ONCE).
+func newTestMuxWithCatalogues(t *testing.T, st *store.Store, catalogFS fs.FS) *http.ServeMux {
+	t.Helper()
 	master := mustGenerateMaster(t)
 	evidenceRoot, renditionRoot, reportRoot := t.TempDir(), t.TempDir(), t.TempDir()
 	r := NewRouter()
@@ -68,7 +78,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	// equally satisfied by a refusal and by a route that was never registered.
 	RegisterAllRoutes(r, RouteDependencies{
 		Store:            st,
-		Catalogues:       testBundledCatalogueFS,
+		Catalogues:       catalogFS,
 		Master:           master,
 		EvidenceRoot:     evidenceRoot,
 		RenditionRoot:    renditionRoot,

@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"sort"
+	"sync"
 
 	"github.com/mentesan/peart/internal/framework"
 	"github.com/mentesan/peart/internal/store"
@@ -47,8 +48,9 @@ func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("PUT /engagements/{engagementId}/frameworks", AdminOnly(), replaceEngagementFrameworksHandler(st))
 	r.HandleFunc("GET /frameworks", Authenticated(), listFrameworksHandler(st))
 	r.HandleFunc("POST /frameworks/import", AdminOnly(), importFrameworkHandler(st))
-	r.HandleFunc("GET /frameworks/bundled", AdminOnly(), listBundledCataloguesHandler(catalogFS))
-	r.HandleFunc("POST /frameworks/bundled", AdminOnly(), importBundledCatalogueHandler(st, catalogFS))
+	bundled := newBundledCatalogues(catalogFS)
+	r.HandleFunc("GET /frameworks/bundled", AdminOnly(), listBundledCataloguesHandler(bundled))
+	r.HandleFunc("POST /frameworks/bundled", AdminOnly(), importBundledCatalogueHandler(st, bundled))
 	r.HandleFunc("GET /frameworks/{frameworkId}/export", Authenticated(), exportFrameworkHandler(st))
 	r.HandleFunc("GET /frameworks/{frameworkId}/test-cases", Authenticated(), listTestCasesHandler(st))
 	r.HandleFunc("PATCH /frameworks/{frameworkId}", AdminOnly(), updateFrameworkHandler(st))
@@ -261,18 +263,54 @@ type bundledCatalogueResponse struct {
 	Attribution string `json:"attribution"`
 }
 
-// readBundledCatalogues parses every *.yaml file catalogFS carries with framework.Import -- the
-// same parser and validation POST /frameworks/import runs a caller-supplied upload through, so a
-// file catalogFS ships that somehow failed its own importer would be caught here too, not silently
-// served as an option nobody could actually import. Sorted by family then version then locale, so
-// the list an administrator sees never depends on directory iteration order, which
-// fs.WalkDir/fs.ReadDir make no promise about across platforms.
-func readBundledCatalogues(catalogFS fs.FS) ([]bundledCatalogueResponse, error) {
+// bundledCatalogues is the parsed catalogue set catalogFS carries, read and parsed once and then
+// served to both bundled-catalogue routes. Four files and 179285 bytes of YAML went through the full
+// importer on every request to either of them, which is repeated work over input that cannot change:
+// catalogFS is an embed.FS in production (catalogs.FS), so its bytes are fixed for the life of the
+// process, and the product decision of 30/11 is that a catalogue is curated and added with care and
+// never read from disk at run time. There is no invalidation story to write, which is the whole
+// reason this is small.
+//
+// If that premise ever stops holding -- a catalogue arriving from disk, a mounted volume or a
+// database -- this is the first place to revisit, because nothing here will notice the bytes
+// changing. The revalidation that ran on every request also stops running on every request, and that
+// costs nothing only while the input is immutable.
+//
+// Scoped to one call of RegisterFrameworkRoutes and deliberately not to the package. The FS is a
+// parameter and tests inject their own (newTestMuxWithCatalogues): a package-level value would work
+// today, because every test mux happens to pass the same fstest.MapFS, and would start handing the
+// first FS's catalogues to a second mux the day one of them wanted a broken catalogue to exercise
+// the 500. TestBundledCataloguesAreScopedToOneRegistration is what holds that down.
+type bundledCatalogues struct {
+	load func() ([]*framework.Catalogue, error)
+}
+
+// newBundledCatalogues reads nothing yet: the first request to either bundled route is what touches
+// catalogFS, so registering routes stays free and a process that never serves them never parses a
+// byte. The error is memoised with the value, which is sync.OnceValues's own behaviour and the
+// behaviour this route wants: a catalogue the installation ships that does not parse is a permanent
+// fact about that binary, so it answers 500 on every request and not only on the first.
+func newBundledCatalogues(catalogFS fs.FS) *bundledCatalogues {
+	return &bundledCatalogues{
+		load: sync.OnceValues(func() ([]*framework.Catalogue, error) {
+			return parseBundledCatalogues(catalogFS)
+		}),
+	}
+}
+
+// parseBundledCatalogues parses every file catalogFS carries with framework.Import -- the same
+// parser and validation POST /frameworks/import runs a caller-supplied upload through, so a file
+// catalogFS ships that somehow failed its own importer is caught here too, not silently served as an
+// option nobody could actually import. Sorted by family then version then locale, so the list an
+// administrator sees never depends on directory iteration order, which fs.WalkDir/fs.ReadDir make no
+// promise about across platforms; sorting the parsed set rather than the response list is what lets
+// the POST select from the same order the GET presents.
+func parseBundledCatalogues(catalogFS fs.FS) ([]*framework.Catalogue, error) {
 	entries, err := fs.ReadDir(catalogFS, ".")
 	if err != nil {
 		return nil, err
 	}
-	var out []bundledCatalogueResponse
+	var out []*framework.Catalogue
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
@@ -285,10 +323,7 @@ func readBundledCatalogues(catalogFS fs.FS) ([]bundledCatalogueResponse, error) 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, bundledCatalogueResponse{
-			Family: cat.Family, Version: cat.Version, Locale: cat.Locale, Name: cat.Name,
-			Description: cat.Description, License: cat.Source.License, Attribution: cat.Source.Attribution,
-		})
+		out = append(out, cat)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Family != out[j].Family {
@@ -302,17 +337,60 @@ func readBundledCatalogues(catalogFS fs.FS) ([]bundledCatalogueResponse, error) 
 	return out, nil
 }
 
+// list derives the response GET /frameworks/bundled serves. Built with append onto a nil slice
+// rather than a preallocated one so an empty FS still marshals as null, exactly as it did before the
+// catalogues were memoised: the wire shape is not what this change is about.
+func (b *bundledCatalogues) list() ([]bundledCatalogueResponse, error) {
+	cats, err := b.load()
+	if err != nil {
+		return nil, err
+	}
+	var out []bundledCatalogueResponse
+	for _, cat := range cats {
+		out = append(out, bundledCatalogueResponse{
+			Family: cat.Family, Version: cat.Version, Locale: cat.Locale, Name: cat.Name,
+			Description: cat.Description, License: cat.Source.License, Attribution: cat.Source.Attribution,
+		})
+	}
+	return out, nil
+}
+
+// find returns the catalogue carrying this identity, and says whether there was one, so that "no
+// such catalogue" stays a 422 and a load failure stays a 500.
+//
+// The catalogue comes back as a copy of the memoised struct, because the memoised value now outlives
+// the request reading it and store.insertFramework takes the address of one of its fields into the
+// Framework it returns (&cat.Source.URL, internal/store/framework.go). Copying the struct moves that
+// alias onto this request's own copy, so nothing a handler is handed can ever point into the value
+// every later request will read. Categories is a shared slice, read only: the write paths below take
+// values out of it and never addresses into it, and code that one day does has to copy deeper than
+// this.
+func (b *bundledCatalogues) find(family, version, locale string) (*framework.Catalogue, bool, error) {
+	cats, err := b.load()
+	if err != nil {
+		return nil, false, err
+	}
+	for _, cat := range cats {
+		if cat.Family != family || cat.Version != version || cat.Locale != locale {
+			continue
+		}
+		copied := *cat
+		return &copied, true, nil
+	}
+	return nil, false, nil
+}
+
 // listBundledCataloguesHandler lists every catalogue catalogFS carries -- docs/framework-format.md
 // section 8's own catalogs/ directory, embedded into the binary (catalogs.FS) rather than read from
 // a source checkout that only exists on a contributor's own machine, never inside the container
 // image this ships in.
-func listBundledCataloguesHandler(catalogFS fs.FS) http.HandlerFunc {
+func listBundledCataloguesHandler(bundled *bundledCatalogues) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
 			WriteProblem(w, prob)
 			return
 		}
-		items, err := readBundledCatalogues(catalogFS)
+		items, err := bundled.list()
 		if err != nil {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
@@ -338,7 +416,7 @@ type importBundledCatalogueBody struct {
 // installation that already has the broken one) reconciles it in place instead of failing with 409,
 // docs/framework-format.md section 4's own "reimportado à vontade" now reachable here. Every other
 // validation (structural limits) is framework.Import's own, unchanged from POST /frameworks/import.
-func importBundledCatalogueHandler(st *store.Store, catalogFS fs.FS) http.HandlerFunc {
+func importBundledCatalogueHandler(st *store.Store, bundled *bundledCatalogues) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
 			WriteProblem(w, prob)
@@ -351,51 +429,35 @@ func importBundledCatalogueHandler(st *store.Store, catalogFS fs.FS) http.Handle
 			return
 		}
 
-		entries, err := fs.ReadDir(catalogFS, ".")
+		cat, found, err := bundled.find(body.Family, body.Version, body.Locale)
 		if err != nil {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			data, err := fs.ReadFile(catalogFS, entry.Name())
-			if err != nil {
-				WriteProblem(w, InternalError(r.Context(), err))
-				return
-			}
-			cat, err := framework.Import(data)
-			if err != nil {
-				WriteProblem(w, InternalError(r.Context(), err))
-				return
-			}
-			if cat.Family != body.Family || cat.Version != body.Version || cat.Locale != body.Locale {
-				continue
-			}
-
-			fw, outcome, err := st.UpsertSeedFramework(r.Context(), cat)
-			if err != nil {
-				WriteProblem(w, storeErrorProblem(r.Context(), err))
-				return
-			}
-			// A framework this request just created is never adopted yet; one it reconciled may
-			// already be, and that is no longer a reason to refuse (docs/framework-format.md
-			// section 4), so the response has to say so accurately rather than assume false.
-			adopted := false
-			if outcome == store.FrameworkImportReconciled {
-				adopted, err = st.IsFrameworkAdopted(r.Context(), fw.ID)
-				if err != nil {
-					WriteProblem(w, InternalError(r.Context(), err))
-					return
-				}
-			}
-			writeJSON(w, http.StatusCreated, newFrameworkResponse(fw, adopted))
+		if !found {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "family", Code: "not_found", Message: "no bundled catalogue matches this family, version and locale"},
+			}))
 			return
 		}
-		WriteProblem(w, ValidationFailed("validation failed", []FieldError{
-			{Field: "family", Code: "not_found", Message: "no bundled catalogue matches this family, version and locale"},
-		}))
+
+		fw, outcome, err := st.UpsertSeedFramework(r.Context(), cat)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		// A framework this request just created is never adopted yet; one it reconciled may already
+		// be, and that is no longer a reason to refuse (docs/framework-format.md section 4), so the
+		// response has to say so accurately rather than assume false.
+		adopted := false
+		if outcome == store.FrameworkImportReconciled {
+			adopted, err = st.IsFrameworkAdopted(r.Context(), fw.ID)
+			if err != nil {
+				WriteProblem(w, InternalError(r.Context(), err))
+				return
+			}
+		}
+		writeJSON(w, http.StatusCreated, newFrameworkResponse(fw, adopted))
 	}
 }
 
