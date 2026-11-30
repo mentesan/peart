@@ -366,6 +366,37 @@ discrimina, o passo seguinte precisa dos módulos da página, não é decidível
 escrita mais o comando de censo custam nada e respondem a pergunta em segundos; guarda que obriga a
 mexer em nove sítios certos para pegar um errado perde a autoridade na primeira exceção.
 
+### Quando a resposta não muda o estado afirmado, a requisição é o sinal certo (task THE-LAST-FOUR-CARD-READS-WAIT, 2026-11-30)
+
+Tudo acima empurra a espera para longe da requisição e para cima do estado, porque o render vem
+depois da resposta e esperar a resposta deixa a leitura cair um quadro antes do que ela afirma. Há um
+caso em que isso se inverte, e ele é o que a terceira pergunta desta seção resolve pelo outro lado.
+
+O caso é a asserção sobre a **ausência** de algo. O cartão de mapeamentos de um achado sem técnica
+tem de mostrar a frase de vazio, e o cartão também está vazio enquanto a classificação daquele achado
+não voltou, porque a troca de achado limpa as entradas. As duas situações desenham o mesmo nó.
+Nenhuma espera sobre o DOM distingue "vazio porque este achado não tem" de "vazio porque a troca
+limpou e a resposta não voltou", e espera que a segunda situação satisfaz não é espera nenhuma: está
+satisfeita antes de o gesto produzir efeito.
+
+O único sinal que decide é a requisição daquele achado ter terminado, porque é a resposta que
+transforma "ainda não sei" em "este achado não tem". A forma está no
+`TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique`:
+`requests.waitGetsFinished("/findings/"+id+"/mappings", 1)` seguido de `nextPaint()`. Os dois quadros
+continuam ali porque a resposta agenda um render, e ler antes dele seria ler o DOM de antes da
+resposta, que só por coincidência tem a mesma aparência.
+
+A terceira pergunta, reformulada: quando o estado afirmado **muda** com a requisição, esperar por ela
+está errado, porque o render vem depois dela, e a espera é pelo estado (nesta família,
+`waitMappingChipsDrawn`); quando o estado afirmado **não muda** com a requisição, esperar por ela é a
+única coisa certa, porque o DOM não carrega borda nenhuma para esperar.
+
+Isto vale para a ausência e nada mais. Não é licença para voltar a temporizar por requisição as
+leituras que têm borda própria: foi essa forma, com estes mesmos dois quadros, que reprovou o portão
+em 27/11 na leitura dos chips, e o que separa os dois casos é só se a resposta muda o que a asserção
+lê. O teste prático é perguntar se existe um estado de tela que só a resposta pode produzir. Se
+existe, espere por ele; a requisição fica para quando não existe.
+
 ## Em componente Lit, estado e tela são momentos diferentes
 
 Atribuir uma propriedade reativa não atualiza o DOM na mesma hora: o Lit agenda a atualização, e ela

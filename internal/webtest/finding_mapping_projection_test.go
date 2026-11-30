@@ -372,13 +372,27 @@ func TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		openFindingForEditing(t, app, fx.onA),
-		requests.waitGetsFinished("/findings/"+fx.onA+"/mappings", 1),
-		nextPaint(),
+		// The chips are the asserted state here, and they are drawn a render after this finding's
+		// classification answers, so timing the reading by that request plus two frames waits for a
+		// moment one step too early. Two frames covered the difference on a free machine and did not
+		// cover it on the runner, which is the measurement task THE-CARD-READING-WAITS-FOR-THE-CARD made
+		// on the sibling test. The chips themselves are the signal, so they are what is waited for.
+		waitMappingChipsDrawn(fx.onA),
 		chromedp.Evaluate(mappingChipCodesExpr, &afterTechniqueFinding),
 		openFindingForEditing(t, app, fx.onNone),
-		// The form being on screen says edit mode opened, not that this finding's classification
-		// arrived, and an empty card is also what the switch itself draws before it does. Its own
-		// answer is what this assertion is about, so the answer is what is waited for.
+		// The one reading in this file that waits for the request and not for the card, and the only one
+		// that can. What is asserted is the absence of mappings, and the card is also empty while this
+		// finding's answer is in flight, because the switch clears the entries: both states draw the same
+		// node, so no wait over the DOM tells "empty because this finding has none" from "empty because
+		// the switch cleared it and the answer has not come back". A wait the second state satisfies is
+		// no wait at all. The only signal that turns "not known yet" into "this finding has none" is this
+		// finding's own classification having answered.
+		//
+		// Waiting for the request is wrong wherever the asserted state changes with it, because the
+		// render comes after; it is the only right thing where the asserted state does not change with it
+		// (docs/browser-test-conventions.md, "Espere pelo sinal que você vai afirmar"). The two frames
+		// stay because the answer does queue a render, and reading before it would be reading the DOM of
+		// before the answer, which only happens to look the same.
 		requests.waitGetsFinished("/findings/"+fx.onNone+"/mappings", 1),
 		nextPaint(),
 		chromedp.Evaluate(mappingCardEmptyExpr, &card),
@@ -427,11 +441,20 @@ func TestFindingMappingsDropWhenATechniqueIsUnlinked(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		openFindingForEditing(t, app, fx.onA),
+		// openFindingForEditing lands one step before the chips: it returns with edit mode open and the
+		// curation form on screen, and this finding's classification is still in flight then. Both
+		// readings below learn the set they will be compared against, so neither can name one, and the
+		// wait is waitMappingChipsDrawn, for the card to be showing codes at all.
+		waitMappingChipsDrawn(fx.onA),
 		chromedp.Evaluate(mappingChipCodesExpr, &wantForA),
 
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		openFindingForEditing(t, app, fx.onBoth),
+		// This is the reading that measured the window: on 30/11 it fell into it, and the fixture guard
+		// below reported that the two-technique finding shows [] while the one-technique finding showed
+		// seven codes (task THE-LAST-FOUR-CARD-READS-WAIT).
+		waitMappingChipsDrawn(fx.onBoth),
 		chromedp.Evaluate(mappingChipCodesExpr, &withBoth),
 		// The second chip is the second technique linked; removing it leaves the finding on technique A
 		// alone, with no reload anywhere.
