@@ -4,6 +4,7 @@ package makefile
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,8 +47,11 @@ func newSignOffRepo(t *testing.T, messages ...string) string {
 }
 
 // runSignOffGuard runs this repository's own sign-off-guard against repo, which is the working
-// directory the guard's git commands then read.
-func runSignOffGuard(t *testing.T, repo string) (code int, output string) {
+// directory the guard's git commands then read. Any vars are make variable assignments, which is
+// where a case says what it wants the guard to see: WINDOW_BASE is cut out of the inherited
+// environment, so a case that passed it any other way would be measuring the shell that started the
+// test.
+func runSignOffGuard(t *testing.T, repo string, vars ...string) (code int, output string) {
 	t.Helper()
 	if _, err := exec.LookPath("make"); err != nil {
 		t.Skip("make is not on PATH")
@@ -56,10 +60,12 @@ func runSignOffGuard(t *testing.T, repo string) (code int, output string) {
 	if err != nil {
 		t.Fatalf("resolve the Makefile: %v", err)
 	}
-	// G204: makefile is this repository's own path and the target is a literal.
-	cmd := exec.Command("make", "--no-print-directory", "-f", makefile, "sign-off-guard") //nolint:gosec // G204
+	args := append([]string{"--no-print-directory", "-f", makefile, "sign-off-guard"}, vars...)
+	// G204: makefile is this repository's own path, the target is a literal and the variables come
+	// from the case.
+	cmd := exec.Command("make", args...) //nolint:gosec // G204
 	cmd.Dir = repo
-	cmd.Env = makeEnv()
+	cmd.Env = makeEnv(windowEnv...)
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	switch {
@@ -217,5 +223,119 @@ func TestSignOffGuardStillRefusesAWindowThatDoesNotResolve(t *testing.T) {
 	}
 	if strings.Contains(output, "every one carrying Signed-off-by") {
 		t.Errorf("the guard reported on commits it never read\noutput = %s", output)
+	}
+}
+
+// TestSignOffGuardMeasuresTheWindowItIsGiven is criteria 2 and 3 of task
+// THE-SWEEP-READS-THE-COMMITS-THE-PUSH-BRINGS, for the guard that reads the same window as the
+// secret sweep.
+//
+// What the cases turn on is the verdict and not the printed count, which is the one arrangement a
+// guard that relabelled its output without changing what it read could not satisfy: the window holds
+// an unsigned commit or it does not, and the base is what decides. The count is read back out of the
+// repository rather than written here, for the reason the secret sweep's own cases give.
+func TestSignOffGuardMeasuresTheWindowItIsGiven(t *testing.T) {
+	tests := []struct {
+		name string
+		// base is what the case passes as WINDOW_BASE, and pass says whether it is written on the
+		// command line at all, so that an empty value is a case of its own.
+		base       string
+		pass       bool
+		wantRed    bool
+		wantSays   []string
+		wantSilent []string
+	}{
+		{
+			// The default window holds the unsigned commit, which is what the guard has always
+			// answered, and it is here so that the two overrides below are measured against a base
+			// that refuses.
+			name:     "no override reads the default window",
+			wantRed:  true,
+			wantSays: []string{"no Signed-off-by trailer"},
+		},
+		{
+			name:       "a base that starts after the unsigned commit",
+			base:       "HEAD~1",
+			pass:       true,
+			wantSilent: []string{"no Signed-off-by trailer", "origin/main..HEAD"},
+		},
+		{
+			name:     "a base that holds it",
+			base:     "HEAD~3",
+			pass:     true,
+			wantRed:  true,
+			wantSays: []string{"no Signed-off-by trailer"},
+			// The refusal names the window it read, and naming the default here would send whoever
+			// reads the red to a range that is not the one measured.
+			wantSilent: []string{"origin/main..HEAD"},
+		},
+		{
+			name:       "a base that does not resolve",
+			base:       "refs/remotes/origin/nope",
+			pass:       true,
+			wantRed:    true,
+			wantSays:   []string{"the window could not be determined", "'refs/remotes/origin/nope'"},
+			wantSilent: []string{"every one carrying Signed-off-by"},
+		},
+		{
+			name:       "a base of forty zeros",
+			base:       "0000000000000000000000000000000000000000",
+			pass:       true,
+			wantRed:    true,
+			wantSays:   []string{"the window could not be determined"},
+			wantSilent: []string{"every one carrying Signed-off-by"},
+		},
+		{
+			name:       "an empty base",
+			base:       "",
+			pass:       true,
+			wantRed:    true,
+			wantSays:   []string{"the window could not be determined"},
+			wantSilent: []string{"every one carrying Signed-off-by"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newSignOffRepo(t,
+				"first\n\n"+signOffTrailer,
+				"unsigned",
+				"third\n\n"+signOffTrailer,
+			)
+
+			var vars []string
+			if tt.pass {
+				vars = append(vars, "WINDOW_BASE="+tt.base)
+			}
+			code, output := runSignOffGuard(t, repo, vars...)
+
+			if red := code != 0; red != tt.wantRed {
+				t.Fatalf("the guard refused = %v (exit %d), want refused = %v\noutput = %s",
+					red, code, tt.wantRed, output)
+			}
+			if !tt.wantRed {
+				base := tt.base
+				if !tt.pass {
+					base = "refs/remotes/origin/main"
+				}
+				count := strings.TrimSpace(gitInScratch(t, repo, "rev-list", "--count", "--no-merges",
+					base+"..HEAD"))
+				want := fmt.Sprintf("%s commit(s) in %s..HEAD", count, strings.TrimPrefix(base, "refs/remotes/"))
+				if !strings.Contains(output, want) {
+					t.Errorf("the guard does not report %q\noutput = %s", want, output)
+				}
+			}
+			for _, want := range tt.wantSays {
+				if !strings.Contains(output, want) {
+					t.Errorf("the output does not say %q\noutput = %s", want, output)
+				}
+			}
+			for _, unwanted := range tt.wantSilent {
+				if strings.Contains(output, unwanted) {
+					t.Errorf("the output says %q, which is not the window this case gave"+
+						"\noutput = %s", unwanted, output)
+				}
+			}
+		})
 	}
 }

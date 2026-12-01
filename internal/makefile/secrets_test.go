@@ -82,17 +82,21 @@ func commitFile(t *testing.T, repo, name, content, message string) string {
 }
 
 // runSecrets runs this repository's own secrets target against repo, which is the working directory
-// both sweeps then read.
-func runSecrets(t *testing.T, repo string) (code int, output string) {
+// both sweeps then read. Any vars are make variable assignments, which is where a case says what it
+// wants the target to see: WINDOW_BASE is cut out of the inherited environment, so a case that
+// passed it any other way would be measuring the shell that started the test.
+func runSecrets(t *testing.T, repo string, vars ...string) (code int, output string) {
 	t.Helper()
 	makefile, err := filepath.Abs(filepath.Join("..", "..", "Makefile"))
 	if err != nil {
 		t.Fatalf("resolve the Makefile: %v", err)
 	}
-	// G204: makefile is this repository's own path and the target is a literal.
-	cmd := exec.Command("make", "--no-print-directory", "-f", makefile, "secrets") //nolint:gosec // G204
+	args := append([]string{"--no-print-directory", "-f", makefile, "secrets"}, vars...)
+	// G204: makefile is this repository's own path, the target is a literal and the variables come
+	// from the case.
+	cmd := exec.Command("make", args...) //nolint:gosec // G204
 	cmd.Dir = repo
-	cmd.Env = makeEnv()
+	cmd.Env = makeEnv(windowEnv...)
 	out, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	switch {
@@ -262,4 +266,171 @@ func TestSecretsRefusesAWindowThatDoesNotResolve(t *testing.T) {
 	if strings.Contains(output, "reading the") {
 		t.Errorf("the sweep claimed to read commits after refusing to resolve the window\noutput = %s", output)
 	}
+}
+
+// TestSecretsReadsTheWindowItIsGiven is criteria 2 and 3 of task
+// THE-SWEEP-READS-THE-COMMITS-THE-PUSH-BRINGS.
+//
+// The window cannot be deduced from a ref the event has already moved. On a push to main,
+// refs/remotes/origin/main is the tip that was just pushed, so origin/main..HEAD is empty by
+// construction, and this sweep read zero commits in every CI run it ever had: measured in the Go
+// job's log of 2026-12-01 16:56, "secrets: reading the 0 commit(s) in origin/main..HEAD". So the
+// base is said rather than deduced, and these cases are about what the target does with what it is
+// told.
+//
+// The count is never written in a case. It is read back out of the repository with git rev-list over
+// the same base, because a case that hard-coded 2 would also pass a target that ignored the base and
+// happened to have two commits in the default window.
+//
+// The label is its own assertion, and it is not decoration: a sweep that read the window it was
+// given and reported it as origin/main..HEAD would be telling whoever reads the log that it read
+// something else.
+func TestSecretsReadsTheWindowItIsGiven(t *testing.T) {
+	tests := []struct {
+		name string
+		// base is what the case passes as WINDOW_BASE. The empty string passes nothing, which is
+		// the default path and the one criterion 1 is about.
+		base string
+		// pass is whether WINDOW_BASE is written on the command line at all, so that a case can
+		// pass it empty -- the shape a trigger with no commit range in its payload hands over.
+		pass       bool
+		wantRed    bool
+		wantSays   []string
+		wantSilent []string
+	}{
+		{
+			name: "no override reads the default window",
+		},
+		{
+			name: "a base two commits back",
+			base: "HEAD~2",
+			pass: true,
+			// The default window holds three commits here, so a target that ignored the override
+			// would print 3 against this case's 2.
+			wantSilent: []string{"origin/main..HEAD"},
+		},
+		{
+			name: "a base at the tip",
+			base: "HEAD",
+			pass: true,
+			// An empty range whose base resolves stays green: locally "there is nothing to push" is
+			// a legitimate answer, and it is the refusal above that separates it from "I could not
+			// tell".
+			wantSilent: []string{"origin/main..HEAD"},
+		},
+		{
+			name:       "a base that does not resolve",
+			base:       "refs/remotes/origin/nope",
+			pass:       true,
+			wantRed:    true,
+			wantSays:   []string{"the window could not be determined", "'refs/remotes/origin/nope'"},
+			wantSilent: []string{"reading the"},
+		},
+		{
+			// What a force-push to main hands over: github.event.before names a commit the remote
+			// no longer has. Forty zeros is also what a branch's first push carries.
+			name:       "a base of forty zeros",
+			base:       "0000000000000000000000000000000000000000",
+			pass:       true,
+			wantRed:    true,
+			wantSays:   []string{"the window could not be determined"},
+			wantSilent: []string{"reading the"},
+		},
+		{
+			// An empty value is the third way a payload gives no window, and it has to refuse for
+			// the same reason rather than fall back to the default: a fallback would be the target
+			// deciding to sweep something nobody asked for.
+			name:       "an empty base",
+			base:       "",
+			pass:       true,
+			wantRed:    true,
+			wantSays:   []string{"the window could not be determined"},
+			wantSilent: []string{"reading the"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newSecretsRepo(t)
+			for _, name := range []string{"one.go", "two.go", "three.go"} {
+				commitFile(t, repo, name, "package ordinary\n", "add "+name)
+			}
+
+			var vars []string
+			if tt.pass {
+				vars = append(vars, "WINDOW_BASE="+tt.base)
+			}
+			code, output := runSecrets(t, repo, vars...)
+
+			if red := code != 0; red != tt.wantRed {
+				t.Fatalf("the sweep refused = %v (exit %d), want refused = %v\noutput = %s",
+					red, code, tt.wantRed, output)
+			}
+			if !tt.wantRed {
+				base := tt.base
+				if !tt.pass {
+					base = "refs/remotes/origin/main"
+				}
+				count := strings.TrimSpace(gitInScratch(t, repo, "rev-list", "--count", base+"..HEAD"))
+				want := fmt.Sprintf("reading the %s commit(s) in %s..HEAD",
+					count, strings.TrimPrefix(base, "refs/remotes/"))
+				if !strings.Contains(output, want) {
+					t.Errorf("the sweep does not report %q\noutput = %s", want, output)
+				}
+			}
+			for _, want := range tt.wantSays {
+				if !strings.Contains(output, want) {
+					t.Errorf("the output does not say %q\noutput = %s", want, output)
+				}
+			}
+			for _, unwanted := range tt.wantSilent {
+				if strings.Contains(output, unwanted) {
+					t.Errorf("the output says %q, which is not the window this case gave"+
+						"\noutput = %s", unwanted, output)
+				}
+			}
+		})
+	}
+}
+
+// TestSecretsSweepsTheCommitsTheWindowNamesAndNotOnlyTheLabel is the other half of criterion 2: the
+// count and the label are what the target says, and this is what it does. A secret that sits in a
+// commit the given window excludes is outside what this run is answering about, and one inside it is
+// refused -- the same file, the same secret, two bases.
+//
+// Without this, a target that printed the window it was given and swept origin/main..HEAD anyway
+// would pass every case above.
+func TestSecretsSweepsTheCommitsTheWindowNamesAndNotOnlyTheLabel(t *testing.T) {
+	repo := newSecretsRepo(t)
+	leaked := commitFile(t, repo, "leak.go", secretBearingFile(t), "add a credential")
+	if err := os.Remove(filepath.Join(repo, "leak.go")); err != nil {
+		t.Fatalf("remove the file: %v", err)
+	}
+	gitInScratch(t, repo, "add", "-A")
+	gitInScratch(t, repo, "commit", "-q", "-m", "take it back out")
+	after := strings.TrimSpace(gitInScratch(t, repo, "rev-parse", "HEAD"))
+
+	t.Run("a window that holds the commit", func(t *testing.T) {
+		code, output := runSecrets(t, repo, "WINDOW_BASE="+strings.TrimSpace(
+			gitInScratch(t, repo, "rev-parse", "HEAD~2")))
+
+		if code == 0 {
+			t.Fatalf("a secret inside the window went unnoticed\noutput = %s", output)
+		}
+		if !strings.Contains(output, leaked) {
+			t.Errorf("the refusal does not name commit %s, the one that added it\noutput = %s", leaked, output)
+		}
+	})
+
+	t.Run("a window that starts after it", func(t *testing.T) {
+		code, output := runSecrets(t, repo, "WINDOW_BASE="+after)
+
+		if code != 0 {
+			t.Fatalf("the sweep refused over a window that holds no commit at all (exit %d)\noutput = %s",
+				code, output)
+		}
+		if !strings.Contains(output, "reading the 0 commit(s)") {
+			t.Errorf("the sweep does not say it read nothing\noutput = %s", output)
+		}
+	})
 }

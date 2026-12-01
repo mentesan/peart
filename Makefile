@@ -57,6 +57,31 @@ clean: ## Remove build output
 
 # ----------------------------------------------------------------- checks
 
+# WINDOW_BASE is the base of the window the two commit sweeps read, `secrets` and `sign-off-guard`,
+# and it is one name for both because it is one window (task THE-SWEEP-READS-THE-COMMITS-THE-PUSH-BRINGS).
+#
+# The default is what both targets did before it existed, so local use does not change: the range is
+# origin/main..HEAD, what is about to be offered, and its cost is proportional to the queue rather
+# than to the age of the repository.
+#
+# It exists because the window cannot be deduced from a ref the event has already moved. On a push
+# to main, refs/remotes/origin/main IS the tip that was just pushed, so origin/main..HEAD is empty by
+# construction and both sweeps passed having read nothing -- measured in the Go job's log of
+# 2026-12-01 16:56, a push to main: "secrets: reading the 0 commit(s) in origin/main..HEAD" and
+# "sign-off-guard: 0 commit(s) in origin/main..HEAD, every one carrying Signed-off-by". This tree
+# pushes straight to main and opens almost no pull request, so that was almost all of the traffic:
+# the secret sweep over commits had never read a commit in the CI. The CI now says the window
+# instead, from the event's own payload -- github.event.before on a push, the pull request's base sha
+# on a pull request -- which is the window the DCO job in the same file already builds.
+#
+# A base that does not resolve is a red, and that is unchanged on purpose: it is what the two targets
+# already answer in a fresh clone or with the remote ref pruned, and it now covers two more cases. A
+# force-push to main makes github.event.before name a commit the remote no longer has, and a branch's
+# first push makes it all zeros; an empty value does the same. All of them are a range nobody built,
+# and reporting every commit clean over a set that was never read is the one answer a secret sweep
+# must not give. The repair is to look, not to switch the check off.
+WINDOW_BASE ?= refs/remotes/origin/main
+
 # One list, in three groups, and the groups are what the CI jobs run. The split is by what a runner
 # has to install beyond the repository, which is the only thing that forced the CI to enumerate
 # targets by hand in the first place: check-go needs the Go toolchain plus golangci-lint and gitleaks,
@@ -861,10 +886,13 @@ secrets-tool-check:
 # permanent in the history, and until this target read commits nothing in the gate would have seen
 # it. After publication this is the last check before a secret becomes public and irreversible.
 #
-# The window is origin/main..HEAD, the same one sign-off-guard reads and for the same reason: it is
+# The window is WINDOW_BASE..HEAD, the same one sign-off-guard reads and for the same reason: it is
 # what is about to be merged and pushed, and its cost is proportional to the queue rather than to the
-# age of the repository. The full history is not in the gate; it is a measurement, run once before
-# publication and recorded in that task's report (908 commits read without -m, 914 with, 0 findings).
+# age of the repository. The base defaults to origin/main, which is what this read before the
+# variable existed; why the CI has to state the window instead of deducing it from a ref the event
+# has already moved is written above that variable. The full history is not in the gate; it is a
+# measurement, run once before publication and recorded in that task's report (908 commits read
+# without -m, 914 with, 0 findings).
 #
 # -m is what makes the sweep read a merge. `git log -p` shows no patch for a merge commit, so the
 # content of a conflict resolution is invisible without it: measured on this history, the default
@@ -881,18 +909,21 @@ secrets-tool-check:
 # whole output goes into a check-log nobody re-reads. --redact comes with it and is not optional:
 # the finding line would otherwise carry the secret itself into that log file, which is one more
 # copy of it on disk, written by the check that exists to stop copies of it.
-secrets: secrets-tool-check ## gitleaks over the working tree and over the commits in origin/main..HEAD
+secrets: secrets-tool-check ## gitleaks over the working tree and over the commits in WINDOW_BASE..HEAD
 	gitleaks dir . --no-banner --config .gitleaks.toml -v --redact
-	@if ! base=$$(git rev-parse --verify --quiet refs/remotes/origin/main^{commit}); then \
+	@name='$(WINDOW_BASE)'; window="$${name#refs/remotes/}"; \
+	if ! base=$$(git rev-parse --verify --quiet "$$name^{commit}"); then \
 		echo "secrets: the window could not be determined, so no commit was read."; \
-		echo "  refs/remotes/origin/main does not resolve to a commit, and origin/main..HEAD is the"; \
+		echo "  '$$name' does not resolve to a commit, and $$window..HEAD is the"; \
 		echo "  range this sweep reads. An unresolved boundary makes that range empty, and an empty"; \
 		echo "  range would report every commit clean without having read one, so this is a red."; \
-		echo "  Fix it with 'git fetch origin main', then run this again."; \
+		echo "  With the default base, fix it with 'git fetch origin main'. With a base given through"; \
+		echo "  WINDOW_BASE, the name above is what does not exist here, and the fix is to look at why:"; \
+		echo "  after a force-push the event's own 'before' names a commit the remote no longer has."; \
 		exit 1; \
 	fi; \
 	count=$$(git rev-list --count "$$base..HEAD"); \
-	echo "secrets: reading the $$count commit(s) in origin/main..HEAD, merges included"; \
+	echo "secrets: reading the $$count commit(s) in $$window..HEAD, merges included"; \
 	gitleaks git . --no-banner --config .gitleaks.toml -v --redact --log-opts "$$base..HEAD -m"
 
 .PHONY: vuln
@@ -2952,7 +2983,10 @@ undeclared-guard: ## Refuse a JS name referenced and declared nowhere. Not a typ
 # pruned, `origin/main` names nothing; a target that then measured an empty range would announce
 # that every commit is signed about a set it never built. That is the exact failure this month was
 # spent on, in the CI parity guard and in merge-screen's three exit statuses: "I measured and it is
-# clean" and "I could not measure" are opposite facts, and only one of them is green.
+# clean" and "I could not measure" are opposite facts, and only one of them is green. The base of the
+# window is WINDOW_BASE, whose own comment says why the CI states it rather than deducing it, and
+# that refusal now covers the bases an event hands over as well: a force-push and a branch's first
+# push both name something this clone cannot resolve, and both are reds for the reason above.
 # Written once, and not merely written (task THE-TRAILER-IS-WRITTEN-ONCE). Five of the fifteen
 # commits before this one carry the same Signed-off-by line twice, measured by counting trailers per
 # commit: b8202d3, 2befaf6, 135157a, a37bcf2 and ca62029. Nothing was broken by it -- the DCO asks for
@@ -2970,16 +3004,21 @@ undeclared-guard: ## Refuse a JS name referenced and declared nowhere. Not a typ
 # This half is proven by the cases in internal/makefile, and not by guards-selftest, because the
 # defect cannot be planted here: that harness mutates a versioned file and runs the target against
 # this tree, and this guard reads git history. Planting a doubled trailer in the working repository
-# means rewriting its history, and the alternative, a variable that moves the window, would put a
-# bypass on the one guard whose subject is provenance. The Go cases build a repository of their own
-# and run this very target against it, which is the same thing check-log's scratch cases do.
-sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-off-by, once; refuses to guess when the window does not resolve
-	@if ! base=$$(git rev-parse --verify --quiet refs/remotes/origin/main^{commit}); then \
+# means rewriting its history. A variable that moves the window does exist now, WINDOW_BASE above,
+# because the CI has to state the window the event brought rather than deduce it from a ref the push
+# already moved; what it does not do is make this plantable here, since a commit message is not a
+# versioned file for that harness to mutate. The Go cases build a repository of their own and run
+# this very target against it, which is the same thing check-log's scratch cases do.
+sign-off-guard: ## Every non-merge commit in WINDOW_BASE..HEAD carries Signed-off-by, once; refuses to guess when the window does not resolve
+	@name='$(WINDOW_BASE)'; window="$${name#refs/remotes/}"; \
+	if ! base=$$(git rev-parse --verify --quiet "$$name^{commit}"); then \
 		echo "sign-off-guard: the window could not be determined, so nothing was measured."; \
-		echo "  refs/remotes/origin/main does not resolve to a commit, and origin/main..HEAD is the"; \
+		echo "  '$$name' does not resolve to a commit, and $$window..HEAD is the"; \
 		echo "  range this guard checks. An unresolved boundary makes that range empty, and an empty"; \
 		echo "  range would report every commit signed without having read one, so this is a red."; \
-		echo "  Fix it with 'git fetch origin main', then run this again."; \
+		echo "  With the default base, fix it with 'git fetch origin main'. With a base given through"; \
+		echo "  WINDOW_BASE, the name above is what does not exist here, and the fix is to look at why:"; \
+		echo "  after a force-push the event's own 'before' names a commit the remote no longer has."; \
 		exit 1; \
 	fi; \
 	total=$$(git rev-list --count --no-merges "$$base..HEAD"); \
@@ -2999,7 +3038,7 @@ sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-of
 	done); \
 	refused=; \
 	if [ -n "$$missing" ]; then \
-		echo "sign-off-guard: commit(s) in origin/main..HEAD with no Signed-off-by trailer:"; \
+		echo "sign-off-guard: commit(s) in $$window..HEAD with no Signed-off-by trailer:"; \
 		printf '%s\n' "$$missing" | sed 's/^/  /'; \
 		echo "  Use 'git commit -s', or 'git commit --amend -s' for the tip. See CONTRIBUTING.md."; \
 		echo "  The trailer is the Developer Certificate of Origin: it is the record that whoever"; \
@@ -3007,7 +3046,7 @@ sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-of
 		refused=yes; \
 	fi; \
 	if [ -n "$$repeated" ]; then \
-		echo "sign-off-guard: commit(s) in origin/main..HEAD carrying the same Signed-off-by twice:"; \
+		echo "sign-off-guard: commit(s) in $$window..HEAD carrying the same Signed-off-by twice:"; \
 		printf '%s\n' "$$repeated" | sed 's/^/  /'; \
 		echo "  Delete the repeated line with 'git commit --amend' and run this again. One line"; \
 		echo "  certifies once however many times it is written, so the second only leaves whoever"; \
@@ -3019,7 +3058,7 @@ sign-off-guard: ## Every non-merge commit in origin/main..HEAD carries Signed-of
 		refused=yes; \
 	fi; \
 	if [ -n "$$refused" ]; then exit 1; fi; \
-	echo "sign-off-guard: $$total commit(s) in origin/main..HEAD, every one carrying Signed-off-by;" \
+	echo "sign-off-guard: $$total commit(s) in $$window..HEAD, every one carrying Signed-off-by;" \
 		"$$merges merge(s) skipped, which certify nothing of their own"
 
 .PHONY: sbom

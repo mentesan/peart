@@ -594,7 +594,7 @@ extraível mecanicamente de qualquer forma.
   a instalação guarda.
 - `binary-guard`: nenhum arquivo versionado é executável compilado, ELF, Mach-O ou PE, qualquer que
   seja o tamanho ou o nome.
-- `sign-off-guard`: todo commit que não seja merge em `origin/main..HEAD` carrega `Signed-off-by`, e
+- `sign-off-guard`: todo commit que não seja merge na janela carrega `Signed-off-by`, e
   carrega uma vez: a mesma linha repetida reprova, duas linhas diferentes passam. A distinção é o
   desenho inteiro, porque commit escrito a quatro mãos certifica uma vez por autor, e linha repetida
   não certifica duas vezes, só faz quem lê o histórico perguntar se houve dois atos. A comparação
@@ -602,13 +602,14 @@ extraível mecanicamente de qualquer forma.
   presença já reconhece. Essa metade é provada pelos casos de `internal/makefile` e não pela
   `guards-selftest`: aquele arranjo muta arquivo versionado e roda o alvo contra esta árvore, e o
   assunto desta guarda é mensagem de commit, então plantar o defeito aqui exigiria reescrever o
-  histórico, e a alternativa, variável que move a janela, poria bypass na única guarda cujo assunto é a
-  procedência de autoria. A regra sempre esteve no `CONTRIBUTING.md` e no checklist daqui, e a única coisa que a
+  histórico. A variável que move a janela existe desde THE-SWEEP-READS-THE-COMMITS-THE-PUSH-BRINGS,
+  e não muda isso: mensagem de commit não é arquivo versionado que aquele arranjo possa mutar. A
+  regra sempre esteve no `CONTRIBUTING.md` e no checklist daqui, e a única coisa que a
   verificava era um job da CI preso em `if: github.event_name == 'pull_request'`, num fluxo que
   empurra direto para a `main` e nunca abre PR: o job jamais rodou, e cinco commits chegaram à
-  `origin/main` sem o trailer. A janela é `origin/main..HEAD` porque é onde o conserto custa um
-  `--amend -s`, e porque dez commits de agosto e setembro não o têm e reescrever história empurrada
-  não está em questão.
+  `origin/main` sem o trailer. A janela vai do que `WINDOW_BASE` nomeia até o `HEAD`, com
+  `refs/remotes/origin/main` como padrão, porque é onde o conserto custa um `--amend -s`, e porque
+  dez commits de agosto e setembro não o têm e reescrever história empurrada não está em questão.
   Merge é pulado por `--no-merges`, não por lista de hash: um merge não traz declaração de autoria de
   ninguém, o conteúdo veio dos dois pais e cada um foi assinado por quem o escreveu. Janela que não
   resolve é vermelho e não passe livre: em clone novo, ou com o ref podado, `origin/main` não nomeia
@@ -698,7 +699,7 @@ o escopo dela é o sufixo `-guard`, e `secrets` é ferramenta, não guarda de te
 desde THE-SECRET-SCAN-READS-THE-COMMITS-TOO ele responde duas perguntas e não uma.
 
 `gitleaks dir` lê o que está no disco, que é o que a instalação embarcaria. `gitleaks git` lê os
-commits de `origin/main..HEAD`, que é o que um repositório publicado expõe. A segunda a árvore não
+commits da janela, que é o que um repositório publicado expõe. A segunda a árvore não
 consegue responder por construção: segredo que entra num commit e sai no seguinte desaparece da
 árvore e fica permanente no histórico, e até o alvo passar a ler commit nada no portão teria visto.
 Depois da publicação essa metade é a última checagem antes de um segredo virar público e
@@ -708,6 +709,18 @@ A janela é a mesma da `sign-off-guard` e pelo mesmo motivo, e janela que não r
 mesmo motivo também: `origin/main` não nomeando nada deixa o intervalo vazio, e intervalo vazio
 relataria todo commit limpo sem ter lido um. O histórico inteiro **não** está no portão; ele foi
 medido uma vez antes da publicação, com o resultado no relatório daquela tarefa.
+
+A base da janela é dita, não deduzida, e isso é THE-SWEEP-READS-THE-COMMITS-THE-PUSH-BRINGS. Num
+push para a `main`, `refs/remotes/origin/main` é a própria ponta empurrada, de modo que
+`origin/main..HEAD` é vazio por construção: medido no log do job Go de 01/12/2026, "secrets: reading
+the 0 commit(s) in origin/main..HEAD". Como esta árvore empurra direto para a `main` e quase não
+abre pull request, isso era quase todo o tráfego, e a metade de commits nunca leu um commit na CI.
+Quem conhece o evento diz a base, por `WINDOW_BASE`: na CI ela vem do payload, a mesma janela que o
+job de DCO monta ao lado, e localmente o padrão continua `refs/remotes/origin/main`. Força-push na
+`main` e primeiro push de um ramo passam a reprovar, porque a base que o evento entrega não resolve,
+e o conserto é olhar, nunca desligar. A variável é uma só para os dois alvos porque a janela é uma
+só, e o que ela consegue encolher no portão local é o mesmo que já se encolhe não rodando o alvo; na
+CI ela mora no diff do workflow, que é onde alguém a revisa.
 
 Três detalhes que custaram medição e por isso ficam escritos. O `-m` é o que faz a varredura ler
 merge, porque `git log -p` não mostra patch de commit de merge: sem ele a invocação lê 908 dos 914

@@ -213,7 +213,34 @@ jobs:
         # including the twelve that no job ran until this task, and ci-parity-guard, which fails if a
         # group the gate depends on stops being invoked by any workflow. A target cannot be added to the
         # gate and forgotten here, because this step does not name targets.
-        run: make check-go
+        #
+        # WINDOW_BASE is the base of the window two of those targets read: `secrets`, whose second
+        # half sweeps the commits a published repository would expose, and `sign-off-guard`. It is
+        # said here because it cannot be deduced from a ref the event has already moved: on a push to
+        # main, refs/remotes/origin/main IS the tip just pushed, so origin/main..HEAD is empty by
+        # construction and both targets passed having read nothing -- "reading the 0 commit(s)" in
+        # this job's log of 2026-12-01 16:56, and the same 0 from sign-off-guard. This tree pushes
+        # straight to main, so that was almost every run (task
+        # THE-SWEEP-READS-THE-COMMITS-THE-PUSH-BRINGS). The window is the one the DCO job above
+        # already builds from the event's own payload, through env: for the same reason it does, so
+        # that no workflow expression is ever parsed as shell.
+        #
+        # A base that does not resolve stays a red, by the targets' own refusal and not by anything
+        # written here. That is new on two paths and it is the intended answer on both: a force-push
+        # to main makes github.event.before name a commit the remote no longer has, and a trigger
+        # that carries no range at all -- schedule, workflow_dispatch, neither of which this workflow
+        # declares today -- would hand over an empty value. Either way the fix is to look, because
+        # reporting every commit clean over a set nobody read is what this window exists to stop.
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = 'pull_request' ]; then
+            base="$PR_BASE"
+          else
+            base="$PUSH_BASE"
+          fi
+          make check-go WINDOW_BASE="$base"
 
       - name: Tests (unit + integration, browser skipped)
         # `make test-short` runs js-syntax and then `go test -short -race ./...`: every browser test

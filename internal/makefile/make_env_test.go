@@ -22,9 +22,15 @@ import (
 // with := and a simple assignment beats the environment. Keeping them out anyway costs nothing and
 // removes the dependency on that detail: the day one of them becomes ?= the harness does not quietly
 // start measuring someone's shell.
+//
+// windowEnv is the third, and it is the sharpest of the three: WINDOW_BASE decides which commits
+// `secrets` and `sign-off-guard` read, the CI exports it from the event's own payload, and a case
+// that inherited it would run those targets against a base that belongs to another repository. The
+// window a case wants goes on make's command line, where the case itself shows it.
 var (
 	checkLogEnv  = []string{"CHECK_LOG_", "TEST_VERBOSE"}
 	venvDriftEnv = []string{"RENDER_VENV", "RENDER_STAMP", "RENDER_PYTHON", "PYTHON_ID"}
+	windowEnv    = []string{"WINDOW_BASE"}
 )
 
 // makeEnv is the environment a make subprocess gets: this process's own, minus every variable whose
