@@ -73,7 +73,7 @@ clean: ## Remove build output
 # three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
 # expresses; `test` here is the local full suite and the browser job is not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1488,6 +1488,19 @@ job-ceiling-guard: ## Every CI job declares a ceiling, and one pass through its 
 action-pin-guard: ## Every third-party action a workflow runs is pinned to a commit, with its tag beside it
 	@$(GO) run ./cmd/peart action-pin-check
 
+.PHONY: checkout-credential-guard
+# The fourth acquaintance with .github/workflows, and a guard of its own rather than a second arm of
+# the pin: the name is what a reader sees in the red, and an action-pin-guard failing over a credential
+# sends them to investigate the wrong question. Only the parse is shared, through readWorkflowDocs.
+# actions/checkout writes the job's token into the runner's .git/config by default, and nothing here
+# reads it: no workflow runs git push, fetch, pull or remote, and the two steps that do write outward
+# take their token by parameter, as GH_TOKEN for `gh release create` and as `password:` for
+# docker/login-action. In release.yml's binaries job that unused credential sits beside contents: write.
+# It judges the value and never the presence of the key, because `persist-credentials: true` is the
+# default written out loud rather than removed, and a guard measuring presence would call it green.
+checkout-credential-guard: ## Every actions/checkout step declares persist-credentials: false
+	@$(GO) run ./cmd/peart checkout-credential-check
+
 .PHONY: weasyprint-floor-guard
 # A program and not a recipe, and assertion 1 is the whole reason: the Go side is read by parsing Go,
 # because a constant commented out leaves the text in the file and the declaration gone, and no
@@ -2761,6 +2774,16 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red action-pin-guard "other than a full commit"; restore $$f; green action-pin-guard; \
 	fi; \
 	verdict action-pin-guard "an action reference back on a tag its owner can reaim"; \
+	if ready checkout-credential-guard; then \
+	f=.github/workflows/docs.yml; save $$f; \
+	mutate $$f '/persist-credentials: false/d'; \
+	red checkout-credential-guard "does not declare persist-credentials: false"; restore $$f; \
+	green checkout-credential-guard; \
+	mutate $$f 's|persist-credentials: false|persist-credentials: true|'; \
+	red checkout-credential-guard "something other than false"; restore $$f; \
+	green checkout-credential-guard; \
+	fi; \
+	verdict checkout-credential-guard "a checkout step keeping the job token in .git/config"; \
 	if ready python-series-guard; then \
 	f=.github/workflows/docs.yml; save $$f; \
 	mutate $$f "s|python-version: '3.12'|python-version: '3.11'|"; \

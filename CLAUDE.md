@@ -627,6 +627,23 @@ extraível mecanicamente de qualquer forma.
   forma e nunca valor de SHA, e é isso que faz o PR do dependabot, que move os 28 pinos e os 28
   comentários de uma vez, passar sem ninguém editar lista de SHA guardada em outro lugar; lista assim
   transforma a atualização em trabalho manual, que é como um pino envelhece.
+- `checkout-credential-guard`: toda ocorrência de `actions/checkout` declara
+  `persist-credentials: false`. Por padrão a ação grava o token do job no `.git/config` do runner, e
+  nada nesta árvore lê esse credencial: nenhum workflow roda `git push`, `fetch`, `pull` ou `remote`,
+  nenhum declara submódulo, e os dois passos que escrevem para fora recebem o token por parâmetro, o
+  `gh release create` por `GH_TOKEN` e o `docker/login-action` por `password:`. No job de binários do
+  `release.yml` esse credencial que ninguém usa fica ao lado de `contents: write`, de modo que
+  qualquer passo daquele job, inclusive um de ação de terceiro, encontra ali uma credencial capaz de
+  empurrar para este repositório. Afere o valor e nunca a presença da chave: `persist-credentials:
+  true` é o padrão escrito em voz alta em vez de removido, e guarda que medisse presença o daria por
+  verde. É guarda própria e não um segundo braço da `action-pin-guard`, porque o nome é o que aparece
+  no vermelho e uma `action-pin-guard` reprovando por causa de credencial manda quem lê investigar a
+  pergunta errada; só o parse é compartilhado, pelo `readWorkflowDocs`. Julga a ação que esta árvore
+  usa, `actions/checkout`, por esse caminho exato: um fork dela escaparia, e casar qualquer coisa
+  terminada em `/checkout` acusaria ação sem relação com essa. Adotar um fork é decisão, e vem
+  acompanhada de a guarda aprender o nome novo. O dia em que um job precisar empurrar por git ela
+  reprova, e é o comportamento desejado, dito na própria mensagem de recusa: devolver credencial a um
+  job passa a ser decisão escrita em vez de herança do padrão da ação.
 
 **Front-end e documentação.**
 

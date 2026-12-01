@@ -7,9 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -184,36 +182,19 @@ func runActionPinCheck(workflows string, out io.Writer) error {
 }
 
 // readWorkflowUses collects every `uses:` value under dir, with the line comment written beside it,
-// and says how many files it read. A missing directory is zero files and not an error of its own, so
-// that the refusal the caller writes is the one about having measured nothing.
+// and says how many files it read. The reading itself is readWorkflowDocs, shared with
+// checkout-credential-check, which is also where the decision that a missing directory is zero files
+// rather than an error lives: the refusal that belongs to having measured nothing is written here.
 func readWorkflowUses(dir string) ([]actionUse, int, error) {
-	entries, err := os.ReadDir(dir)
+	docs, err := readWorkflowDocs(dir)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, 0, nil
-		}
-		return nil, 0, fmt.Errorf("read %s: %w", dir, err)
+		return nil, 0, err
 	}
 	var uses []actionUse
-	files := 0
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || (!strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml")) {
-			continue
-		}
-		path := filepath.Join(dir, name)
-		data, err := os.ReadFile(path) //nolint:gosec // path comes from walking the directory given
-		if err != nil {
-			return nil, 0, fmt.Errorf("read %s: %w", path, err)
-		}
-		var doc yaml.Node
-		if err := yaml.Unmarshal(data, &doc); err != nil {
-			return nil, 0, fmt.Errorf("parse %s: %w", path, err)
-		}
-		files++
-		uses = append(uses, collectUses(path, &doc)...)
+	for _, d := range docs {
+		uses = append(uses, collectUses(d.file, d.doc)...)
 	}
-	return uses, files, nil
+	return uses, len(docs), nil
 }
 
 // collectUses walks every node of one parsed workflow and returns the value of each mapping key

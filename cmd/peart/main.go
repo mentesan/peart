@@ -113,6 +113,10 @@ var commands = []command{
 		kindChecking, cmdActionPinCheck,
 	},
 	{
+		"checkout-credential-check", "Check every checkout step declares persist-credentials: false",
+		kindChecking, cmdCheckoutCredentialCheck,
+	},
+	{
 		"image-platform-check", "Check the Dockerfile's build stage cross compiles instead of emulating",
 		kindChecking, cmdImagePlatformCheck,
 	},
