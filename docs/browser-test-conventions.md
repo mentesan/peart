@@ -26,9 +26,10 @@ tratada como candidata a task futura, não bundlada aqui.
 ## Por que este documento existe
 
 Os dois jobs de browser da CI rerodam o que cada um cobre: `browser-webtest` repete
-`internal/webtest` até duas vezes, `browser-portal` repete `internal/portaltest` mais os cinco
-testes de `internal/httpapi` até três. Uma falha transitória se autocura, uma falha real reprova em
-toda tentativa. Isso protege o build de um flake genuíno, mas tem um efeito
+`internal/webtest`, `browser-portal` repete `internal/portaltest` mais os cinco testes de
+`internal/httpapi`. Quantas vezes cada um repete está declarado no `ci.yml` e em lugar nenhum além
+dele. Uma falha transitória se autocura, uma falha real reprova em toda tentativa. Isso protege o
+build de um flake genuíno, mas tem um efeito
 colateral: dois vermelhos podem sobreviver por semanas sem ninguém nomeá-los, porque conviver com
 "a suíte de browser as vezes falha, roda de novo" nunca obriga a dizer qual teste, em qual pacote,
 por qual motivo. "Flake pré-existente" não examinado é exatamente a classe de falso verde que a
@@ -453,8 +454,9 @@ parte do porquê sobreviveram sem nome; o comentário daquele job falava de "run
 deadline de 20s", mas nenhum dos dois mede esse deadline específico.
 
 O job `browser` nomeado nesta seção é o arranjo de setembro de 2026. A task
-THE-RETRY-FITS-IN-THE-JOB-THAT-HOLDS-IT o dividiu em `browser-webtest` e `browser-portal`, com dois
-e três tentativas respectivamente; o que se lê abaixo continua valendo como história daquele dia.
+THE-RETRY-FITS-IN-THE-JOB-THAT-HOLDS-IT o dividiu em `browser-webtest` e `browser-portal`, cada um
+com o seu número de tentativas declarado no `ci.yml`; o que se lê abaixo continua valendo como
+história daquele dia.
 
 ### `TestRunServeAnswersHealthzThenShutsDownCleanly` (`cmd/peart-portal`)
 
@@ -794,5 +796,5 @@ reprova aquele job em vez de sobreviver invisível como este.
 falhar, emite as linhas de falha como uma anotação `::warning::` multi-linha, além de continuarem
 no log bruto do job. Um build quebrado ou um panic sem `--- FAIL:` nenhum ainda gera um aviso, só
 com um texto diferente dizendo que não foi uma asserção de teste. O laço em si é o mesmo nos dois
-jobs, com `sleep 5` entre as tentativas; o que difere é quantas, duas no `browser-webtest` e três
-no `browser-portal`.
+jobs, com `sleep 5` entre as tentativas; o que difere é quantas, e esse número está declarado no
+`ci.yml`.

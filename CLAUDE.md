@@ -338,9 +338,9 @@ não aparece: as três que existiam checavam menos, e a do `spec` validava o con
 o `spec-diff` sem o `-portal-spec` que o alvo passa.
 
 A suíte de navegador é a única exceção deliberada, e está dita no comentário acima da linha de
-`check`: a CI a roda pelo invólucro próprio dela, com três tentativas e uma lista explícita de testes
-de `internal/httpapi`, que alvo nenhum do Makefile expressa. Por isso `test` não é um grupo e a guarda
-não o exige de nenhum workflow.
+`check`: a CI a roda pelo invólucro próprio dela, que repete a tentativa e nomeia uma lista
+explícita de testes de `internal/httpapi`, nada disso expresso por alvo nenhum do Makefile. Por isso
+`test` não é um grupo e a guarda não o exige de nenhum workflow.
 
 O pin do `golangci-lint` mora em `.golangci-lint-version`, lido pelo `Makefile` e pelo job `go` da CI.
 Antes ele morava na `ci.yml`, porque a action só aceitava a versão literal no YAML, e o `Makefile` o
@@ -349,10 +349,12 @@ extraía de lá com `awk`: um pin que vive num workflow morre com o workflow.
 `make check-fast` é o loop rotineiro: os mesmos gates de `make check`, trocando `test` por
 `test-short`, de modo que a suíte de browser (`internal/webtest`, `internal/portaltest`) fica de
 fora. Na CI ela é coberta por dois jobs, cada um num runner próprio, serializados por dentro e com
-retry: `browser-webtest` roda `internal/webtest` em até duas tentativas, e `browser-portal` roda
-`internal/portaltest` mais os cinco testes de browser de `internal/httpapi` em até três. A
-assimetria é de custo e não de confiança: uma tentativa do primeiro leva 22 minutos e uma do segundo
-três, então a terceira ali custaria mais do que informa. Os dois declaram `PEART_REQUIRE_BROWSER`,
+retry: `browser-webtest` roda `internal/webtest`, e `browser-portal` roda `internal/portaltest` mais
+os cinco testes de browser de `internal/httpapi`. Quantas tentativas cada um faz está declarado no
+`ci.yml` e em lugar nenhum além dele, ao lado da aritmética de teto que decide o número: copiado
+para cá, ele já derivou duas vezes. A assimetria entre os dois é de custo e não de confiança, e é
+ela que decide o número, porque uma tentativa do primeiro custa dezenas de minutos e uma do segundo
+custa poucos, de modo que repetir o primeiro é caro. Os dois declaram `PEART_REQUIRE_BROWSER`,
 que faz máquina sem navegador reprovar o job em vez de pular a suíte e relatar verde. A CI roda, e
 roda depois do push: até o ramo ser empurrado, a leitura de browser que existe é a rodada local de
 `make check-log` descrita adiante. Use `make check`

@@ -69,9 +69,11 @@ clean: ## Remove build output
 # half -- it fails when a group this list depends on is not invoked by any workflow, so deleting a job
 # cannot quietly shrink what the CI runs.
 #
-# The browser suite is the one deliberate exception. The CI runs it through its own wrapper, with
-# three attempts and an explicit list of internal/httpapi browser tests, which no Makefile target
-# expresses; `test` here is the local full suite and the browser job is not expected to call it.
+# The browser suite is the one deliberate exception, and it does run in the CI: through the browser
+# jobs' own wrapper, which retries the attempt and names an explicit list of internal/httpapi browser
+# tests, neither of which any Makefile target expresses. How many attempts each job makes is declared
+# in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
+# this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
 check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
