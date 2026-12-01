@@ -170,8 +170,22 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # fetch-depth: 0 because two targets inside `make check-go` read the window
+        # refs/remotes/origin/main..HEAD and refuse rather than sweep an empty range: `secrets`,
+        # whose second half reads the commits a published repository would expose, and
+        # `sign-off-guard`. At the default depth of 1 that ref exists on a push and not on a pull
+        # request, because checkout's refspec is built from the event's own ref: for
+        # refs/heads/main it is +<sha>:refs/remotes/origin/main, and for refs/pull/N/merge it is
+        # +<sha>:refs/remotes/pull/N/merge, which names no origin branch at all. Asking for all
+        # history takes the other path, whose first refspec is +refs/heads/*:refs/remotes/origin/*.
+        # That is why this job went red on the first pull request this repository ever had and had
+        # been green on every push before it. The ref has to come from here and not from a later
+        # `git fetch`, because checkout drops the token before the next step runs.
+        # Measured on run 46645566767: this job's checkout 1s at depth 1, the DCO job's 3s at depth
+        # 0 over 981 commits, in the same run.
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
