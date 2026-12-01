@@ -41,7 +41,6 @@ docs/browser-test-conventions.md	2. **Falha só sob contenção real de CPU, lim
 docs/browser-test-conventions.md	3. **Falha intermitente mesmo isolado e limpo** — não-determinismo real. Se `-race` acusar corrida
 docs/browser-test-conventions.md	Isolar primeiro, sempre — nunca julgar pela suíte inteira rodando junto:
 docs/browser-test-conventions.md	TestRunServeAnswersHealthzThenShutsDownCleanly") já tinha diagnosticado e corrigido — só que na
-docs/browser-test-conventions.md	`go test` (sem precisar de `-v` — `--- FAIL: TestName` já aparece por padrão) e, se a tentativa
 docs/browser-test-conventions.md	`hasMore` (`true` na primeira página, `false` na segunda) — o próprio sinal que aquele commit
 docs/browser-test-conventions.md	`http.Transport` do cliente de teste, timeout elevado de 1s para 10s — exatamente o que o commit
 docs/browser-test-conventions.md	`webui_test.go` — `TestAPIClientHandlesCSRFPaginationAndProblemJSON`,

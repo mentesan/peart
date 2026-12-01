@@ -28,7 +28,7 @@ tratada como candidata a task futura, não bundlada aqui.
 Os dois jobs de browser da CI rerodam o que cada um cobre: `browser-webtest` repete
 `internal/webtest`, `browser-portal` repete `internal/portaltest` mais os cinco testes de
 `internal/httpapi`. Quantas vezes cada um repete está declarado no `ci.yml` e em lugar nenhum além
-dele. Uma falha transitória se autocura, uma falha real reprova em toda tentativa. Isso protege o
+dele, fora a tentativa extra que a recusa do portão de navegador ganha, descrita adiante. Uma falha transitória se autocura, uma falha real reprova em toda tentativa. Isso protege o
 build de um flake genuíno, mas tem um efeito
 colateral: dois vermelhos podem sobreviver por semanas sem ninguém nomeá-los, porque conviver com
 "a suíte de browser as vezes falha, roda de novo" nunca obriga a dizer qual teste, em qual pacote,
@@ -791,10 +791,19 @@ reprova aquele job em vez de sobreviver invisível como este.
 
 ## O retry da CI agora nomeia o que falhou
 
-`.github/workflows/ci.yml`, nos dois jobs de browser: cada tentativa do retry captura a saída do
-`go test` (sem precisar de `-v` — `--- FAIL: TestName` já aparece por padrão) e, se a tentativa
-falhar, emite as linhas de falha como uma anotação `::warning::` multi-linha, além de continuarem
-no log bruto do job. Um build quebrado ou um panic sem `--- FAIL:` nenhum ainda gera um aviso, só
-com um texto diferente dizendo que não foi uma asserção de teste. O laço em si é o mesmo nos dois
-jobs, com `sleep 5` entre as tentativas; o que difere é quantas, e esse número está declarado no
-`ci.yml`.
+`scripts/browser-suite.sh`, chamado pelos dois jobs de browser do
+`.github/workflows/ci.yml`: cada tentativa captura a saída do `go test` (sem precisar de `-v`, porque
+`--- FAIL: TestName` já aparece por padrão) e, se a tentativa falhar, emite as linhas de falha como
+uma anotação `::warning::` multi-linha, além de continuarem no log bruto do job. Um build quebrado
+ou um panic sem `--- FAIL:` nenhum ainda gera um aviso, só com um texto diferente dizendo que não
+foi uma asserção de teste. O laço é literalmente o mesmo nos dois jobs desde
+THE-GATE-REFUSAL-EARNS-A-SECOND-ATTEMPT, que o tirou de duas cópias inline no YAML; o que difere
+está nos argumentos, e o número de tentativas continua declarado no `ci.yml`, por job.
+
+A recusa do portão de navegador é o único caso julgado à parte, e ela não é asserção de teste
+nenhuma: quando nenhum navegador sobe, todo teste do pacote reprova com a mesma frase do
+`internal/browsergate`, foram 458 delas em 01/12/2026, e listar esses nomes é verdade na letra e
+inútil na prática. O aviso nomeia a recusa, não lista teste, e ganha uma tentativa extra além da
+declarada, uma só. Duas recusas seguidas não são transiente, e a segunda diz isso em vez de comprar
+uma terceira tentativa. Quem afere isso é o `internal/browserretry`, que alimenta o script com log
+pronto e conta as tentativas, sem runner e sem navegador.

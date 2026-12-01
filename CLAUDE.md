@@ -352,7 +352,10 @@ fora. Na CI ela é coberta por dois jobs, cada um num runner próprio, serializa
 retry: `browser-webtest` roda `internal/webtest`, e `browser-portal` roda `internal/portaltest` mais
 os cinco testes de browser de `internal/httpapi`. Quantas tentativas cada um faz está declarado no
 `ci.yml` e em lugar nenhum além dele, ao lado da aritmética de teto que decide o número: copiado
-para cá, ele já derivou duas vezes. A assimetria entre os dois é de custo e não de confiança, e é
+para cá, ele já derivou duas vezes. O laço que gasta essas tentativas é o
+`scripts/browser-suite.sh`, chamado pelos dois jobs e aferido pelo `internal/browserretry`, e a
+única falha que ganha tentativa além da declarada é a recusa do portão de navegador, que aborta
+antes de rodar teste: uma só, e a segunda recusa diz que duas seguidas não são transiente. A assimetria entre os dois é de custo e não de confiança, e é
 ela que decide o número, porque uma tentativa do primeiro custa dezenas de minutos e uma do segundo
 custa poucos, de modo que repetir o primeiro é caro. Os dois declaram `PEART_REQUIRE_BROWSER`,
 que faz máquina sem navegador reprovar o job em vez de pular a suíte e relatar verde. A CI roda, e

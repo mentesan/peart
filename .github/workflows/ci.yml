@@ -327,6 +327,13 @@ jobs:
     # that stood here as mitigation went with it. What a second attempt would still absorb is
     # contention flake, which is rarer than what it was absorbing before.
     #
+    # It also still absorbs the refusal itself, which is not the same failure as a slow launch and
+    # was not removed with it. On 2026-12-01 this job died in three minutes with 458 FAIL lines all
+    # carrying the gate's own sentence and not one assertion, with the longer probe timeout already
+    # in place, while browser-portal was green at the same moment on the same image and the same
+    # Chromium 158.0.8127.0. So that one failure, recognised by its signature, now earns a single
+    # extra attempt: task THE-GATE-REFUSAL-EARNS-A-SECOND-ATTEMPT, in scripts/browser-suite.sh.
+    #
     # Two attempts do not fit this ceiling, and the measurement rules them out rather than merely
     # failing to justify them. 2 x 60m + 2m compile + 1m setup is 123m against 70m. The largest
     # deadline that does fit twice is 33m, from 2 x 33m + 3m = 69m, and sizing a deadline as the
@@ -336,6 +343,14 @@ jobs:
     # runner to be as fast as that laptop, which it is measurably not. The ways out are to keep one
     # attempt until a run finishes the suite, to raise the ceiling, or to shorten the suite, and
     # choosing between them is the maintainer's decision and not this file's.
+    #
+    # The gate refusal's extra attempt does fit, and it is the measurement that says so rather than
+    # its cheapness: a refusal aborts before running a test, measured at three minutes including the
+    # compile, so the worst case is 3m + 60m of deadline + 2m compile + 1m setup = 66m under this
+    # 70m ceiling. One extra and never two, which is what internal/browserretry counts. The ceiling
+    # arithmetic above is unchanged because job-ceiling-guard sums ONE pass through the steps and not
+    # a loop's worst case, deliberately: what makes a hang reportable is attempt 1 panicking and
+    # being read before anything cancels it.
     #
     # Two jobs mean two machines, which is a cost that changes sign with the repository's visibility:
     # on a public one it is free, which is where this repository is heading, and on a private one it
@@ -442,57 +457,37 @@ jobs:
         # and grepping it for FAIL lines is enough to name it right here, in the job's own log and as
         # a `::warning::` annotation.
         #
-        # The loop below is the same loop browser-portal runs, differing only in run_suite, in max,
-        # and in the package name it prints. The two record steps and the two sandbox steps above are
-        # byte-identical copies. Nothing keeps any of that in agreement: change one, look at the
-        # other. Lifting the loop into a reusable workflow called twice is the version that cannot
-        # drift, and is proposed rather than taken here, because this task's scope is this file.
+        # The loop is not here any more. scripts/browser-suite.sh carries it, both browser jobs call
+        # it, and internal/browserretry measures what it decides (task
+        # THE-GATE-REFUSAL-EARNS-A-SECOND-ATTEMPT). The two copies that used to live inline differed
+        # in four things and nothing else, which are the four arguments below: the suite command, the
+        # label the messages print, the attempt count, and whether the warnings say "retrying". The
+        # two record steps and the two sandbox steps above are still byte-identical copies, and
+        # nothing keeps those in agreement: change one, look at the other.
         #
-        # max is 1 while the deadline is provisional, so the loop runs once and the retry's own
-        # machinery -- the warning, the names, the sleep -- is reached only by a failure it will not
-        # retry. The loop is kept rather than unwound into a bare invocation for the same reason the
-        # count is written as a number: putting 2 back is one character when the measurement arrives,
-        # and the failure summary that names the test keeps working either way.
+        # --attempts 1 while the deadline is provisional, and the count stays declared here rather
+        # than inside the script, beside the ceiling arithmetic that sized it: putting 2 back is one
+        # character when the measurement arrives. The one failure that gets more than this count is
+        # the browser gate refusing to start a browser at all, which aborts in three minutes without
+        # reaching a test and earns exactly one extra attempt; the script's header says why, and the
+        # job comment above has the arithmetic that fits it under the ceiling.
         #
-        # That is also why the two warnings here no longer say "retrying", which browser-portal's
-        # still do: with one attempt the word was a promise the loop does not keep, and a log line
-        # that announces a retry nobody runs is the kind of thing somebody reads at face value a
-        # month later. It is the third thing the two copies differ in, and it goes back when max
-        # does.
+        # --retrying is absent here and present on browser-portal, which is the third of the four
+        # differences: with one attempt the word would be a promise the loop does not keep, and a log
+        # line announcing a retry nobody runs is the kind of thing somebody reads at face value a
+        # month later. It goes back when the count does. The gate refusal's own warning does not use
+        # that word either way, because it says what it granted in its own sentence.
         run: |
-          set -o pipefail
           # -timeout 60m, and this is the one number here that deliberately disagrees with the
           # Makefile's `test` target, which passes 30m for this same package. 30m is what run
           # 45189771749 measured as too short on a runner (1800.340s, alarm, suite unfinished), and
           # the Makefile's value is right for the machine it runs on: 1343.561s there on 2026-11-20.
-          # The job comment carries the arithmetic and what replaces this.
-          run_suite() {
-            go test -race -p 1 -timeout 60m ./internal/webtest/...
-          }
-          n=0; max=1
-          until [ "$n" -ge "$max" ]; do
-            n=$((n + 1))
-            log=$(mktemp)
-            if run_suite 2>&1 | tee "$log"; then
-              rm -f "$log"
-              exit 0
-            fi
-            names=""
-            while IFS= read -r line; do
-              [ -z "$line" ] && continue
-              trimmed="${line#"${line%%[![:space:]]*}"}"
-              if [ -n "$names" ]; then names="$names%0A$trimmed"; else names="$trimmed"; fi
-            done < <(grep -E '^\s*--- FAIL: ' "$log" || true)
-            if [ -n "$names" ]; then
-              echo "::warning::internal/webtest attempt $n/$max failed -- failing test(s):%0A$names"
-            else
-              echo "::warning::internal/webtest attempt $n/$max failed (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
-            fi
-            rm -f "$log"
-            sleep 5
-          done
-          echo "internal/webtest failed after $max attempts"
-          exit 1
+          # The job comment carries the arithmetic and what replaces this. It stays in this file and
+          # not in the script because job-ceiling-guard sums the deadlines it finds here.
+          scripts/browser-suite.sh \
+            --label "internal/webtest" \
+            --attempts 1 \
+            --suite "go test -race -p 1 -timeout 60m ./internal/webtest/..."
 
   browser-portal:
     name: "Browser tests: internal/portaltest + httpapi's five (retried)"
@@ -555,8 +550,10 @@ jobs:
     # 3 on top of a deadline panic, which is not the contention flake the retry is for. With the
     # inequality holding, that no longer kills the job at the ceiling -- attempt 2 starts at about 29m
     # and is cancelled at 40m, after attempt 1 has already named the test. Not spending an attempt on
-    # a deadline panic is its own task, and it needs the loop as a testable script rather than a
-    # number change.
+    # a deadline panic is still its own task; what it was waiting for was the loop as a testable
+    # script, and that part exists now (scripts/browser-suite.sh, task
+    # THE-GATE-REFUSAL-EARNS-A-SECOND-ATTEMPT). The condition the script carries today is the gate
+    # refusal and only that, which is the failure that reaches no test at all.
     timeout-minutes: 40
     env:
       # browser-webtest's own copy carries the reasoning. Both jobs run browser tests, and a browser
@@ -615,48 +612,39 @@ jobs:
         # build-tag redesign that would end that hand maintenance for every package at once, tracked
         # separately, not bundled into this fix.
         #
-        # The loop below is the same loop browser-webtest runs, differing only in run_suite, in max,
-        # and in the package name it prints. Nothing keeps the two copies in agreement: change one,
-        # look at the other.
+        # The loop is scripts/browser-suite.sh, the same one browser-webtest calls, and what differs
+        # between the two jobs is what differs in the arguments: the suite commands, the label, the
+        # attempt count and the "retrying" wording. browser-webtest's own step carries the reasoning
+        # and internal/browserretry carries the cases. This job's behaviour is unchanged by that
+        # move -- three attempts, the same warnings, the same final status -- with the gate refusal
+        # the one failure that now earns a single extra attempt.
+        #
+        # Two --suite arguments and not one, because these two invocations answer about different
+        # code: the second runs even when the first has failed, and the attempt keeps the worse of
+        # the two statuses, which is what the step's own shell function did before.
         run: |
-          set -o pipefail
           # 20m and 8m, one deadline per invocation, and both deliberately below the 30m the
           # Makefile's `test` target passes for these same packages: that value is right for a
           # machine where nothing caps the job, and here the two of them have to fit inside this
           # job's own 40 minutes together. The job comment above carries the measured wall, the
           # factor and the sum. Still deadlines for a hang and not budgets for the work -- 20m is
           # 5.9 times what internal/portaltest measured on the runner, and 8m is about four times
-          # the floor of httpapi's five tests each burning their own 20s per-test deadline.
-          run_suite() {
-            local rc=0
-            go test -race -p 1 -timeout 20m ./internal/portaltest/... || rc=1
-            go test -race -timeout 8m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/... || rc=1
-            return $rc
-          }
-          n=0; max=3
-          until [ "$n" -ge "$max" ]; do
-            n=$((n + 1))
-            log=$(mktemp)
-            if run_suite 2>&1 | tee "$log"; then
-              rm -f "$log"
-              exit 0
-            fi
-            names=""
-            while IFS= read -r line; do
-              [ -z "$line" ] && continue
-              trimmed="${line#"${line%%[![:space:]]*}"}"
-              if [ -n "$names" ]; then names="$names%0A$trimmed"; else names="$trimmed"; fi
-            done < <(grep -E '^\s*--- FAIL: ' "$log" || true)
-            if [ -n "$names" ]; then
-              echo "::warning::portaltest + httpapi attempt $n/$max failed; retrying -- failing test(s):%0A$names"
-            else
-              echo "::warning::portaltest + httpapi attempt $n/$max failed; retrying (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
-            fi
-            rm -f "$log"
-            sleep 5
-          done
-          echo "portaltest + httpapi failed after $max attempts"
-          exit 1
+          # the floor of httpapi's five tests each burning their own 20s per-test deadline. They
+          # stay in this file and not in the script because job-ceiling-guard sums them from here.
+          #
+          # One invocation per line, named, and not two --suite arguments on the call's own
+          # continuation: job-ceiling-guard reads one go test and one deadline per LOGICAL line,
+          # continuations joined, and says so when it finds two -- which is the right refusal, since
+          # it is what lets it name which deadline belongs to which run. Measured here, not guessed:
+          # the first version of this step put both on the call and the guard refused it by name.
+          portaltest="go test -race -p 1 -timeout 20m ./internal/portaltest/..."
+          httpapi_five="go test -race -timeout 8m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/..."
+          scripts/browser-suite.sh \
+            --label "portaltest + httpapi" \
+            --attempts 3 \
+            --retrying \
+            --suite "$portaltest" \
+            --suite "$httpapi_five"
 
   vuln:
     name: Vulnerable dependencies
