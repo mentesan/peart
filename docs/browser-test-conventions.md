@@ -248,6 +248,16 @@ o alvo recebeu o clique; quando não recebeu, a falha nomeia quem recebeu no lug
 teste de acerto no ponto clicado. A primeira rodada com essa verificação revelou quatro testes verdes
 sem gesto, todos pela mesma causa.
 
+Nomear quem recebeu não diz por que o alvo não recebeu, e as duas causas pedem conserto em lugares
+diferentes: algo cobre o alvo, ou o alvo saiu do ponto depois de a espera olhar para ele. O receptor
+sozinho não as separa, e receptor que muda entre execuções do mesmo teste é assinatura da segunda,
+lida como a primeira manda procurar sobreposição que não existe. Foi o caso do
+`TestImportFindingsForRetestOverBrowser`, que errou o mesmo clique em 30/11 e 01/12 com receptores
+diferentes. A recusa agora lê a caixa do alvo no momento da falha ao lado da que a espera de
+imobilidade viu por último (ela continua em `window.__peartStillPos`), nomeia as duas, e diz qual das
+duas causas é. Reporta e não decide: as duas são a mesma falha, com o mesmo status, porque clique que
+não chegou não chegou de um jeito nem do outro.
+
 **Espera nova usa `WaitFor(what, expr)`.** `expr` devolve `{done, seen}`, a pergunta é feita do lado
 Go a cada 100 ms, o limite é o do pacote (`waitHelperLimit`), e ao desistir a mensagem diz o que se
 esperava e o último `seen`. É o padrão que `waitUntilStill`, `WaitForDocumentLang` e

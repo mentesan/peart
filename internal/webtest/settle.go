@@ -47,6 +47,12 @@ const clickSettleInterval = 100 * time.Millisecond
 // settleState is what one look at the target found. Four states are the reasons a click is never
 // attempted and one, covered, is the reason an attempted click is lost; each fails with its own
 // sentence, because which one it was is the whole diagnostic value of this helper.
+//
+// Box and Previous carry two readings of the same element whose meaning depends on the state. While
+// waiting they are the last two samples, which is how "never held still" names what it watched. For a
+// lost click they are the box at the moment of failure and the box the wait last saw before it let the
+// click go, which is what tells a target that moved from a target something covers (task
+// THE-MISSED-CLICK-SAYS-WHETHER-IT-MOVED).
 type settleState struct {
 	State    string `json:"state"`
 	Box      string `json:"box"`
@@ -104,6 +110,16 @@ func ClickWhenStill(sel string) chromedp.Tasks {
 // arrival, and a hit test on the point would call it a miss. A listener on the target sees both it and
 // a click on any descendant, because it is armed in the capture phase.
 //
+// A lost click has two causes and one status, and the sentence says which: something covers the
+// target, or the target moved after the wait looked at it. Both leave the mouse event arriving on
+// another element, so the receiver alone cannot tell them apart -- a receiver that changes between
+// runs of the same test is the signature of the second, and reading it as the first sends whoever
+// debugs it looking for an overlay that is not there. The box the wait last saw is still on the page
+// in window.__peartStillPos, so the verification reads the box again and reports both: the same box
+// means something is over the target, a different one means the target left (task
+// THE-MISSED-CLICK-SAYS-WHETHER-IT-MOVED). It reports and never decides -- the two are the same
+// failure, with the same status, because a click that did not arrive did not arrive either way.
+//
 // A click that navigates destroys the page the listener lived on. That is read as the click having
 // done something, and accepted: the record lives on window, so a document without it is a different
 // document, and a read that fails because the page is being replaced under it is the same fact caught
@@ -141,7 +157,19 @@ func clickAndConfirm(sel string) chromedp.Action {
 	  if (!record) return JSON.stringify({ state: "replaced" });
 	  record.disarm();
 	  delete window.__peartClickRecord;
-	  return JSON.stringify({ state: record.reached ? "reached" : "covered", instead: record.instead ?? "" });
+	  const el = document.querySelector(` + quoted + `);
+	  let box = "(no longer in the document)";
+	  if (el) {
+	    const r = el.getBoundingClientRect();
+	    box = [r.top, r.left, r.width, r.height].map(Math.round).join(":");
+	  }
+	  const seen = window.__peartStillPos || {};
+	  return JSON.stringify({
+	    state: record.reached ? "reached" : "covered",
+	    instead: record.instead ?? "",
+	    box: box,
+	    previous: seen[` + quoted + `] ?? "(the wait never read one)",
+	  });
 	})()`
 
 	return chromedp.ActionFunc(func(ctx context.Context) error {
@@ -232,6 +260,16 @@ func waitUntilStill(sel string) chromedp.Action {
 	})
 }
 
+// insteadClause names what received the click in the target's place, or says that nothing did. A
+// click that reached nothing at all is its own fact, and it is the one case where naming the receiver
+// is impossible rather than merely unhelpful.
+func (s settleState) insteadClause() string {
+	if s.Instead == "" {
+		return "; no click reached anything else on the page either"
+	}
+	return fmt.Sprintf("; %s received the click instead", s.Instead)
+}
+
 // describe is the sentence that tells this failure from the others. Each names the state by a
 // word none of the others use, so a run's log can be grepped for one of them.
 func (s settleState) describe() string {
@@ -247,12 +285,19 @@ func (s settleState) describe() string {
 		return fmt.Sprintf("the element never held still: last box %s, the one before it %s -- clicking would "+
 			"have dispatched at coordinates the element had already left", s.Box, s.Previous)
 	case "covered":
-		if s.Instead == "" {
-			return "the mouse event was dispatched at the element's centre and no click reached the element, " +
-				"nor anything else on the page"
+		// Both boxes in both sentences, including when they are equal: the reader is being told which
+		// of the two failures this is, and a sentence that named one box would leave them deducing it
+		// from the absence of the other.
+		boxes := fmt.Sprintf("the wait last saw its box at %s and at the moment of failure it was at %s "+
+			"(top:left:width:height)", s.Previous, s.Box)
+		if s.Box != s.Previous {
+			return fmt.Sprintf("the mouse event was dispatched at the element's centre and never reached "+
+				"the element, because the target moved after the wait looked at it: %s, so the click went "+
+				"to coordinates the element had already left%s", boxes, s.insteadClause())
 		}
 		return fmt.Sprintf("the mouse event was dispatched at the element's centre and never reached the "+
-			"element: %s received the click instead, so something is over the target at that point", s.Instead)
+			"element, and the target did not move: %s, so something is over the target at that point%s",
+			boxes, s.insteadClause())
 	default:
 		return "the page never answered the question at all, so nothing is known about the element"
 	}

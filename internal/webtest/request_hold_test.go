@@ -201,3 +201,60 @@ func (h *requestHold) waitGetsFinished(suffix string, count int) chromedp.Action
 		}
 	})
 }
+
+// waitGetsAllFinished waits until each of suffixes has at least one answered GET, under a single
+// deadline, and names every one still outstanding when it gives up.
+//
+// Not a sequence of waitGetsFinished calls, for two reasons measured on the set it was written for:
+// each of those carries the whole waitHelperLimit, so seven reads a page fires together would be
+// given seven limits and could outlast the test's own deadline; and the failure would name the first
+// read missing rather than the set, which is the one thing worth knowing about a page that half
+// loaded.
+//
+// Answered means answered, whatever the answer. A 404 lands in the component and reflows the page
+// exactly as a 200 does -- the engagement dashboard's own methodology read is a 404 on any
+// engagement with nothing bound, and it still decides whether the coverage KPI draws a progress bar
+// or a dash, which are different heights. What this waits for is the layout to stop moving, never for
+// the content to be right.
+func (h *requestHold) waitGetsAllFinished(suffixes ...string) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		deadline := time.Now().Add(waitHelperLimit)
+		for {
+			missing := h.unansweredGets(suffixes)
+			if len(missing) == 0 {
+				return nil
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("webtest: waitGetsAllFinished gave up after %s: %d of %d reads never came "+
+					"back, still waiting on %s", waitHelperLimit, len(missing), len(suffixes),
+					strings.Join(missing, ", "))
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	})
+}
+
+// unansweredGets is which of suffixes has no answered GET yet, in the order given so the failure
+// reads the same way twice.
+func (h *requestHold) unansweredGets(suffixes []string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var missing []string
+	for _, suffix := range suffixes {
+		answered := false
+		for id, url := range h.urls {
+			if strings.HasSuffix(url, suffix) && h.finished[id] {
+				answered = true
+				break
+			}
+		}
+		if !answered {
+			missing = append(missing, suffix)
+		}
+	}
+	return missing
+}

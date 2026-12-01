@@ -472,3 +472,193 @@ func TestClickWhenStillAcceptsAClickThatArrivesThroughItsLabel(t *testing.T) {
 		t.Error("the checkbox did not change state: the click never reached it, through its label or at all")
 	}
 }
+
+// movingProbeSel is a target that leaves the point the click was aimed at, after the wait has
+// already found it still. The backdrop is not decoration: without it the release lands on whatever
+// findings.html has at that point, and a link there would navigate, which clickAndConfirm reads as a
+// click that did something and accepts.
+const movingProbeSel = "#peart-moving-probe"
+
+// installMovingProbe is the reflow of task THE-MISSED-CLICK-SAYS-WHETHER-IT-MOVED reduced to its
+// mechanism: a target that is there, sized, enabled and perfectly still until the gesture starts, and
+// somewhere else by the time the gesture finishes.
+//
+// It moves on mousedown, which is a deliberate simplification and the reason it is deterministic. On
+// the runner the target moves because a neighbouring card's own read landed between chromedp's box
+// model request and its mouse event, two round trips with a network answer's worth of room between
+// them; waiting for that window from the page would be racing it. Moving on mousedown puts the move
+// inside the gesture instead, so the release lands elsewhere and no click event ever reaches the
+// target. What the instrument under test reads is the same in both: the target's box at the moment of
+// failure is not the box the wait last saw.
+const installMovingProbe = `(() => {
+	document.querySelector("#peart-moving-probe")?.remove();
+	document.querySelector("#peart-moving-backdrop")?.remove();
+	window.__peartMovingClicks = 0;
+	const backdrop = document.createElement("div");
+	backdrop.id = "peart-moving-backdrop";
+	backdrop.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:99990";
+	const target = document.createElement("button");
+	target.id = "peart-moving-probe";
+	target.textContent = "moving";
+	target.style.cssText = "position:fixed;top:60px;left:60px;width:140px;height:40px;z-index:99998";
+	target.addEventListener("click", () => { window.__peartMovingClicks++; });
+	target.addEventListener("mousedown", () => { target.style.top = "420px"; });
+	document.body.append(backdrop, target);
+	return true;
+})()`
+
+// boxNow reads one element's box the way settle.go's own probes do, so a value this test asserts on
+// is the same string the helper would have produced.
+func boxNow(sel string) string {
+	return fmt.Sprintf(`(() => {
+		const el = document.querySelector(%q);
+		if (!el) return "";
+		const r = el.getBoundingClientRect();
+		return [r.top, r.left, r.width, r.height].map(Math.round).join(":");
+	})()`, sel)
+}
+
+// stillPosFor reads what the stillness wait last recorded for one selector, which is the other half
+// of what the refusal has to name.
+func stillPosFor(sel string) string {
+	return fmt.Sprintf(`(window.__peartStillPos || {})[%q] ?? ""`, sel)
+}
+
+// TestMissedClickSaysWhetherTheTargetMoved is task THE-MISSED-CLICK-SAYS-WHETHER-IT-MOVED's own
+// contract. Both cases are a click that never reached its target, and before this they ended in the
+// same sentence: the receiver was named and nothing said whether the target was still where the wait
+// had seen it. A receiver that changes between runs of the same test, which is how this arrived, is
+// the signature of the second case, and the first sentence sent whoever read it looking for an
+// overlay that was not there.
+//
+// Two targets and not one read twice: a helper that always reported the same cause would satisfy a
+// single case, and that is exactly the mutation this test has to reprove.
+func TestMissedClickSaysWhetherTheTargetMoved(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	tests := []struct {
+		name    string
+		install string
+		sel     string
+		clicks  string
+		// wantMoved says which of the two the case is, which decides both the sentence it must carry
+		// and whether the two boxes must differ.
+		wantMoved bool
+		want      []string
+		absent    []string
+	}{
+		{
+			name:      "something static covers the target",
+			install:   installCoveredProbe,
+			sel:       coveredProbeSel,
+			clicks:    "window.__peartCoveredClicks",
+			wantMoved: false,
+			want:      []string{"the target did not move", "something is over the target at that point"},
+			absent:    []string{"the target moved after the wait looked at it"},
+		},
+		{
+			name:      "the target leaves the point the click was aimed at",
+			install:   installMovingProbe,
+			sel:       movingProbeSel,
+			clicks:    "window.__peartMovingClicks",
+			wantMoved: true,
+			want: []string{"the target moved after the wait looked at it",
+				"the click went to coordinates the element had already left"},
+			absent: []string{"the target did not move", "something is over the target at that point"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := newBrowserContext(context.Background())
+			defer cancel()
+			ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+			defer cancel()
+
+			var installed bool
+			var topAtCentre, boxBefore string
+			if err := browserrun.Run(ctx,
+				LoginAs(app.BaseURL(), app.Demo.Admin),
+				chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+				chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+				chromedp.Evaluate(tt.install, &installed),
+				// Read before the click, so each case is known to have started as the one it is about:
+				// the moving target is topmost at its own centre, and the covered one is not.
+				chromedp.Evaluate(fmt.Sprintf(`(() => {
+					const r = document.querySelector(%q).getBoundingClientRect();
+					return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id ?? "";
+				})()`, tt.sel), &topAtCentre),
+				chromedp.Evaluate(boxNow(tt.sel), &boxBefore),
+			); err != nil {
+				t.Fatalf("chromedp.Run (set the target up): %v", err)
+			}
+			if !installed {
+				t.Fatal("the probe was never installed: this case never reached the state it is about")
+			}
+			coveredAtStart := topAtCentre != strings.TrimPrefix(tt.sel, "#")
+			if coveredAtStart == tt.wantMoved {
+				t.Fatalf("topmost at the target's centre is %q, which is the wrong starting state for this "+
+					"case: a moving target has to start uncovered, and a covered one covered", topAtCentre)
+			}
+
+			err := browserrun.Run(ctx, ClickWhenStill(tt.sel))
+
+			var clicks int
+			var boxAfter, stillSaw string
+			if readErr := browserrun.Run(ctx,
+				chromedp.Evaluate(tt.clicks, &clicks),
+				chromedp.Evaluate(boxNow(tt.sel), &boxAfter),
+				chromedp.Evaluate(stillPosFor(tt.sel), &stillSaw),
+			); readErr != nil {
+				t.Fatalf("reading the target's own state after the click: %v", readErr)
+			}
+			if clicks != 0 {
+				t.Fatalf("the target counted %d click(s), so the gesture arrived and this case proves "+
+					"nothing about a click that did not", clicks)
+			}
+			if err == nil {
+				t.Fatal("ClickWhenStill returned no error over a click that never reached its target")
+			}
+			msg := err.Error()
+
+			// The state the case is about, measured and not assumed: the box the wait saw differs from
+			// the box at failure in one case and not in the other. Without this, a helper that reported
+			// "it moved" whenever it felt like it could still satisfy the phrase assertions below.
+			if moved := boxAfter != stillSaw; moved != tt.wantMoved {
+				t.Fatalf("the wait last saw %q and the box after the failure is %q (moved=%v), want moved=%v: "+
+					"this run is not the case it is about", stillSaw, boxAfter, moved, tt.wantMoved)
+			}
+			if boxBefore != stillSaw {
+				t.Errorf("the wait recorded %q but the target's box before the click was %q: the reading the "+
+					"refusal names is not the one the wait took", stillSaw, boxBefore)
+			}
+
+			if !strings.Contains(msg, "ClickWhenStill") || !strings.Contains(msg, tt.sel) {
+				t.Errorf("error = %q, want it to name the helper and the selector", msg)
+			}
+			if !strings.Contains(msg, "clicked and missed") {
+				t.Errorf("error = %q, want it to keep saying %q: both causes are the same failure", msg,
+					"clicked and missed")
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error = %q, want it to say %q", msg, want)
+				}
+			}
+			for _, other := range tt.absent {
+				if strings.Contains(msg, other) {
+					t.Errorf("error = %q, want it NOT to say %q: that sentence belongs to the other cause, so "+
+						"this message does not tell them apart", msg, other)
+				}
+			}
+			// Criterion 2, and the reason it is asserted on values rather than on a phrase: the sentence
+			// has to carry the two readings someone would compare by hand.
+			if !strings.Contains(msg, stillSaw) {
+				t.Errorf("error = %q, want it to name %q, the box the wait last saw", msg, stillSaw)
+			}
+			if !strings.Contains(msg, boxAfter) {
+				t.Errorf("error = %q, want it to name %q, the box at the moment of failure", msg, boxAfter)
+			}
+		})
+	}
+}

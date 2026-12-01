@@ -14,6 +14,39 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
+// engagementDashboardMountReads is every read peart-engagement-dashboard fires on mount whose answer
+// can move the findings card's own import link, as a list of URL suffixes.
+//
+// Task THE-MISSED-CLICK-SAYS-WHETHER-IT-MOVED: the click on that link missed twice on the runner, on
+// receivers that differ between the two runs, which is a target that moved rather than one something
+// covers. The link sits in a .peart-card-head inside .peart-card-grid, under the hero and the KPI
+// row, and each of these reads lands on its own and reflows what is above it: the client read puts a
+// meta segment in the hero chip row, the findings read writes the findings KPI and the severity
+// tiles, the reports read writes the reports KPI, and the assets and methodology reads decide
+// between a progress bar with a sub-line and a dash with another, which are different heights.
+//
+// So the wait is for these answers and not for the link being visible, which it already was in the
+// layout that preceded the one the test means to act on -- ClickWhenStill's own doc comment names
+// that trap, and its two samples a tenth of a second apart are quietness, not a signal: a network
+// answer fits inside them.
+//
+// Two reads the dashboard fires are deliberately absent. The members read feeds the team card, which
+// lives in the grid's second column, and a column never moves the other one's cards: in two columns
+// they are side by side, and in one the second renders whole below the first. The per-asset coverage
+// reads come after the methodology read inside the same chain and only when it succeeds, which on
+// this fixture it does not, because seedDemo binds no methodology -- the day it does, they belong
+// here, and the coverage KPI is where that would show.
+func engagementDashboardMountReads(engagementID, clientID string) []string {
+	return []string{
+		"/engagements/" + engagementID,
+		"/engagements/" + engagementID + "/assets",
+		"/engagements/" + engagementID + "/methodology",
+		"/engagements/" + engagementID + "/findings",
+		"/engagements/" + engagementID + "/reports",
+		"/clients/" + clientID,
+	}
+}
+
 // TestImportFindingsForRetestOverBrowser is task CLONE-B2a's own end-to-end proof for POST
 // .../import-findings (task CLONE-B1): a second engagement of the demo client is seeded with two
 // findings, one on an asset sharing the target's own asset name ("Aplicação web principal", the
@@ -72,15 +105,22 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin)); err != nil {
+		t.Fatalf("chromedp.Run (log in): %v", err)
+	}
+
+	// After the login and before the navigation, so a read the login's own landing page happened to
+	// make cannot answer one of the reads below in advance.
+	reads := newRequestHold(ctx)
+
 	// Task IMPORT-RETEST-DISCOVERABILITY: the picker lives in the settings drawer (task
 	// ENGAGEMENT-DASH-2 put it there on purpose, alongside report images and the danger zone), so it
 	// is not on screen on navigation any more -- reaching it starts from the findings card's own
 	// task-named entry point, the same click a person actually gets, not a direct wait on a selector
 	// the drawer only mounts once opened.
 	if err := browserrun.Run(ctx,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`.peart-findings-card-import-link`, chromedp.ByQuery),
+		reads.waitGetsAllFinished(engagementDashboardMountReads(app.Demo.EngagementID, app.Demo.ClientID)...),
 		ClickWhenStill(`.peart-findings-card-import-link`),
 		chromedp.WaitVisible(
 			`dialog[data-section="settings"][open] peart-import-findings`, chromedp.ByQuery,
