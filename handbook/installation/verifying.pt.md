@@ -17,9 +17,13 @@ release. Verifique o manifesto:
 cosign verify-blob \
   --certificate-identity-regexp 'https://github.com/mentesan/peart/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --signature checksums.txt.sig --certificate checksums.txt.pem \
+  --bundle checksums.txt.bundle \
   checksums.txt
 ```
+
+A verificação exige cosign 2.4.2 ou mais novo. É a primeira versão cujo `verify-blob` reconhece um bundle
+Sigstore pelo próprio arquivo, e por isso o comando acima não carrega flag de formato; o cosign 2.4.0 lê o
+mesmo bundle só se quem verifica acrescentar `--new-bundle-format`.
 
 Depois confira os binários contra o manifesto verificado:
 
@@ -27,7 +31,7 @@ Depois confira os binários contra o manifesto verificado:
 sha256sum --check --ignore-missing checksums.txt
 ```
 
-O SBOM é assinado da mesma forma; verifique o `sbom.json` com seu `sbom.json.sig` e `sbom.json.pem`.
+O SBOM é assinado da mesma forma; verifique o `sbom.json` com seu `sbom.json.bundle`.
 
 ## A imagem de container
 

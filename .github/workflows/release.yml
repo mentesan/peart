@@ -94,14 +94,28 @@ jobs:
         # protect or ever rotate. Verify with:
         #   cosign verify-blob --certificate-identity-regexp 'https://github.com/mentesan/peart/.*' \
         #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-        #     --signature checksums.txt.sig --certificate checksums.txt.pem checksums.txt
+        #     --bundle checksums.txt.bundle checksums.txt
+        #
+        # One bundle per artefact, and no .sig plus .pem pair: that pair is the form cosign v3
+        # deprecates on both sides, and the verification command above is public contract that
+        # someone will paste into a script (ADR 0026, task THE-SIGNATURE-SHIPS-AS-A-BUNDLE).
+        #
+        # --new-bundle-format is not optional here and is not decoration. The installer pinned
+        # above has no version input, so this job runs that action's default, cosign v2.5.2, where
+        # --bundle alone still writes the OLD cosign bundle (options/signblob.go:81 defaults the
+        # flag to false, with its own TODO to flip it). cosign v3 flips the default to true and
+        # deprecates the flag as "this will be the only supported format in future versions", so
+        # the day the installer's default moves the flag becomes redundant and keeps working. The
+        # minimum cosign that READS what this writes is 2.4.2, which is the number the handbook
+        # states; 2.4.0 reads it only if the verifier also passes --new-bundle-format, which is
+        # not the command we document.
         working-directory: dist
         run: |
-          cosign sign-blob --yes \
-            --output-signature checksums.txt.sig --output-certificate checksums.txt.pem \
+          cosign sign-blob --yes --new-bundle-format \
+            --bundle checksums.txt.bundle \
             checksums.txt
-          cosign sign-blob --yes \
-            --output-signature sbom.json.sig --output-certificate sbom.json.pem \
+          cosign sign-blob --yes --new-bundle-format \
+            --bundle sbom.json.bundle \
             sbom.json
 
       - name: Publish the GitHub release

@@ -12,9 +12,9 @@ including enrolling the second factor.
 ## Method 1 — signed release binaries (recommended)
 
 Every tagged release publishes cross-compiled binaries for `linux/amd64` and `linux/arm64`, a
-`checksums.txt` manifest, a CycloneDX `sbom.json`, and Sigstore signatures for both. Download the
-binaries for your architecture along with `checksums.txt`, `checksums.txt.sig` and
-`checksums.txt.pem` from the [releases page](https://github.com/mentesan/peart/releases).
+`checksums.txt` manifest, a CycloneDX `sbom.json`, and a Sigstore bundle for each of the two.
+Download the binaries for your architecture along with `checksums.txt` and `checksums.txt.bundle`
+from the [releases page](https://github.com/mentesan/peart/releases).
 
 Verify the manifest signature before trusting it. The release is signed keyless with cosign, so there
 is no public key to fetch; the identity is the release workflow itself:
@@ -23,7 +23,7 @@ is no public key to fetch; the identity is the release workflow itself:
 cosign verify-blob \
   --certificate-identity-regexp 'https://github.com/mentesan/peart/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --signature checksums.txt.sig --certificate checksums.txt.pem \
+  --bundle checksums.txt.bundle \
   checksums.txt
 ```
 
@@ -37,7 +37,7 @@ peart version
 ```
 
 The [Verifying the install](verifying.md) page covers verifying the SBOM signature and the container
-image the same way.
+image the same way, and names the minimum cosign version that reads the bundle.
 
 ## Method 2 — `go install`
 

@@ -17,9 +17,13 @@ the manifest:
 cosign verify-blob \
   --certificate-identity-regexp 'https://github.com/mentesan/peart/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --signature checksums.txt.sig --certificate checksums.txt.pem \
+  --bundle checksums.txt.bundle \
   checksums.txt
 ```
+
+Verification needs cosign 2.4.2 or newer. That is the first version whose `verify-blob` recognises a
+Sigstore bundle from the file itself, so the command above carries no format flag; cosign 2.4.0 reads the
+same bundle only if the verifier adds `--new-bundle-format`.
 
 Then check the binaries against the verified manifest:
 
@@ -27,7 +31,7 @@ Then check the binaries against the verified manifest:
 sha256sum --check --ignore-missing checksums.txt
 ```
 
-The SBOM is signed the same way; verify `sbom.json` with its `sbom.json.sig` and `sbom.json.pem`.
+The SBOM is signed the same way; verify `sbom.json` with its `sbom.json.bundle`.
 
 ## The container image
 

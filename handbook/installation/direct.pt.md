@@ -12,8 +12,8 @@ incluindo a inscrição do segundo fator.
 ## Método 1, binários assinados de release (recomendado)
 
 Cada release marcado publica binários cross-compilados para `linux/amd64` e `linux/arm64`, um
-manifesto `checksums.txt`, um `sbom.json` em CycloneDX e assinaturas Sigstore para os dois. Baixe os
-binários da sua arquitetura junto com `checksums.txt`, `checksums.txt.sig` e `checksums.txt.pem` na
+manifesto `checksums.txt`, um `sbom.json` em CycloneDX e um bundle Sigstore para cada um dos dois.
+Baixe os binários da sua arquitetura junto com `checksums.txt` e `checksums.txt.bundle` na
 [página de releases](https://github.com/mentesan/peart/releases).
 
 Verifique a assinatura do manifesto antes de confiar nele. O release é assinado sem chave (keyless)
@@ -23,7 +23,7 @@ com o cosign, então não há chave pública a buscar; a identidade é o própri
 cosign verify-blob \
   --certificate-identity-regexp 'https://github.com/mentesan/peart/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --signature checksums.txt.sig --certificate checksums.txt.pem \
+  --bundle checksums.txt.bundle \
   checksums.txt
 ```
 
@@ -37,7 +37,7 @@ peart version
 ```
 
 A página [Verificar a instalação](verifying.md) mostra como verificar a assinatura do SBOM e a imagem
-de container da mesma forma.
+de container da mesma forma, e diz a versão mínima de cosign que lê o bundle.
 
 ## Método 2, `go install`
 

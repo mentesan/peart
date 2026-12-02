@@ -56,7 +56,7 @@ checksums contra a identidade do fluxo de release:
 cosign verify-blob \
   --certificate-identity-regexp 'https://github.com/mentesan/peart/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --signature checksums.txt.sig --certificate checksums.txt.pem \
+  --bundle checksums.txt.bundle \
   checksums.txt
 ```
 
