@@ -774,7 +774,7 @@ teste de paginação quebrado passar por verde durante todo o tempo em que estev
 Fix: o job `browser` ganhou uma segunda invocação de `go test`, própria, rodando depois da
 primeira (nunca em paralelo — dois Chrome disputando os poucos núcleos do runner seria pior que o
 que a serialização com `-p 1` já evita para webtest/portaltest), com `-run` nomeando os cinco
-testes explicitamente em vez de `./internal/httpapi/...` inteiro — esse pacote também tem uma
+testes explicitamente em vez de `./internal/httpapi/...` inteiro: esse pacote também tem uma
 suíte grande de unidade e integração, já coberta pelo `go` job via test-short, e rodá-la de novo
 aqui seria puro custo duplicado (medido: ~78s a mais por rodada, a maior parte redundante) sem
 nenhum teste de browser a mais coberto por isso. A lógica de nomear a falha (seção acima) continua

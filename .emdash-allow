@@ -51,7 +51,6 @@ docs/browser-test-conventions.md	optimistically") mudou `paginate()` para produz
 docs/browser-test-conventions.md	primeira (nunca em paralelo — dois Chrome disputando os poucos núcleos do runner seria pior que o
 docs/browser-test-conventions.md	quarentena explícita (`t.Skip` com o motivo escrito, a categoria, e o que destravaria) — nunca as
 docs/browser-test-conventions.md	sobre o mesmo estado da asserção. Esperar por um sinal vizinho — outro elemento, outra metade da
-docs/browser-test-conventions.md	testes explicitamente em vez de `./internal/httpapi/...` inteiro — esse pacote também tem uma
 docs/browser-test-conventions.md	timeout total de 20s — o sinal claro de que não é timing, é lógica. Instrumentando a página com
 docs/browser-test-conventions.md	um, e sobre os desfechos já registrados — não sobre como escrever um teste novo (isso é
 docs/data-model.md	    severidade, ids), nunca conteúdo — mesmo espírito de `audit_event.detail` (item 4). A linha
