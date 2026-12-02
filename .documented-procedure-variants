@@ -1,0 +1,9 @@
+# Deliberate variants of a documented verification command, one per line, three tab-separated
+# fields: the path, the command exactly as documented-procedure-check normalises it (continuations
+# joined, whitespace collapsed, comment marker stripped), and the reason the variant exists.
+#
+# This file is a declaration and not a suppression, so the reason is required and the list only
+# shrinks: a line that matches no site in the tree fails the guard. The case it exists for is a page
+# that deliberately teaches a different command, such as --trusted-root for a reader who cannot
+# reach the Sigstore TUF mirror. There is no such page today, which is why this file declares
+# nothing (task THE-DOCUMENTED-PROCEDURE-AGREES-WITH-ITSELF).

@@ -665,6 +665,22 @@ extraível mecanicamente de qualquer forma.
 - `handbook-modes-guard`: comando do handbook não ensina a pôr diretório governado num modo que a
   instalação não cria. Lê o comando e o caminho que ele de fato toca, não qualquer octal perto de
   qualquer caminho, que era como a versão anterior lia ADR e ano de CVE como modo de diretório.
+- `documented-procedure-guard`: cada um dos dois comandos de verificação de release tem uma forma só
+  na árvore, depois de juntar continuação por barra invertida, achatar espaço em branco e descartar o
+  marcador de comentário. O domínio é `handbook/**/*.md` mais `.github/workflows/*.yml`, por diretório
+  e nunca por lista de arquivos, e zero sítio para um grupo reprova, porque acordo relatado sobre
+  nenhuma cópia é a forma que a `action-pin-guard` recusa. A população foi medida antes de a guarda
+  existir, sete cópias do comando de blob e cinco do de imagem, uma forma cada, então ela nasce verde
+  e o que afere é que um conserto alcance todas as cópias ou nenhuma. O que ela **não** diz está na
+  própria mensagem de recusa: doze cópias idênticas de um comando errado passam, e verde aqui é
+  igualdade e nunca correção. Variante deliberada entra por `.documented-procedure-variants`, com a
+  razão obrigatória na mesma linha, e a lista só encolhe, porque declaração que não perdoa nada
+  reprova: é a simetria que a `.line-length-allow` não tem. O extrator é a parte que erra e já errou,
+  com janela de tamanho fixo acusando divergência que era artefato dela, de modo que o autoteste
+  planta os dois feitios, o comando dobrado em quatro linhas numa página e em três dentro de
+  comentário de YAML. A ADR 0026 cita o mesmo comando e fica fora do domínio de propósito: ADR é
+  registro histórico que não se edita, então incluí-la obrigaria a reescrever história para calar uma
+  guarda. Quem contar cópias na árvore acha oito do comando de blob, e a oitava é aquela.
 - `handbook-methodology-guard`: nenhuma página do handbook diz que um engajamento adota mais de uma
   metodologia, nem funde os dois conceitos no termo "framework de metodologia". O engajamento adota
   no máximo uma metodologia (`engagement_methodology` tem chave primária no próprio `engagement_id`)

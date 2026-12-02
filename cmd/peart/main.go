@@ -137,6 +137,10 @@ var commands = []command{
 		kindChecking, cmdHandbookMethodologyCheck,
 	},
 	{
+		"documented-procedure-check", "Check every copy of a release verification command says the same thing",
+		kindChecking, cmdDocumentedProcedureCheck,
+	},
+	{
 		"vuln-exception-check", "Judge govulncheck's findings against the dated exceptions file",
 		kindChecking, cmdVulnExceptionCheck,
 	},

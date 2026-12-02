@@ -100,7 +100,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -1241,6 +1241,16 @@ handbook-modes-guard: ## Fail on a handbook command setting a governed directory
 .PHONY: handbook-methodology-guard
 handbook-methodology-guard: ## Fail on a handbook page adopting several methodologies, or fusing methodology with framework
 	@$(GO) run ./cmd/peart handbook-methodology-check
+
+.PHONY: documented-procedure-guard
+# The procedure a reader outside this repository copies into a script, written in twelve places. The
+# population was measured before the guard was written -- seven copies of the blob command, five of
+# the image one, one form each -- so this is born green and what it asserts is that a repair reaches
+# every copy or none. What it CANNOT say is that the command is correct: twelve identical copies of a
+# wrong command pass, and the refusal says so, because a reader who takes green for "the documented
+# command works" was told something this never looked at.
+documented-procedure-guard: ## Every copy of a release verification command says the same thing
+	@$(GO) run ./cmd/peart documented-procedure-check
 
 .PHONY: group-contract-guard
 group-contract-guard: ## Fail if either deployment stops declaring the group peart and peart-render share
