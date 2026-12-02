@@ -355,7 +355,12 @@ os cinco testes de browser de `internal/httpapi`. Quantas tentativas cada um faz
 para cá, ele já derivou duas vezes. O laço que gasta essas tentativas é o
 `scripts/browser-suite.sh`, chamado pelos dois jobs e aferido pelo `internal/browserretry`, e a
 única falha que ganha tentativa além da declarada é a recusa do portão de navegador, que aborta
-antes de rodar teste: uma só, e a segunda recusa diz que duas seguidas não são transiente. A assimetria entre os dois é de custo e não de confiança, e é
+antes de rodar teste: uma só, e a segunda recusa relata a si mesma em vez de comprar uma terceira.
+Ela não diz mais que duas recusas seguidas não são transiente, porque em 02/12/2026 o
+`browser-portal` recusou nas tentativas 1 e 2 e voltou verde na 3: o que o aviso observa ficou, o
+que ele previa saiu. A sondagem agora diz quanto levou também quando sobe, numa linha
+`peart-browser-probe:` por binário de teste, que é a série de que a decisão sobre o
+`browsergate.ProbeTimeout` precisa. A assimetria entre os dois é de custo e não de confiança, e é
 ela que decide o número, porque uma tentativa do primeiro custa dezenas de minutos e uma do segundo
 custa poucos, de modo que repetir o primeiro é caro. Os dois declaram `PEART_REQUIRE_BROWSER`,
 que faz máquina sem navegador reprovar o job em vez de pular a suíte e relatar verde. A CI roda, e

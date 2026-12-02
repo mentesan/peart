@@ -814,6 +814,37 @@ A recusa do portão de navegador é o único caso julgado à parte, e ela não �
 nenhuma: quando nenhum navegador sobe, todo teste do pacote reprova com a mesma frase do
 `internal/browsergate`, foram 458 delas em 01/12/2026, e listar esses nomes é verdade na letra e
 inútil na prática. O aviso nomeia a recusa, não lista teste, e ganha uma tentativa extra além da
-declarada, uma só. Duas recusas seguidas não são transiente, e a segunda diz isso em vez de comprar
-uma terceira tentativa. Quem afere isso é o `internal/browserretry`, que alimenta o script com log
-pronto e conta as tentativas, sem runner e sem navegador.
+declarada, uma só. A segunda recusa relata a si mesma em vez de comprar uma terceira tentativa, e
+não afirma mais que duas seguidas não são transiente: em 02/12/2026 o `browser-portal` recusou nas
+tentativas 1 e 2 e voltou verde na 3 (`ok internal/portaltest 139.156s`), de modo que a afirmação
+reprovou na primeira execução capaz de testá-la, e a frase que prometia que outra tentativa não
+responderia nada foi respondida pela tentativa seguinte. O aviso ficou com o que observa, que é a
+segunda recusa em sequência não ser a forma usual desta falha, e perdeu o que previa. Quem afere
+isso é o `internal/browserretry`, que alimenta o script com log pronto e conta as tentativas, sem
+runner e sem navegador.
+
+A sondagem do portão também diz quanto levou, e desde THE-PROBE-SAYS-HOW-LONG-IT-TOOK ela diz nos
+dois desfechos. Na recusa a duração vem junto da causa, no `browsergate.Verdict`, que é o que separa
+um navegador que não subiu de um que não terminou de subir. No sucesso é uma linha por binário de
+teste, escrita de dentro do `sync.Once` de cada sondagem:
+
+```
+peart-browser-probe: launcher=webtest took=2.119s limit=1m0s
+```
+
+O prefixo é estável e greppável porque uma leitura sozinha não decide nada: o que a decisão sobre o
+`ProbeTimeout` precisa é da série, e série se monta sobre muitos logs de job com `grep` e `awk`. O
+`launcher` existe porque as duas sondagens não sobem o mesmo navegador, o `internal/webtest` com o
+tamanho de janela e o perfil da suíte e o `internal/httpapi` com os padrões do alocador: sem o
+campo, um `grep` sobre logs de job devolve duração sem chave e as duas não se distinguem nem em
+princípio. Uma rodada de `internal/portaltest` imprime `launcher=webtest`, e está certo, porque
+aquela suíte não tem sondagem própria e chama o `webtest.RequireChrome`.
+
+Se as duas diferem de forma sistemática não se sabe, e o campo está lá para a pergunta poder ser
+feita, não porque a resposta esteja na mão. Sete leituras numa máquina em 02/12/2026 vão de 465ms a
+2,119s no `webtest` e de 932ms a 2,268s no `httpapi`, com sobreposição completa e com a ordem
+invertendo entre rodada isolada e rodada de portão inteiro. Pela evidência de hoje, quem manda é o
+estado da máquina e não o lançador, o que é argumento a favor do campo e não contra: um saco de
+durações não teria conseguido dizer nem isso. O `limit` viaja junto da leitura em vez de
+ser consultado na hora de ler o log, senão um ponto antigo deixa de dizer sob qual teto foi medido
+no dia em que o teto mudar.

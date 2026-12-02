@@ -29,7 +29,14 @@ const BrowserTestTimeout = 60 * time.Second
 var (
 	chromeCheckOnce sync.Once
 	chromeCheckErr  error
+	chromeCheckTook time.Duration
 )
+
+// probeLauncher is what this suite calls itself on the probe's own line. It names the launch that
+// was measured rather than the test binary that printed it, which is why a run of
+// internal/portaltest reports this name too: that suite calls RequireChrome below instead of
+// probing for itself, so this is the browser whose start-up it waited for.
+const probeLauncher = "webtest"
 
 // RequireChrome skips t, with a clear reason, unless a browser test can actually run: either
 // testing.Short() is set, or no working Chrome/Chromium could be launched at all. The launch attempt
@@ -55,9 +62,15 @@ func RequireChrome(t *testing.T) {
 		defer cancel()
 		ctx, cancel = context.WithTimeout(ctx, browsergate.ProbeTimeout)
 		defer cancel()
+		begin := time.Now()
 		chromeCheckErr = chromedp.Run(ctx, chromedp.Navigate("about:blank"))
+		chromeCheckTook = time.Since(begin)
+		// Inside the Once, and not in reportBrowserProbe below, which every browser test calls. The
+		// reading is about one cold launch on this machine, so a line per test would be hundreds of
+		// copies of a single measurement and nothing more.
+		browsergate.SayProbeOutcome(os.Stderr, probeLauncher, chromeCheckTook, chromeCheckErr)
 	})
-	reportBrowserProbe(t, chromeCheckErr)
+	reportBrowserProbe(t, chromeCheckErr, chromeCheckTook)
 }
 
 // browserProbeReporter is the part of *testing.T that reportBrowserProbe uses. It exists so that
@@ -77,12 +90,12 @@ type browserProbeReporter interface {
 // own browser tests, which cannot import this package, cannot drift into answering it differently.
 // Skipping is right on a machine with no browser installed; on a runner it means the most expensive
 // suite in the repository vanished and the gate applauded.
-func reportBrowserProbe(r browserProbeReporter, probeErr error) {
+func reportBrowserProbe(r browserProbeReporter, probeErr error, took time.Duration) {
 	r.Helper()
 	if probeErr == nil {
 		return
 	}
-	message, fatal := browsergate.Verdict(probeErr, browsergate.Required())
+	message, fatal := browsergate.Verdict(probeErr, took, browsergate.Required())
 	if fatal {
 		r.Fatal(message)
 		return

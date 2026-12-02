@@ -22,10 +22,18 @@
 # tests keeps exactly the attempts the job asked for, which is the objection that kept
 # browser-webtest at one.
 #
-# Two refusals in a row are not a transient, and the second one says so instead of buying a third
-# attempt. What that protects against is the mode where the refusal becomes permanent -- a new
-# Chromium the probe cannot start -- in which a conditional retry would turn a hard red into an
-# intermittent one. What it does not protect against is nobody reading the warnings.
+# The extra attempt is granted once, and the second refusal reports itself instead of buying a
+# third. What the cap protects against is the mode where the refusal becomes permanent -- a new
+# Chromium the probe cannot start -- in which an unbounded conditional retry would turn a hard red
+# into an intermittent one. What it does not protect against is nobody reading the warnings.
+#
+# The cap does NOT rest on two refusals in a row being something other than a transient, and the
+# warning below used to say that they were. On 2026-12-02 browser-portal refused on attempts 1 and
+# 2 and came back green on attempt 3, ok internal/portaltest 139.156s, so the claim measured false
+# in the first run able to test it, and "another attempt would answer nothing" was answered by the
+# next attempt. What the second refusal observes is that this failure is not taking its usual
+# shape; what the attempt after it will do is not something either of them knows (task
+# THE-PROBE-SAYS-HOW-LONG-IT-TOOK).
 #
 # WHY THE SUITE IS A COMMAND LINE. --suite takes a shell command, run with `bash -c`, because the
 # portal job runs two `go test` invocations in sequence and keeps the worse of the two statuses,
@@ -173,8 +181,9 @@ while [ "$n" -lt "$budget" ]; do
 		# this failure moves is no longer the one the job declared.
 		if [ -n "$gate_extra" ]; then
 			echo "::warning::$label attempt $n failed before any test ran: the browser gate refused" \
-				"again. Two refusals in a row are not a transient -- the runner's browser is what" \
-				"needs looking at, and another attempt would answer nothing."
+				"again, the second refusal in a row, which is not the usual shape of this failure." \
+				"The runner's browser is what needs looking at. No further extra attempt is granted:" \
+				"any attempt after this one is one the $attempts this job declares already paid for."
 		else
 			gate_extra=yes
 			budget=$((budget + 1))

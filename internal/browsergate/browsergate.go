@@ -22,16 +22,19 @@
 // internal/httpapi, and the browser tests of internal/httpapi are in package httpapi rather than
 // package httpapi_test, so a helper living in internal/webtest would be a cycle for them.
 //
-// What has to agree between the suites is the decision and the probe's deadline, and that is what
-// lives here. The probe itself does not: each suite keeps its own, built from its own launcher,
-// because a probe that started a browser differently from the tests it gates would be answering
-// about a browser nobody runs. How long that launch may take is the other half, and it is a property
-// of the machine rather than of either suite, which is why ProbeTimeout is here and the probes are
-// not (task THE-BROWSER-PROBE-HAS-ONE-DEADLINE).
+// What has to agree between the suites is the decision, the probe's deadline and what the probe says
+// about itself, and that is what lives here. The probe itself does not: each suite keeps its own,
+// built from its own launcher, because a probe that started a browser differently from the tests it
+// gates would be answering about a browser nobody runs. How long that launch may take is the second
+// half, and it is a property of the machine rather than of either suite, which is why ProbeTimeout
+// is here and the probes are not (task THE-BROWSER-PROBE-HAS-ONE-DEADLINE). What the probe says
+// about itself is the third, and it is here for the same reason: a line each suite worded for
+// itself would be two series where the decision needs one (task THE-PROBE-SAYS-HOW-LONG-IT-TOOK).
 package browsergate
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"time"
 )
@@ -85,16 +88,80 @@ func Required() bool {
 	return os.Getenv(RequireEnv) != ""
 }
 
-// Verdict reports what to say when probeErr is the error from trying to launch a browser, and
-// whether saying it must fail the test rather than skip it. required is passed in rather than read
-// here so that the decision is a pure function of its two inputs and can be tested as one.
+// probeLinePrefix heads the line a successful probe leaves behind, and it is stable and greppable
+// because a single reading is worth nothing: the decision this line exists to inform needs a series,
+// and a series is assembled out of many job logs with grep and awk rather than by reading them.
+//
+// Shaped like the suite's census lines (internal/webtest/browser_census.go), which are a prefix and
+// then key=value fields, for the same reason. The prefix itself names no suite, so that one grep
+// collects every reading there is; which probe took one is a field on the line and never part of
+// its head, because a head that varied would be as many greps as there are suites.
+const probeLinePrefix = "peart-browser-probe:"
+
+// SayProbeOutcome writes the one line a browser-gate probe leaves behind when a browser did start,
+// and writes nothing when none did.
+//
+// The silence on failure is not an omission, it is the other half of the same report: Verdict
+// already puts the duration beside the cause, and whoever reads a refusal needs one message about
+// it rather than two. What had no line at all was the success, and that is why this gate could only
+// ever be read at its tail. Three probes refused in two days against the sixty seconds of
+// ProbeTimeout, and nothing anywhere said what a probe costs when it works, so there was no way to
+// tell a ceiling with room to spare from one being grazed (task THE-PROBE-SAYS-HOW-LONG-IT-TOOK).
+//
+// launcher names which probe took the reading, because the two probes do not launch the same
+// browser: internal/webtest starts one with that suite's own window size and profile directory, and
+// internal/httpapi with the allocator's defaults. Without the field a grep over job logs returns
+// durations with no key, and the two cannot be told apart even in principle. The value names the
+// probe and not the test binary, which is why a run of internal/portaltest reports webtest's: that
+// suite has no probe of its own and calls webtest.RequireChrome, so webtest's launch is the one
+// that was measured.
+//
+// Whether the two differ systematically is NOT known, and the field is here so that the question
+// can be asked rather than because the answer is in hand. Seven readings on one machine on
+// 2026-12-02 span 465ms to 2.119s for webtest and 932ms to 2.268s for httpapi: fully overlapping,
+// with the ordering reversing between isolated runs and a full gate run. On that evidence what
+// dominates is the state of the machine and not the launcher, which is an argument for the field
+// and not against it, because a bag of durations could not have said even that much.
+//
+// The limit travels with the reading rather than being looked up when the log is read, so that a
+// point stays interpretable after ProbeTimeout changes. A duration without the ceiling it was
+// measured under is not a data point about a ceiling.
+//
+// The write error is discarded deliberately, as the census's own say discards it: this is a report
+// about a run, going to that run's stderr, and failing a browser suite because one log line could
+// not be written would cost more than the missing line.
+func SayProbeOutcome(w io.Writer, launcher string, took time.Duration, probeErr error) {
+	if probeErr != nil {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "%s launcher=%s took=%s limit=%s\n",
+		probeLinePrefix, launcher, probeDuration(took), ProbeTimeout)
+}
+
+// probeDuration renders how long a probe took, the one way both of its outcomes render it. Rounded
+// to the millisecond, as the census rounds its own readings: a probe that launches a browser costs
+// hundreds of milliseconds at best and a minute at worst, and nanoseconds in that range are noise
+// that makes two readings harder to compare rather than easier.
+func probeDuration(took time.Duration) string {
+	return took.Round(time.Millisecond).String()
+}
+
+// Verdict reports what to say when probeErr is the error from trying to launch a browser, how long
+// that attempt took, and whether saying it must fail the test rather than skip it. required is
+// passed in rather than read here so that the decision is a pure function of its inputs and can be
+// tested as one.
 //
 // Both messages name the launch error, because the cause is the same in either mode and a reader
 // who sees only "required" learns nothing about why there was no browser. The failing one also
 // names the variable, since the person reading that line is the one who needs to know which switch
 // produced a failure where they expected a skip.
-func Verdict(probeErr error, required bool) (message string, fatal bool) {
-	cause := fmt.Sprintf("no working Chrome/Chromium found: %v", probeErr)
+//
+// Both also name the duration, and that is the half this message was missing. "No browser came up"
+// and "no browser came up within the sixty seconds the gate allows" send the reader to different
+// questions, and only the second one says which of the two it was without them going to look up a
+// constant (task THE-PROBE-SAYS-HOW-LONG-IT-TOOK).
+func Verdict(probeErr error, took time.Duration, required bool) (message string, fatal bool) {
+	cause := fmt.Sprintf("no working Chrome/Chromium found after %s: %v", probeDuration(took), probeErr)
 	if !required {
 		return "skipping browser test: " + cause +
 			" (see internal/webtest's package doc comment for how to install one locally)", false

@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -61,7 +62,13 @@ func newBrowserContext(t *testing.T) context.Context {
 var (
 	browserProbeOnce sync.Once
 	browserProbeErr  error
+	browserProbeTook time.Duration
 )
+
+// probeLauncher is what this suite calls itself on the probe's own line. These five tests launch a
+// browser from the allocator's defaults rather than from internal/webtest's window size and
+// profile, so the two probes measure two launches and the line has to say which one it timed.
+const probeLauncher = "httpapi"
 
 // requireBrowser is this package's half of the guard internal/webtest's RequireChrome is for the
 // other two suites. These five tests used to carry only a testing.Short() check, so on a machine
@@ -94,9 +101,14 @@ func requireBrowser(t *testing.T) {
 		ctx, cancel = context.WithTimeout(ctx, browsergate.ProbeTimeout)
 		defer cancel()
 
+		begin := time.Now()
 		browserProbeErr = browserrun.Run(ctx, chromedp.Navigate("about:blank"))
+		browserProbeTook = time.Since(begin)
+		// Inside the Once, and not in reportBrowserProbe below, which every browser test calls: one
+		// cold launch was measured, so one line reports it.
+		browsergate.SayProbeOutcome(os.Stderr, probeLauncher, browserProbeTook, browserProbeErr)
 	})
-	reportBrowserProbe(t, browserProbeErr)
+	reportBrowserProbe(t, browserProbeErr, browserProbeTook)
 }
 
 // browserProbeReporter is the part of *testing.T that reportBrowserProbe uses, so that the guard's
@@ -110,12 +122,12 @@ type browserProbeReporter interface {
 
 // reportBrowserProbe is internal/webtest's function of the same name, kept here rather than
 // imported for the reason this file already gives: that package imports this one.
-func reportBrowserProbe(r browserProbeReporter, probeErr error) {
+func reportBrowserProbe(r browserProbeReporter, probeErr error, took time.Duration) {
 	r.Helper()
 	if probeErr == nil {
 		return
 	}
-	message, fatal := browsergate.Verdict(probeErr, browsergate.Required())
+	message, fatal := browsergate.Verdict(probeErr, took, browsergate.Required())
 	if fatal {
 		r.Fatal(message)
 		return

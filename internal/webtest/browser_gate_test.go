@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mentesan/peart/internal/browsergate"
 )
@@ -41,6 +42,9 @@ func (r *probeRecorder) Skip(args ...any) {
 // browser is not reported at all, in either mode.
 func TestBrowserGateFailsOnlyWhenTheRunRequiresABrowser(t *testing.T) {
 	probeErr := errors.New("chrome failed to start: No usable sandbox!")
+	// A duration the probe could plausibly have taken, and distinctive enough that finding it in the
+	// message proves it was carried rather than coincided with something else in the sentence.
+	const probeTook = 1500 * time.Millisecond
 
 	for _, tc := range []struct {
 		name        string
@@ -73,7 +77,7 @@ func TestBrowserGateFailsOnlyWhenTheRunRequiresABrowser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(browsergate.RequireEnv, tc.require)
 			var r probeRecorder
-			reportBrowserProbe(&r, tc.probeErr)
+			reportBrowserProbe(&r, tc.probeErr, probeTook)
 
 			if r.fatal != tc.wantFatal {
 				t.Errorf("failed = %t, want %t (message %q): %s", r.fatal, tc.wantFatal, r.message, tc.why)
@@ -87,6 +91,13 @@ func TestBrowserGateFailsOnlyWhenTheRunRequiresABrowser(t *testing.T) {
 			if tc.wantFatal && !strings.Contains(r.message, browsergate.RequireEnv) {
 				t.Errorf("message = %q, and it never names the switch that turned a skip into a"+
 					" failure", r.message)
+			}
+			// The duration travels the path the site takes, and not only the formatter's own test:
+			// what the reader of a refusal has to be able to tell apart is a browser that failed to
+			// start from one that never finished starting, and the number is the only thing that says
+			// which (task THE-PROBE-SAYS-HOW-LONG-IT-TOOK).
+			if tc.probeErr != nil && !strings.Contains(r.message, "1.5s") {
+				t.Errorf("message = %q, and it never says how long the probe waited", r.message)
 			}
 		})
 	}

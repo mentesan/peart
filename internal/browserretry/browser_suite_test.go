@@ -33,7 +33,7 @@ type attempt struct {
 // side was reworded, which is the one way this whole mechanism can be switched off in silence.
 func gateRefusalLog(t *testing.T, names ...string) string {
 	t.Helper()
-	message, fatal := browsergate.Verdict(errors.New("websocket url timeout reached"), true)
+	message, fatal := browsergate.Verdict(errors.New("websocket url timeout reached"), browsergate.ProbeTimeout, true)
 	if !fatal {
 		t.Fatalf("browsergate.Verdict says a required browser is not fatal, so this fixture is not"+
 			" the failure the script is for: %q", message)
@@ -181,11 +181,20 @@ func TestBrowserSuiteRetriesTheGateRefusalAndNothingElse(t *testing.T) {
 				"attempt 1 failed before any test ran", "the browser gate refused",
 				"one extra attempt beyond the 1 this job declares",
 				"attempt 2 failed before any test ran", "refused again",
-				"Two refusals in a row are not a transient",
+				"the second refusal in a row", "not the usual shape of this failure",
 				"failed after 2 attempts",
 			},
 			// The defect: 458 names were listed for one failed probe. Not one belongs here.
-			wantSilent: []string{"TestOne", "TestTwo", "failing test(s)"},
+			//
+			// The last two are a ratchet rather than a defect of their own. The warning used to claim
+			// that two refusals in a row were not a transient and that another attempt would answer
+			// nothing, and on 2026-12-02 browser-portal refused twice and came back green on attempt 3
+			// (task THE-PROBE-SAYS-HOW-LONG-IT-TOOK). What it observes stayed; what it predicted went,
+			// and this is what keeps the prediction from coming back by reflex.
+			wantSilent: []string{
+				"TestOne", "TestTwo", "failing test(s)",
+				"are not a transient", "would answer nothing",
+			},
 		},
 		{
 			// The objection that kept browser-webtest at one attempt: a failure that got as far as
@@ -347,7 +356,7 @@ func TestBrowserSuiteWatchesForTheSentenceTheGateActuallyPrints(t *testing.T) {
 			" taught here", len(matches), script)
 	}
 
-	message, fatal := browsergate.Verdict(errors.New("websocket url timeout reached"), true)
+	message, fatal := browsergate.Verdict(errors.New("websocket url timeout reached"), browsergate.ProbeTimeout, true)
 	if !fatal {
 		t.Fatalf("browsergate.Verdict does not fail a required browser any more, so the script is"+
 			" watching for a failure that cannot happen: %q", message)
@@ -360,7 +369,7 @@ func TestBrowserSuiteWatchesForTheSentenceTheGateActuallyPrints(t *testing.T) {
 		}
 	}
 
-	skip, fatal := browsergate.Verdict(errors.New("websocket url timeout reached"), false)
+	skip, fatal := browsergate.Verdict(errors.New("websocket url timeout reached"), browsergate.ProbeTimeout, false)
 	if fatal {
 		t.Fatal("browsergate.Verdict fails a browser it was not asked to require")
 	}
