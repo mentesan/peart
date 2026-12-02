@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/mentesan/peart/internal/browsergate"
+	"gopkg.in/yaml.v3"
 )
 
 // script is the file under test, and the two browser jobs in ci.yml run this same path.
@@ -471,4 +472,136 @@ func TestBothBrowserJobsRunTheOneScript(t *testing.T) {
 			t.Errorf("no step passes --label for %q, so that job is not calling the script", job)
 		}
 	}
+}
+
+// TestTheBrowserJobsNeverServeACachedPass is the whole of task
+// THE-BROWSER-JOBS-NEVER-SERVE-A-CACHED-PASS, and both halves are asserted because either alone
+// passes on a defect: "every browser invocation carries the flag" is satisfied by a file where every
+// invocation carries it, and "no other invocation carries it" is satisfied by a file where none does.
+//
+// The rule is derived and not a list of three line numbers. A `go test` inside a run body that calls
+// scripts/browser-suite.sh is a browser suite invocation, because that script is what the two browser
+// jobs and nothing else run; everywhere else in the file, the flag has no business being added by
+// this task. A fourth suite added to either job therefore has to carry it too, with nobody
+// remembering to extend a list.
+//
+// Comments are stripped before the scan, and not as a nicety: five comments in ci.yml discuss
+// `go test` by name, including the arithmetic of the deadlines, and a text sweep would count them.
+func TestTheBrowserJobsNeverServeACachedPass(t *testing.T) {
+	bodies := runBodies(t)
+	if len(bodies) == 0 {
+		t.Fatalf("read no run body from %s, so nothing was measured", ciWorkflow)
+	}
+
+	flagged, bare := 0, 0
+	for _, body := range bodies {
+		code := withoutShellComments(body.script)
+		browser := strings.Contains(code, browserSuiteScript)
+		for _, invocation := range goTestInvocations(code) {
+			carries := strings.Contains(invocation, "-count=1")
+			switch {
+			case browser && !carries:
+				t.Errorf("%s runs a browser suite whose go test does not pass -count=1, so a repeat"+
+					" attempt inside one run can report (cached) and say nothing about what ran:\n  %s",
+					body, invocation)
+			case !browser && carries:
+				t.Errorf("%s passes -count=1 outside the browser jobs, which this task did not ask"+
+					" for and which costs the whole file's test cache:\n  %s", body, invocation)
+			case browser:
+				flagged++
+			default:
+				bare++
+			}
+		}
+	}
+	// The counts are asserted so that a file where the browser jobs stopped running go test at all
+	// cannot report agreement over nothing, which is the shape action-pin-check refuses.
+	if flagged != 3 {
+		t.Errorf("%d browser-suite go test invocation(s) carry -count=1, want the 3 the two jobs run:"+
+			" internal/webtest, internal/portaltest and httpapi's five", flagged)
+	}
+	if bare == 0 {
+		t.Errorf("every go test in %s is a browser suite invocation, so the half of this test that"+
+			" watches the rest of the file measured nothing", ciWorkflow)
+	}
+}
+
+// ciWorkflow is the file both halves of this package read.
+const ciWorkflow = "../../.github/workflows/ci.yml"
+
+// browserSuiteScript is what makes a run body a browser suite: the two browser jobs run it and
+// nothing else in the file does.
+const browserSuiteScript = "scripts/browser-suite.sh"
+
+// workflowBody is one step's shell body, with where it came from so a refusal names the site.
+type workflowBody struct {
+	job, step, script string
+}
+
+// String reports the site in the form a failure message needs.
+func (b workflowBody) String() string {
+	if b.step == "" {
+		return ciWorkflow + " job " + b.job
+	}
+	return ciWorkflow + " job " + b.job + " step " + b.step
+}
+
+// runBodies returns every `run:` body in ci.yml, by YAML parse rather than by sweeping text: a key
+// written inside a block scalar is part of a string, and this file writes `go test` inside comments.
+func runBodies(t *testing.T) []workflowBody {
+	t.Helper()
+	raw, err := os.ReadFile(ciWorkflow)
+	if err != nil {
+		t.Fatalf("read %s: %v", ciWorkflow, err)
+	}
+	var parsed struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("parse %s: %v", ciWorkflow, err)
+	}
+	var bodies []workflowBody
+	for job, spec := range parsed.Jobs {
+		for i, step := range spec.Steps {
+			if step.Run == "" {
+				continue
+			}
+			name := step.Name
+			if name == "" {
+				name = strconv.Itoa(i + 1)
+			}
+			bodies = append(bodies, workflowBody{job: job, step: name, script: step.Run})
+		}
+	}
+	return bodies
+}
+
+// withoutShellComments drops whole-line comments from a shell body, so that a question about what a
+// step runs is never answered by what a step says about what it runs.
+func withoutShellComments(script string) string {
+	var kept []string
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+// goTestInvocations returns each `go test` command in a body, one per logical line, which is the
+// same unit job-ceiling-guard reads for the deadlines and the unit the two browser jobs write in.
+func goTestInvocations(code string) []string {
+	var found []string
+	for _, line := range strings.Split(code, "\n") {
+		if i := strings.Index(line, "go test"); i >= 0 {
+			found = append(found, strings.TrimSpace(line[i:]))
+		}
+	}
+	return found
 }

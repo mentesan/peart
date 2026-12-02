@@ -484,10 +484,21 @@ jobs:
           # the Makefile's value is right for the machine it runs on: 1343.561s there on 2026-11-20.
           # The job comment carries the arithmetic and what replaces this. It stays in this file and
           # not in the script because job-ceiling-guard sums the deadlines it finds here.
+          #
+          # -count=1 is about what the final line can be read to mean, not about work that would
+          # otherwise be skipped. The first attempt in a job always runs for real: the runner is new
+          # and the cache starts empty. What the cache can serve is a repetition inside the same run,
+          # which happened on 2026-12-02, when browser-portal's third attempt printed
+          # `ok github.com/mentesan/peart/internal/httpapi (cached)`. Nothing was skipped there, and
+          # the line still said nothing about whether anything ran. This tree has paid for that
+          # reading once: on 2026-10-20 a `make check` went green in 267 seconds with
+          # `internal/webtest (cached)`, and the same tree with -count=1 ran 1712 seconds and failed,
+          # which invalidated evidence already reported. The Makefile's `test` target has carried the
+          # flag since; these invocations had not (task THE-BROWSER-JOBS-NEVER-SERVE-A-CACHED-PASS).
           scripts/browser-suite.sh \
             --label "internal/webtest" \
             --attempts 1 \
-            --suite "go test -race -p 1 -timeout 60m ./internal/webtest/..."
+            --suite "go test -count=1 -race -p 1 -timeout 60m ./internal/webtest/..."
 
   browser-portal:
     name: "Browser tests: internal/portaltest + httpapi's five (retried)"
@@ -637,8 +648,11 @@ jobs:
           # continuations joined, and says so when it finds two -- which is the right refusal, since
           # it is what lets it name which deadline belongs to which run. Measured here, not guessed:
           # the first version of this step put both on the call and the guard refused it by name.
-          portaltest="go test -race -p 1 -timeout 20m ./internal/portaltest/..."
-          httpapi_five="go test -race -timeout 8m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/..."
+          #
+          # -count=1 on both, for the reason browser-webtest above gives at length. The `(cached)`
+          # line that named the task was this job's own third attempt, on 2026-12-02.
+          portaltest="go test -count=1 -race -p 1 -timeout 20m ./internal/portaltest/..."
+          httpapi_five="go test -count=1 -race -timeout 8m -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/..."
           scripts/browser-suite.sh \
             --label "portaltest + httpapi" \
             --attempts 3 \
