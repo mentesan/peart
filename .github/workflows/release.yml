@@ -85,7 +85,21 @@ jobs:
         working-directory: dist
         run: sha256sum -- * > checksums.txt
 
+      # The commit pin freezes the ACTION and not the tool. At 398d4b0 this action's own action.yml
+      # declares cosign-release with default: 'v2.5.2', so a release that passes no version inherits
+      # the cosign binary from a third party's default, and a dependabot bump of the action would
+      # change what signs the artefacts with no line of this tree changing meaning. Since the
+      # signatures became bundles that is contract and not hygiene: --new-bundle-format below is
+      # required because this version defaults it to false, and the minimum cosign the handbook
+      # promises to whoever verifies is what this version's output decides.
+      #
+      # .cosign-verify-minimum holds that promised minimum, and internal/signingtool asserts that
+      # the version declared here is at least it, that both steps of this workflow declare the same
+      # one, and that the verification pages cite the file's number (task
+      # THE-SIGNING-TOOL-IS-PINNED-TOO).
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+        with:
+          cosign-release: v2.5.2
 
       - name: Sign the checksum manifest and the SBOM (keyless)
         # cosign sign-blob in keyless mode signs with a short-lived certificate issued off this
@@ -205,7 +219,11 @@ jobs:
             VERSION=${{ github.ref_name }}
           tags: ${{ steps.stable.outputs.tags }}
 
+      # Declared, not inherited, for the reason the binaries job above gives at length. The two have
+      # to agree, and internal/signingtool is what keeps them agreeing.
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+        with:
+          cosign-release: v2.5.2
       - name: Sign the published image (keyless)
         # Signs the image by its content digest, not by tag: a tag can move, a digest cannot.
         # Verify with:
