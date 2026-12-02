@@ -14,7 +14,8 @@ Everything you need to verify a download is in [Verifying the install](../instal
 
 PEART follows semantic versioning: the major number changes on a breaking change, the minor on a
 backward-compatible feature, the patch on a fix. A pre-release version carries a suffix (for example
-`v1.2.0-rc1`) and never becomes the `latest` tag a fresh install pulls.
+`v1.2.0-rc1`), is published as a pre-release on GitHub, and never becomes the `latest` tag a fresh install
+pulls.
 
 ## Supported versions
 

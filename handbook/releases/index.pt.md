@@ -15,7 +15,8 @@ Tudo que você precisa para verificar um download está em
 
 O PEART segue versionamento semântico: o número maior muda numa mudança incompatível, o menor num recurso
 retrocompatível, o patch numa correção. Uma versão de pré-release carrega um sufixo (por exemplo
-`v1.2.0-rc1`) e nunca vira a tag `latest` que uma instalação nova puxa.
+`v1.2.0-rc1`), é publicada como pré-lançamento no GitHub e nunca vira a tag `latest` que uma instalação
+nova puxa.
 
 ## Versões suportadas
 

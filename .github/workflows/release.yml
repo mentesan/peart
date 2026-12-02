@@ -107,10 +107,24 @@ jobs:
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # --prerelease is what keeps GitHub from putting the Latest badge on a release candidate, and
+        # scripts/release-kind.sh is what decides it: the same answer the image job below asks for,
+        # rather than a second copy of the hyphen test (task
+        # THE-PRERELEASE-TAG-SHIPS-AS-A-PRERELEASE). Only the word `release` publishes a finished
+        # release, so an answer this step does not recognise is treated as a pre-release, which is
+        # the safe direction here.
+        #
+        # The body is plain bash with no ${{ }} left in it, and that is load-bearing in two ways: a
+        # tag name interpolated into a shell command is a tag author's expression inside this job's
+        # shell, and internal/releasekind runs this very body to prove the flag follows the answer,
+        # which it can only do while the body is executable outside Actions.
         run: |
-          gh release create "${{ github.ref_name }}" dist/* \
-            --title "${{ github.ref_name }}" \
-            --generate-notes
+          flags=()
+          if [ "$(scripts/release-kind.sh "$TAG")" != release ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" dist/* --title "$TAG" --generate-notes "${flags[@]}"
 
   image:
     name: Build, sign and publish the container image
@@ -149,17 +163,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - name: Release is not a pre-release
+      - name: Decide the image tags from the release kind
         id: stable
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         # compose.yaml pulls the :latest tag by name; a pre-release version (v1.2.0-rc1) must never
-        # become the thing a fresh install pulls by default.
+        # become the thing a fresh install pulls by default. The hyphen test that used to live here
+        # is scripts/release-kind.sh now, which the binaries job asks the same question of, and only
+        # the word `release` adds :latest, so an answer this step does not recognise withholds it.
+        #
+        # Plain bash with no ${{ }} left, for the two reasons the publish step above gives.
         run: |
-          if [[ "${{ github.ref_name }}" == *-* ]]; then
-            echo "tags=ghcr.io/${{ github.repository }}:${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tags=ghcr.io/${{ github.repository }}:${{ github.ref_name }},ghcr.io/${{ github.repository }}:latest" \
-              >> "$GITHUB_OUTPUT"
+          tags="ghcr.io/$REPO:$TAG"
+          if [ "$(scripts/release-kind.sh "$TAG")" = release ]; then
+            tags="$tags,ghcr.io/$REPO:latest"
           fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
