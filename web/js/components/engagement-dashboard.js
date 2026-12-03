@@ -13,6 +13,29 @@ import "./engagement-detail.js";
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 
 /**
+ * pending says that a panel read has not answered yet.
+ *
+ * undefined is the one value no answer can produce: a list comes back as an array, an object as an
+ * object, and the methodology's own 404 as null. So the absence lives in the field itself instead of
+ * in a parallel flag that could disagree with the data, and [] and null keep meaning exactly what
+ * they meant before, "answered, and there is nothing".
+ *
+ * What this buys is the difference between not knowing and knowing there is nothing. Before it, the
+ * constructor's [] was indistinguishable from an answered empty list, so every card claimed its own
+ * emptiness from the first paint onwards and corrected itself when the read landed.
+ * @param {unknown} value
+ */
+function pending(value) {
+  return value === undefined;
+}
+
+/**
+ * PENDING_MARK is what a figure shows while its own read is in flight. Not a zero, which reads as a
+ * count, and not the dash the coverage KPI uses for "nothing bound", which is a measured absence.
+ */
+const PENDING_MARK = "…";
+
+/**
  * PeartEngagementDashboard is what /engagement.html shows: an overview of one engagement, read-only,
  * that aggregates what the other screens own and links into them.
  *
@@ -74,20 +97,23 @@ export class PeartEngagementDashboard extends BaseElement {
     this._errorMessage = "";
     /** @type {import("../api.js").Engagement | null} */
     this._engagement = null;
-    /** @type {import("../api.js").Client | null} */
-    this._client = null;
-    /** @type {import("../api.js").Asset[]} */
-    this._assets = [];
-    /** @type {import("../api.js").MethodologyDetail | null} */
-    this._methodology = null;
-    /** @type {Map<string, import("../api.js").ExecutionCoverage[]>} asset id -> its coverage rows. */
-    this._coverageByAsset = new Map();
-    /** @type {import("../api.js").Finding[]} */
-    this._findings = [];
-    /** @type {import("../api.js").GeneratedReport[]} */
-    this._reports = [];
-    /** @type {import("../api.js").EngagementMember[]} */
-    this._members = [];
+    // Every panel field starts undefined, which is this component's word for "the read has not
+    // answered": see pending's own comment. The cards read it to show a loading body instead of the
+    // empty state they used to claim from the first paint onwards.
+    /** @type {import("../api.js").Client | null | undefined} */
+    this._client = undefined;
+    /** @type {import("../api.js").Asset[] | undefined} */
+    this._assets = undefined;
+    /** @type {import("../api.js").MethodologyDetail | null | undefined} */
+    this._methodology = undefined;
+    /** @type {Map<string, import("../api.js").ExecutionCoverage[]> | undefined} asset id -> rows. */
+    this._coverageByAsset = undefined;
+    /** @type {import("../api.js").Finding[] | undefined} */
+    this._findings = undefined;
+    /** @type {import("../api.js").GeneratedReport[] | undefined} */
+    this._reports = undefined;
+    /** @type {import("../api.js").EngagementMember[] | undefined} */
+    this._members = undefined;
     /**
      * Which drawers have been opened at least once. Each mounts its own peart-engagement-detail on
      * first open, never on page load: that element fetches its engagement, assets, installation
@@ -232,6 +258,9 @@ export class PeartEngagementDashboard extends BaseElement {
       this._methodology = await api.getEngagementMethodology(this._engagementId);
     } catch {
       this._methodology = null;
+      // The per-asset coverage reads below are never made on this path, so the map is answered and
+      // empty rather than outstanding: a card left waiting on a read nobody will make waits forever.
+      this._coverageByAsset = new Map();
       return;
     }
 
@@ -254,7 +283,14 @@ export class PeartEngagementDashboard extends BaseElement {
   // "not bound yet" instead of a zero that would read as a measurement.
   // -------------------------------------------------------------------------------------------
 
-  /** @returns {number} how many techniques one pass over the methodology covers. */
+  /**
+   * _techniquesPerAsset is how many techniques one pass over the methodology covers.
+   *
+   * Its two callers return null before reaching it when the methodology read has not answered, which
+   * is why this one may read _methodology without a pending check of its own: the 0 it returns means
+   * "answered, nothing bound", never "not measured yet".
+   * @returns {number}
+   */
   _techniquesPerAsset() {
     if (!this._methodology) return 0;
     return this._methodology.steps.reduce((total, step) => total + step.techniques.length, 0);
@@ -267,6 +303,7 @@ export class PeartEngagementDashboard extends BaseElement {
 
   /** @returns {{tested: number, total: number} | null} */
   _coverage() {
+    if (pending(this._methodology) || pending(this._assets) || pending(this._coverageByAsset)) return null;
     const perAsset = this._techniquesPerAsset();
     if (!this._methodology || perAsset === 0 || this._assets.length === 0) return null;
     let tested = 0;
@@ -276,13 +313,19 @@ export class PeartEngagementDashboard extends BaseElement {
 
   /** @param {import("../api.js").Asset} asset @returns {{tested: number, total: number} | null} */
   _assetCoverage(asset) {
+    if (pending(this._methodology) || pending(this._coverageByAsset)) return null;
     const perAsset = this._techniquesPerAsset();
     if (perAsset === 0) return null;
     return { tested: this._testedIn(this._coverageByAsset.get(asset.id) ?? []), total: perAsset };
   }
 
-  /** @returns {Record<string, number>} each finding counted once, at its effective severity. */
+  /**
+   * _severityCounts counts each finding once, at its effective severity, or returns null while the
+   * findings read has not answered: five zeros would read as a measured "no findings of any kind".
+   * @returns {Record<string, number> | null}
+   */
   _severityCounts() {
+    if (pending(this._findings)) return null;
     /** @type {Record<string, number>} */
     const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     for (const f of this._findings) {
@@ -381,6 +424,15 @@ export class PeartEngagementDashboard extends BaseElement {
     const engagement = /** @type {import("../api.js").Engagement} */ (this._engagement);
     const statuses = engagementStatusLabels();
     const window = [engagement.starts_on, engagement.ends_on].filter(Boolean).join(" – ");
+    // Both chips are figures, so while their own read is in flight they answer with the pending mark
+    // rather than with an absence nobody measured: the methodology dash means "nothing bound", and a
+    // count of assets with no answer behind it would mean nothing at all.
+    const methodologyChip = pending(this._methodology)
+      ? PENDING_MARK
+      : this._methodology
+        ? this._methodology.title
+        : "—";
+    const assetChip = pending(this._assets) ? PENDING_MARK : `${this._assets.length} ${this._assetWord()}`;
     // Task DASHBOARD-HERO-COMPACT: client and test window used to sit on their own line
     // (.peart-hero-sub) between the title and the chip row -- three lines where two say the same
     // thing. Folded into the chip row's own leading segment instead, the same "plain text, then a
@@ -405,14 +457,14 @@ export class PeartEngagementDashboard extends BaseElement {
               </span>
               <span class="peart-report-chip">
                 ${this.t("dashboard.methodologyLabel")}
-                <span class="peart-report-hash">${this._methodology ? this._methodology.title : "—"}</span>
+                <span class="peart-report-hash">${methodologyChip}</span>
               </span>
               <span class="peart-report-chip">
                 ${this.t("reportGenerate.profileSummaryLocale")}
                 <span class="peart-report-hash">${engagement.report_locale}</span>
               </span>
-              <span class="peart-report-chip">${this._assets.length} ${this._assetWord()}</span>
-              ${this._newDeclarations() > 0
+              <span class="peart-report-chip">${assetChip}</span>
+              ${!pending(this._findings) && this._newDeclarations() > 0
                 ? html`<span class="peart-declaration-new" role="status">
                     ${this.t("dashboard.newDeclarations")}
                     <span class="peart-report-hash">${this._newDeclarations()}</span>
@@ -478,16 +530,42 @@ export class PeartEngagementDashboard extends BaseElement {
     return "/reports.html?engagement=" + encodeURIComponent(this._engagementId);
   }
 
+  /**
+   * The KPI row, one method per tile. Each tile decides for itself whether its own reads have
+   * answered, because they answer independently and a row that waited for all four would be the
+   * barrier this task deliberately does not introduce.
+   */
   _renderKpis() {
-    const coverage = this._coverage();
-    const counts = this._severityCounts();
-    const severities = severityLabels();
-    const delivered = this._reports.filter((r) => r.released_at).length;
     return html`
       <div class="peart-kpis">
-        <div class="peart-kpi">
-          <div class="peart-kpi-label">${this.t("dashboard.kpiCoverage")}</div>
-          ${coverage
+        ${this._renderCoverageKpi()}
+        ${this._renderFindingsKpi()}
+        ${this._renderAssetsKpi()}
+        ${this._renderReportsKpi()}
+      </div>
+    `;
+  }
+
+  /**
+   * The value and sub-line of a KPI whose own read has not answered. The sub-line is kept as an empty
+   * element rather than dropped, so the tile has the shape it will have once the figure arrives.
+   */
+  _kpiPending() {
+    return html`
+      <div class="peart-kpi-value">${PENDING_MARK}</div>
+      <div class="peart-kpi-sub"></div>
+    `;
+  }
+
+  _renderCoverageKpi() {
+    const waiting = pending(this._assets) || pending(this._methodology) || pending(this._coverageByAsset);
+    const coverage = this._coverage();
+    return html`
+      <div class="peart-kpi" aria-busy=${waiting ? "true" : "false"}>
+        <div class="peart-kpi-label">${this.t("dashboard.kpiCoverage")}</div>
+        ${waiting
+          ? this._kpiPending()
+          : coverage
             ? html`
                 <div class="peart-kpi-value">${coverage.tested}<small>/${coverage.total}</small></div>
                 <div
@@ -501,29 +579,70 @@ export class PeartEngagementDashboard extends BaseElement {
               `
             : html`<div class="peart-kpi-value">—</div>
                 <div class="peart-kpi-sub">${this.t("dashboard.noMethodology")}</div>`}
-        </div>
-        <div class="peart-kpi">
+      </div>
+    `;
+  }
+
+  _renderFindingsKpi() {
+    if (pending(this._findings)) {
+      return html`
+        <div class="peart-kpi" aria-busy="true">
           <div class="peart-kpi-label">${this.t("dashboard.kpiFindings")}</div>
-          <div class="peart-kpi-value">${this._findings.length}</div>
-          <div class="peart-kpi-sub">
-            ${SEVERITIES.filter((s) => counts[s] > 0)
-              .map((s) => `${counts[s]} ${severities[s]}`)
-              .join(" · ") || this.t("dashboard.noFindings")}
-          </div>
+          ${this._kpiPending()}
         </div>
-        <div class="peart-kpi">
+      `;
+    }
+    const counts = /** @type {Record<string, number>} */ (this._severityCounts());
+    const severities = severityLabels();
+    return html`
+      <div class="peart-kpi" aria-busy="false">
+        <div class="peart-kpi-label">${this.t("dashboard.kpiFindings")}</div>
+        <div class="peart-kpi-value">${this._findings.length}</div>
+        <div class="peart-kpi-sub">
+          ${SEVERITIES.filter((s) => counts[s] > 0)
+            .map((s) => `${counts[s]} ${severities[s]}`)
+            .join(" · ") || this.t("dashboard.noFindings")}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderAssetsKpi() {
+    if (pending(this._assets)) {
+      return html`
+        <div class="peart-kpi" aria-busy="true">
           <div class="peart-kpi-label">${this.t("dashboard.kpiAssets")}</div>
-          <div class="peart-kpi-value">${this._assets.length}</div>
-          <div class="peart-kpi-sub">${this._assets.map((a) => a.name).join(" · ")}</div>
+          ${this._kpiPending()}
         </div>
-        <div class="peart-kpi">
+      `;
+    }
+    return html`
+      <div class="peart-kpi" aria-busy="false">
+        <div class="peart-kpi-label">${this.t("dashboard.kpiAssets")}</div>
+        <div class="peart-kpi-value">${this._assets.length}</div>
+        <div class="peart-kpi-sub">${this._assets.map((a) => a.name).join(" · ")}</div>
+      </div>
+    `;
+  }
+
+  _renderReportsKpi() {
+    if (pending(this._reports)) {
+      return html`
+        <div class="peart-kpi" aria-busy="true">
           <div class="peart-kpi-label">${this.t("common.reports")}</div>
-          <div class="peart-kpi-value">${this._reports.length}</div>
-          <div class="peart-kpi-sub">
-            ${delivered > 0
-              ? `${delivered} ${this.t("dashboard.deliveredLabel")}`
-              : this.t("dashboard.noneDelivered")}
-          </div>
+          ${this._kpiPending()}
+        </div>
+      `;
+    }
+    const delivered = this._reports.filter((r) => r.released_at).length;
+    return html`
+      <div class="peart-kpi" aria-busy="false">
+        <div class="peart-kpi-label">${this.t("common.reports")}</div>
+        <div class="peart-kpi-value">${this._reports.length}</div>
+        <div class="peart-kpi-sub">
+          ${delivered > 0
+            ? `${delivered} ${this.t("dashboard.deliveredLabel")}`
+            : this.t("dashboard.noneDelivered")}
         </div>
       </div>
     `;
@@ -558,6 +677,28 @@ export class PeartEngagementDashboard extends BaseElement {
     `;
   }
 
+  /**
+   * The body a card shows while its own read is in flight.
+   *
+   * Its own markup rather than peart-list-state, which is the page-level shape: that one carries
+   * var(--space-8) of vertical padding and a 1.5rem spinner, so inside a card body it stands three
+   * times taller than the row it is standing in for, and a loading body taller than its answer moves
+   * what is below the card instead of holding its place. This one is shaped like one
+   * .peart-card-row, which is what the common case resolves to.
+   *
+   * The card's own head, and so its action, stays on screen throughout: what is unknown is the
+   * content, never whether the card exists.
+   * @param {string} message
+   */
+  _loadingBody(message) {
+    return html`
+      <div class="peart-card-loading" role="status" aria-live="polite">
+        <span class="peart-card-loading-spinner" aria-hidden="true"></span>
+        <span>${message}</span>
+      </div>
+    `;
+  }
+
   _renderAssetsCard() {
     const action = html`
       <button
@@ -567,6 +708,11 @@ export class PeartEngagementDashboard extends BaseElement {
         ${this.t("dashboard.manageAssets")}
       </button>
     `;
+    if (pending(this._assets)) {
+      return this._card(
+        this.t("dashboard.cardAssets"), action, this._loadingBody(this.t("dashboard.loadingAssets")),
+      );
+    }
     const body = this._assets.length === 0
       ? this._renderEmptyScope()
       : this._assets.map((asset) => {
@@ -663,8 +809,6 @@ export class PeartEngagementDashboard extends BaseElement {
    * task-named entry point belongs: it opens the very same Settings drawer, nothing new to keep in
    * step, with a label that says exactly where it goes. */
   _renderFindingsCard() {
-    const counts = this._severityCounts();
-    const severities = severityLabels();
     const action = html`
       <a href=${this._findingsHref()}>${this.t("dashboard.viewAll")}</a>
       ·
@@ -675,6 +819,13 @@ export class PeartEngagementDashboard extends BaseElement {
         ${this.t("importFindings.heading")}
       </button>
     `;
+    if (pending(this._findings)) {
+      return this._card(
+        this.t("dashboard.cardFindings"), action, this._loadingBody(this.t("dashboard.loadingFindings")),
+      );
+    }
+    const counts = /** @type {Record<string, number>} */ (this._severityCounts());
+    const severities = severityLabels();
     const body = html`
       <div class="peart-sevtiles">
         ${SEVERITIES.map(
@@ -692,8 +843,19 @@ export class PeartEngagementDashboard extends BaseElement {
 
   _renderMethodologyCard() {
     const action = html`<a href=${this._cockpitHref()}>${this.t("dashboard.openCockpit")}</a>`;
+    const title = this.t("dashboard.cardMethodology");
+    const loading = this._loadingBody(this.t("dashboard.loadingMethodology"));
+    if (pending(this._methodology) || pending(this._assets)) {
+      return this._card(title, action, loading);
+    }
     if (!this._methodology) {
-      return this._card(this.t("dashboard.cardMethodology"), action, this._renderEmptyMethodology());
+      return this._card(title, action, this._renderEmptyMethodology());
+    }
+    // The resolved body counts tested techniques per step out of the per-asset coverage rows, so it
+    // waits for those reads as well: a step drawn at 0/N while they are in flight makes the same
+    // claim this task removes, one card further in.
+    if (pending(this._coverageByAsset)) {
+      return this._card(title, action, loading);
     }
     const assetCount = this._assets.length;
     const body = this._methodology.steps.map((step) => {
@@ -721,6 +883,11 @@ export class PeartEngagementDashboard extends BaseElement {
 
   _renderReportsCard() {
     const action = html`<a href=${this._reportsHref()}>${this.t("dashboard.generateNew")}</a>`;
+    if (pending(this._reports)) {
+      return this._card(
+        this.t("common.reports"), action, this._loadingBody(this.t("dashboard.loadingReports")),
+      );
+    }
     const body = this._reports.length === 0
       ? html`<p class="peart-card-empty">${this.t("reportGenerate.reportsEmpty")}</p>`
       : this._reports.slice(0, 3).map(
@@ -752,6 +919,11 @@ export class PeartEngagementDashboard extends BaseElement {
         ${this.t("dashboard.manage")}
       </button>
     `;
+    if (pending(this._members)) {
+      return this._card(
+        this.t("dashboard.cardTeam"), action, this._loadingBody(this.t("dashboard.loadingTeam")),
+      );
+    }
     // The row carries data-user-id so a reader -- a person scanning the card, or a test asserting
     // the label landed on the right person -- names the member rather than counting rows. The
     // mark is the same peart-status-dot the user roster uses, and the predicate is deactivated_at
