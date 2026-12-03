@@ -267,13 +267,35 @@ func TestFindingsCardImportEntryPointGatedByRoleOverBrowser(t *testing.T) {
 
 			watcher := NewWatcher(ctx, t)
 
+			if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), tc.user)); err != nil {
+				t.Fatalf("chromedp.Run (log in): %v", err)
+			}
+
+			// After the login and before the navigation, for the reason the sibling above gives: a
+			// read the login's own landing page happened to make must not answer one of the reads
+			// below in advance.
+			reads := newRequestHold(ctx)
+
 			var linkPresent bool
 			if err := browserrun.Run(ctx,
-				LoginAs(app.BaseURL(), tc.user),
 				chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 				chromedp.WaitVisible(`.peart-findings-card-import-link`, chromedp.ByQuery),
 				chromedp.Evaluate(
 					`document.querySelector(".peart-findings-card-import-link") !== null`, &linkPresent,
+				),
+				// Task THE-GATED-ENTRY-TEST-WAITS-LIKE-ITS-SIBLING. This waits for the grid to settle,
+				// never for the content to be right: the link is already visible in the layout that
+				// precedes the one this test means to act on, and each of these answers reflows what is
+				// above it. ClickWhenStill cannot stand in for this, because holding still means two
+				// readings of getBoundingClientRect a tenth of a second apart, and on a loaded runner
+				// the gap between two mount reads is wider than that.
+				//
+				// This is a palliative with a named end: it comes out, together with the sibling's own
+				// copy, the day peart-engagement-dashboard emits one ready signal for the whole panel
+				// instead of deciding _status from the engagement read alone. The defect it works around
+				// is in the component, not here.
+				reads.waitGetsAllFinished(
+					engagementDashboardMountReads(app.Demo.EngagementID, app.Demo.ClientID)...,
 				),
 				ClickWhenStill(`.peart-findings-card-import-link`),
 				// Report images render in Settings regardless of role (_renderSettingsSection's own
