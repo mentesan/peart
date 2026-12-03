@@ -10,7 +10,7 @@ this data is exactly what the encryption exists to prevent. It also refuses to p
 artifact.
 
 ```
-peart backup -config /etc/peart/config.yaml -out /path/to/artifact
+peart backup -config /etc/peart/config.yaml -out /var/backups/peart
 ```
 
 ## Verifying backups are recoverable

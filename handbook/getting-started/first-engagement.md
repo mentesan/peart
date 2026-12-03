@@ -1,5 +1,9 @@
 # Client, engagement, asset
 
+**Creating the client, the engagement and the assets are all actions only an administrator can
+take.** If that is not you, ask for the three to be in place before the work starts: an account
+without the role stops at the first step of this path, not the third.
+
 ## Create the client
 
 Start from Clients and add the company you are testing for: a display name (how it appears in the
@@ -29,9 +33,8 @@ Add the assets in scope, each with its kind (web, REST API, and so on). Assets a
 worked against and what coverage and findings are recorded on. With at least one asset in place, the
 engagement is ready to work.
 
-**Adding an asset is an administrator's action.** If that is not you, ask for the assets to be created
-before the work starts: a finding belongs to an asset, so an engagement with none is an engagement where
-no finding can be recorded yet.
+A finding belongs to an asset, so an engagement with none is an engagement where no finding can be
+recorded yet. Get the assets in before the testing starts.
 
 ## Bind the methodology
 

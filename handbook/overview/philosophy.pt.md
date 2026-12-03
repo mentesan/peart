@@ -35,7 +35,7 @@ porque não está inflado.
 
 ## Open source, qualidade corporativa
 
-Ser open source não é razão para ser menos rigoroso. Os releases assinados e atestados, os gates de
+Ser open source não é razão para ser menos rigoroso. Os releases assinados, os gates de
 segurança que rodam em cada commit, o modelo de ameaça escrito e mantido honesto, são o mesmo padrão a que
 um produto corporativo fechado seria cobrado. O fonte ser público é o que permite qualquer um conferir que
 o padrão é real.

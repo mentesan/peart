@@ -1,5 +1,9 @@
 # Cliente, engajamento, ativo
 
+**Criar o cliente, criar o engajamento e adicionar os ativos são todas ações de administrador.** Se não
+for o seu caso, peça que os três estejam no lugar antes de o trabalho começar: uma conta sem o papel para
+no primeiro passo deste caminho, não no terceiro.
+
 ## Crie o cliente
 
 Comece em Clientes e adicione a empresa que você testa: um nome de exibição (como aparece na interface) e
@@ -29,9 +33,8 @@ Adicione os ativos no escopo, cada um com seu tipo (web, REST API, e por aí). A
 metodologia é trabalhada e sobre o que cobertura e achados são registrados. Com pelo menos um ativo no
 lugar, o engajamento está pronto para ser trabalhado.
 
-**Adicionar ativo é ação de administrador.** Se não for o seu caso, peça que os ativos sejam criados
-antes de o trabalho começar: um achado pertence a um ativo, então engajamento sem nenhum é engajamento em
-que nenhum achado pode ser registrado ainda.
+Um achado pertence a um ativo, então engajamento sem nenhum é engajamento em que nenhum achado pode ser
+registrado ainda. Ponha os ativos antes de o teste começar.
 
 ## Vincule a metodologia
 

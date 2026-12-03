@@ -11,9 +11,11 @@ conteúdo, ela fica segura de guardar e de ler.
 ## Saúde
 
 Os serviços devem estar de pé e, no caminho por container, o renderizador saudável. `docker compose ps`
-deve mostrar `peart-render` como `Up (healthy)` antes de a geração de relatório funcionar; a superfície
-interna condiciona sua subida à saúde do sidecar, então um relatório que não gera geralmente significa que
-o sidecar não está pronto ou que o token compartilhado dele não bate dos dois lados.
+deve mostrar `peart-render` como `Up (healthy)` antes de a geração de relatório funcionar. A superfície
+interna confere a versão do sidecar ao subir, e checagem que falha é registrada como aviso em vez de
+recusar a subida, então a superfície sobe de qualquer jeito e a falha se mostra na primeira geração. Um
+relatório que não gera geralmente significa que o sidecar não está pronto ou que o token compartilhado dele
+não bate dos dois lados.
 
 ## O que observar
 

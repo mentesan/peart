@@ -18,12 +18,12 @@ O `make run` no primeiro acesso pede para criar o administrador com TOTP, exatam
 real. Esse caminho local é só para desenvolvimento; ele omite o isolamento de rede do renderizador que as
 units de systemd carregam, então nunca o trate como produção.
 
-## make check é igual ao CI
+## make check é o filtro antes do CI
 
-O único comando que importa é o `make check`: ele roda os mesmos gates que o CI impõe (build, vet,
+O único comando que importa é o `make check`: ele roda a maior parte dos gates que o CI impõe (build, vet,
 `golangci-lint` com `gosec`, `gitleaks`, `govulncheck`, o gate de sintaxe JS, comprimento de linha,
-`gofmt`, `i18n-check`, e os testes). Se o `make check` está verde localmente, o CI vai estar verde, e uma
-mudança que reprovaria no CI reprova antes na sua máquina. Rode antes de enviar qualquer coisa.
+`gofmt`, `i18n-check`, e os testes). Verde localmente é o filtro rápido antes de enviar qualquer coisa, e
+não substituto do CI: o `CONTRIBUTING.md` nomeia os três jobs que ele não cobre e o que cada um faz.
 
 ## O build é Go puro, sem etapa de build
 

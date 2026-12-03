@@ -18,12 +18,12 @@ make run-portal     # the portal (:8081), optional
 This local path is for development only; it omits the renderer's network isolation that the systemd units
 carry, so never treat it as production.
 
-## make check equals CI
+## make check is the filter before CI
 
-The one command that matters is `make check`: it runs the same gates CI enforces (build, vet,
+The one command that matters is `make check`: it runs most of the gates CI enforces (build, vet,
 `golangci-lint` with `gosec`, `gitleaks`, `govulncheck`, the JS syntax gate, line-length, `gofmt`,
-`i18n-check`, and the tests). If `make check` is green locally, CI will be green, and a change that would
-fail CI fails on your machine first. Run it before you send anything.
+`i18n-check`, and the tests). Green locally is the fast filter before you send anything, and not a
+substitute for the CI: `CONTRIBUTING.md` names the three jobs it does not cover and what each one does.
 
 ## The build is pure Go, no build step
 

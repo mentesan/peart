@@ -9,7 +9,7 @@ instalação e **recusa rodar sem a chave**, porque um backup não cifrado desse
 cifragem existe para evitar. Ele também recusa pôr a chave mestra no artefato.
 
 ```
-peart backup -config /etc/peart/config.yaml -out /caminho/do/artefato
+peart backup -config /etc/peart/config.yaml -out /var/backups/peart
 ```
 
 ## Verificar que os backups são recuperáveis

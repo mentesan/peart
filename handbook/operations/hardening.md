@@ -75,8 +75,11 @@ merely happens to open, and an untested control is the one discovered at the wor
 The two surfaces have different exposure by design, and the host should enforce it. The portal
 (`peart-portal`) is reachable by the client over the internet; the internal surface (`peart`) should be
 reachable only from the consultancy's restricted network or VPN, never from where the client reaches the
-portal. Both bind to loopback and sit behind a TLS-terminating reverse proxy, so the firewall and the proxy
-are what actually decide who reaches which surface.
+portal. Neither binds loopback on its own: `config.example.yaml` ships `listen_addr: ":8080"` for the
+internal surface and `listen_addr: ":8081"` for the portal, and both of those bind every interface.
+Narrowing them is the operator's step, and `listen_addr` in each surface's block of the config is where it
+is done. Put both behind a TLS-terminating reverse proxy, so that the firewall and the proxy are what
+actually decide who reaches which surface.
 
 ## The rendering sidecar's isolation
 

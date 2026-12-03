@@ -34,7 +34,7 @@ reader trust it because it is not inflated.
 
 ## Open source, corporate quality
 
-Being open source is not a reason to be less rigorous. The signed, attested releases, the security gates
+Being open source is not a reason to be less rigorous. The signed releases, the security gates
 that run on every commit, the threat model written down and kept honest, are the same standard a
 closed enterprise product would be held to. The source being public is what lets anyone check that the
 standard is real.

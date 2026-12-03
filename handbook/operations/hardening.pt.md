@@ -74,9 +74,12 @@ e controle não testado é o que se descobre na pior hora possível.
 
 As duas superfícies têm exposição diferente por desenho, e o host deve impô-la. O portal (`peart-portal`) é
 alcançável pelo cliente pela internet; a superfície interna (`peart`) deve ser alcançável só da rede
-restrita ou VPN da consultoria, nunca de onde o cliente alcança o portal. Ambos ficam presos ao loopback e
-atrás de um proxy reverso que termina TLS, então o firewall e o proxy são o que de fato decidem quem
-alcança qual superfície.
+restrita ou VPN da consultoria, nunca de onde o cliente alcança o portal. Nenhuma das duas fica presa ao
+loopback por conta própria: o `config.example.yaml` traz `listen_addr: ":8080"` para a superfície interna e
+`listen_addr: ":8081"` para o portal, e os dois amarram todas as interfaces. Estreitar é passo do operador,
+e o `listen_addr` no bloco de cada superfície na configuração é onde se faz isso. Ponha as duas atrás de um
+proxy reverso que termina TLS, então o firewall e o proxy são o que de fato decidem quem alcança qual
+superfície.
 
 ## O isolamento do sidecar de renderização
 
