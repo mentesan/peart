@@ -689,10 +689,14 @@ export class PeartEngagementDashboard extends BaseElement {
    * The card's own head, and so its action, stays on screen throughout: what is unknown is the
    * content, never whether the card exists.
    * @param {string} message
+   * @param {boolean} [oneRowTall] true for the card whose answer is a single .peart-card-row, which
+   *   reserves that exact height so nothing below the card moves when the answer lands. Per card and
+   *   not shared, because what is being reserved is that card's own resolved height.
    */
-  _loadingBody(message) {
+  _loadingBody(message, oneRowTall = false) {
+    const classes = oneRowTall ? "peart-card-loading peart-card-loading--row" : "peart-card-loading";
     return html`
-      <div class="peart-card-loading" role="status" aria-live="polite">
+      <div class=${classes} role="status" aria-live="polite">
         <span class="peart-card-loading-spinner" aria-hidden="true"></span>
         <span>${message}</span>
       </div>
@@ -710,7 +714,8 @@ export class PeartEngagementDashboard extends BaseElement {
     `;
     if (pending(this._assets)) {
       return this._card(
-        this.t("dashboard.cardAssets"), action, this._loadingBody(this.t("dashboard.loadingAssets")),
+        this.t("dashboard.cardAssets"), action,
+        this._loadingBody(this.t("dashboard.loadingAssets"), true),
       );
     }
     const body = this._assets.length === 0

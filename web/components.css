@@ -2339,9 +2339,24 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   color: var(--color-text-muted);
 }
 
+/* Two lines of reserved height, clipped, so the block's height stops depending on what the reads
+   bring back. Measured before this: the findings KPI's own sub-line goes from one line to two when
+   the severity counts replace the "no finding yet" sentence, which made .peart-kpis grow from 105.2
+   to 123.2 and moved every card below it up by 18 pixels, at the moment the panel had already said
+   it was ready.
+   The two terms are tokens, and 2 is the number of lines: var(--font-size-xs) at the line height the
+   shell sets on body (var(--line-height-base), inherited as a number), which is the 18px one line
+   measured. overflow is what actually guarantees the clip; -webkit-line-clamp is what ends it in an
+   ellipsis instead of mid-letter, so a reader sees that something was cut. The detail that no longer
+   fits lives in the card below: the scope card lists every asset by name. */
 .peart-kpi-sub {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
+  height: calc(2 * var(--font-size-xs) * var(--line-height-base));
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 /* The determinate sibling of .peart-progress-indeterminate: a real fraction, so it gets a real
@@ -2455,6 +2470,25 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   padding: var(--space-2) 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+}
+
+/* The scope card's own loading body, reserved at exactly the height its answer takes, which is one
+   .peart-card-row. Only this card: the other four cards' answers are not one row (the findings card
+   draws severity tiles, reports draws up to three rows, the team card draws one per member), so a
+   shared reservation would be wrong for them and the measurement never named them as a cause.
+   The three terms are the row's own, read off .peart-card-row and .peart-card-row:first-child:
+     - no top padding, because this body is always the card's first child, which is the case
+       .peart-card-row:first-child already singles out;
+     - the row's own bottom padding, var(--space-2);
+     - one line of var(--font-size-sm) at the inherited line height, plus the two 1px borders of the
+       kind chip every asset row's title carries (.peart-report-chip, padding 0 var(--space-2) and no
+       vertical padding), which is what makes the row's content 23px rather than 21px.
+   Measured: 0 + 23 + 8 = 31px, against the 37px this body had before, which was a 6px shift left
+   over from the loading body the card gained in b8e647d. */
+.peart-card-loading--row {
+  box-sizing: border-box;
+  padding: 0 0 var(--space-2);
+  height: calc(var(--font-size-sm) * var(--line-height-base) + 2px + var(--space-2));
 }
 
 .peart-card-loading-spinner {
