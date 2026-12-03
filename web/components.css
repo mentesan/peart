@@ -2360,14 +2360,46 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
 }
 
 /* The determinate sibling of .peart-progress-indeterminate: a real fraction, so it gets a real
-   width -- set through the CSSOM by the component, never as an inline style attribute (CSP). */
-.peart-progress-track {
+   width -- set through the CSSOM by the component, never as an inline style attribute (CSP).
+
+   Task THE-COVERAGE-TILE-RESERVES-THE-BAR-IT-WILL-DRAW split the geometry out so the reservation
+   that holds the track's place in the coverage tile is the same declarations rather than a copy of
+   its numbers: whatever the track measures, the gap it leaves behind measures too. Measured before
+   this, with a methodology bound: the tile draws the track only once the coverage reads answer, so
+   .peart-kpis grew at that paint and every card below the row moved down, after the panel had said
+   it was ready. The seed the previous chain measured against binds no methodology, which is why that
+   chain never saw this branch.
+
+   The growth measures 14 pixels, not the 18 the declared box adds up to, and the difference is
+   margin collapsing: the track's own 8 of top margin meets .peart-kpi-value's 4 of bottom margin and
+   the larger wins, so what the tile gains is 8 + 6 + 4 minus the 4 that was already there between
+   the value and the sub-line. 20 runs of 20, measured both ways -- with the reservation
+   .peart-kpis is 137.3 at the instant the panel says ready and 137.3 once the coverage reads answer;
+   with it removed, 123.3 then 137.3.
+
+   The cost is stated rather than hidden: an engagement with no methodology bound now carries those
+   14 pixels as empty space inside the tile, where nothing is below them to push. That is the price
+   of the tile's height no longer depending on a read.
+
+   What this does not close, measured in the same runs and left open on purpose: with one asset and a
+   methodology bound, .peart-findings-card-import-link still drops 70.0 pixels when the coverage
+   reads answer. None of it is the KPI row any more. 15.0 is the scope card's own row growing a
+   .peart-card-row-bar, which this task's contract puts out of scope. The other 55.0 is the hero, and
+   it is neither of the two the task went looking for: the methodology chip replaces the pending mark
+   with the methodology's title, .peart-hero-chips widens from 442.9 to 651.7, and .peart-hero-top
+   wraps its button cluster onto a line of its own -- .peart-hero-cta's top goes from 95.0, beside the
+   chips, to 171.0, below them. That one is the largest of the three and predates both chains. */
+.peart-progress-track,
+.peart-progress-reserve {
   display: block;
   height: 0.375rem;
+  margin: var(--space-2) 0 var(--space-1);
+}
+
+.peart-progress-track {
   border-radius: 0.1875rem;
   background: var(--color-surface-sunk);
   overflow: hidden;
-  margin: var(--space-2) 0 var(--space-1);
 }
 
 .peart-progress-track i {

@@ -30,6 +30,21 @@ function pending(value) {
 }
 
 /**
+ * coverageTrackReserve holds the place of .peart-progress-track in the two coverage-tile states that
+ * do not draw it: the pending one, and the resolved one of an engagement with no methodology bound.
+ *
+ * Task THE-COVERAGE-TILE-RESERVES-THE-BAR-IT-WILL-DRAW. .peart-kpis is a grid whose row is as tall
+ * as its tallest tile, so the track appearing when the coverage reads answered grew the whole row and
+ * moved every card below it. It says nothing on purpose: no text, no bar at zero per cent, and no
+ * role, because a progressbar at zero asserts a measured coverage of zero, which is the lie the
+ * previous chain removed. An empty div with no role contributes nothing to the accessibility tree;
+ * aria-hidden is there to say that out loud to the next reader.
+ */
+function coverageTrackReserve() {
+  return html`<div class="peart-progress-reserve" aria-hidden="true"></div>`;
+}
+
+/**
  * PENDING_MARK is what a figure shows while its own read is in flight. Not a zero, which reads as a
  * count, and not the dash the coverage KPI uses for "nothing bound", which is a measured absence.
  */
@@ -568,10 +583,15 @@ export class PeartEngagementDashboard extends BaseElement {
   /**
    * The value and sub-line of a KPI whose own read has not answered. The sub-line is kept as an empty
    * element rather than dropped, so the tile has the shape it will have once the figure arrives.
+   * @param {boolean} [reserveTrack] true for the coverage tile alone, which is the only one whose
+   *   answer can draw a .peart-progress-track between the value and the sub-line. Passing it from the
+   *   four tiles would reserve the gap in all of them and then shrink three when they answer, which
+   *   is the same movement one tile further along.
    */
-  _kpiPending() {
+  _kpiPending(reserveTrack = false) {
     return html`
       <div class="peart-kpi-value">${PENDING_MARK}</div>
+      ${reserveTrack ? coverageTrackReserve() : ""}
       <div class="peart-kpi-sub"></div>
     `;
   }
@@ -583,7 +603,7 @@ export class PeartEngagementDashboard extends BaseElement {
       <div class="peart-kpi" aria-busy=${waiting ? "true" : "false"}>
         <div class="peart-kpi-label">${this.t("dashboard.kpiCoverage")}</div>
         ${waiting
-          ? this._kpiPending()
+          ? this._kpiPending(true)
           : coverage
             ? html`
                 <div class="peart-kpi-value">${coverage.tested}<small>/${coverage.total}</small></div>
@@ -597,6 +617,7 @@ export class PeartEngagementDashboard extends BaseElement {
                 <div class="peart-kpi-sub">${this.t("dashboard.techniquesTested")}</div>
               `
             : html`<div class="peart-kpi-value">—</div>
+                ${coverageTrackReserve()}
                 <div class="peart-kpi-sub">${this.t("dashboard.noMethodology")}</div>`}
       </div>
     `;
