@@ -175,6 +175,19 @@ func TestEngagementDashboardHeroCompactedToOneMetaLine(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-hero-chips", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-hero-chips").textContent.includes("Acme")`, nil),
+		// The poll above is the client read landing, and the asset count below is a different read.
+		// Since task NO-CARD-CLAIMS-EMPTY-BEFORE-ITS-READ-ANSWERS the chip carries a pending mark
+		// until the assets read answers, instead of the zero the constructor used to supply, so
+		// waiting for "Acme" stopped covering the count the assertion reads. This waits for the field
+		// and for the render that follows it, never for the text the assertion reads: the sibling
+		// above says it in its own words, wait for what the assertion depends on and never for the
+		// assertion itself.
+		WaitFor("the dashboard's own assets read to answer and render", `(async () => {
+		  const el = document.querySelector("peart-engagement-dashboard");
+		  if (!el || el._assets === undefined) return { done: false, seen: "the assets read is outstanding" };
+		  await el.updateComplete;
+		  return { done: true, seen: "the assets read answered" };
+		})()`),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-hero-sub").length`, &subLineCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-hero-chips").length`, &chipsLineCount),
 		chromedp.Text(".peart-hero-chips", &chipsText, chromedp.ByQuery),
