@@ -147,12 +147,21 @@ jobs:
         # tag name interpolated into a shell command is a tag author's expression inside this job's
         # shell, and internal/releasekind runs this very body to prove the flag follows the answer,
         # which it can only do while the body is executable outside Actions.
+        #
+        # HOW it publishes is scripts/release-publish.sh and is no longer written here. This step
+        # used to call `gh release create` directly, which a second run of this job cannot survive:
+        # it exits with "release already exists", and the only way past it was to delete the
+        # published release and recut the tag. The script creates the release when it is absent,
+        # completes one an earlier run left half built, and refuses to replace an artefact already
+        # published rather than overwriting it; internal/releasepublish is where those four cases
+        # are measured, because this job cannot be exercised without a tag and a runner (task
+        # A-SECOND-RELEASE-RUN-COMPLETES-WHAT-THE-FIRST-LEFT).
         run: |
           flags=()
           if [ "$(scripts/release-kind.sh "$TAG")" != release ]; then
             flags+=(--prerelease)
           fi
-          gh release create "$TAG" dist/* --title "$TAG" --generate-notes "${flags[@]}"
+          scripts/release-publish.sh --tag "$TAG" --dir dist "${flags[@]}"
 
   image:
     name: Build, sign and publish the container image

@@ -25,6 +25,10 @@ const (
 	// workflowFile is the file whose two jobs have to ask the script instead of each deciding for
 	// itself, which is what one of them did and the other did not.
 	workflowFile = "../../.github/workflows/release.yml"
+	// publishScriptFromRoot is what the publish step hands the answer to. How to publish left this
+	// file in task A-SECOND-RELEASE-RUN-COMPLETES-WHAT-THE-FIRST-LEFT, and the answer has to reach
+	// it, or it reaches the release in nothing.
+	publishScriptFromRoot = "scripts/release-publish.sh"
 	// repoRoot is the directory a run body is executed from here, because a body names the script by
 	// the path above, relative to the root of the checkout.
 	repoRoot = "../.."
@@ -137,39 +141,31 @@ func TestOnlyTheScriptDecidesWhatAPreReleaseIs(t *testing.T) {
 	}
 }
 
-// TestTheBinariesJobMarksAPreReleaseAsOne is criterion 2, and it is the defect itself: the publish
-// step passed no --prerelease at all, so v0.9.0-rc1 went out as the repository's Latest release.
+// TestTheBinariesJobMarksAPreReleaseAsOne is criterion 2 of the task that wrote this package, and
+// it is the defect itself: the publish step passed no --prerelease at all, so v0.9.0-rc1 went out as
+// the repository's Latest release.
 //
-// It runs the step's own body against a stub gh instead of recognising a shape in it, because a
-// shape is what a step with the right form and an inverted condition also has.
+// It used to run that step's own body against a stub gh and read the flag out of the `gh release
+// create` call the body made. That call is no longer in the body. Task
+// A-SECOND-RELEASE-RUN-COMPLETES-WHAT-THE-FIRST-LEFT moved how to publish into
+// scripts/release-publish.sh, because a second run of this job could not survive `gh release
+// create` -- it exits with "release already exists" -- and the execution assertion moved with it,
+// to internal/releasepublish.TestThePublishStepCarriesThePreReleaseAnswerThrough. That one runs
+// this same body through the script and so measures the whole path from the tag to the flag,
+// instead of the single call that used to sit at the end of it.
+//
+// What stays here is the half that is about this file: the flag is decided in exactly one run body,
+// and that body hands it to the script that can act on it. A body that decided the flag and dropped
+// it would satisfy neither assertion.
 func TestTheBinariesJobMarksAPreReleaseAsOne(t *testing.T) {
-	publish := bodiesContaining(t, "gh release create")
-	if len(publish) != 1 {
-		t.Fatalf("%d run bodies create the GitHub release, want 1: %v", len(publish), publish)
-	}
-	if flagged := bodiesContaining(t, "--prerelease"); len(flagged) != 1 {
-		t.Errorf("--prerelease appears in %d run bodies, want exactly 1, the one that publishes: %v",
+	flagged := bodiesContaining(t, "--prerelease")
+	if len(flagged) != 1 {
+		t.Fatalf("--prerelease appears in %d run bodies, want exactly 1, the one that publishes: %v",
 			len(flagged), flagged)
 	}
-
-	for _, tc := range []struct {
-		tag  string
-		want bool
-	}{
-		{tag: "v1.0.0", want: false},
-		{tag: "v0.9.0-rc1", want: true},
-	} {
-		t.Run(tc.tag, func(t *testing.T) {
-			args, _ := runStep(t, publish[0], tc.tag)
-			if !slices.Contains(args, tc.tag) {
-				t.Fatalf("gh was never asked to create %s, so nothing here measured the flag: %q",
-					tc.tag, args)
-			}
-			if got := slices.Contains(args, "--prerelease"); got != tc.want {
-				t.Errorf("--prerelease passed = %t for %s, want %t: gh was called with %q",
-					got, tc.tag, tc.want, args)
-			}
-		})
+	if !strings.Contains(code(flagged[0].body), publishScriptFromRoot) {
+		t.Errorf("%s decides --prerelease and hands it to nothing: %s is what publishes, so a flag"+
+			" that does not reach it reaches the release in nothing", flagged[0], publishScriptFromRoot)
 	}
 }
 
