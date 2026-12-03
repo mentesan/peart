@@ -411,12 +411,30 @@ export class PeartEngagementDashboard extends BaseElement {
     `;
   }
 
+  /**
+   * _clientName is what the trail and the meta line call this engagement's client: the display name
+   * once the read answers, the pending mark while it is in flight, and null when it answered that
+   * there is no name to show.
+   *
+   * Task THE-CLIENT-SEGMENT-SAYS-PENDING-NOT-ABSENT. The three sites that read _client used to test
+   * it for truth alone, so the window of the read looked exactly like the error path: no segment, no
+   * client on the meta line. They are not the same claim. _loadClient assigns null only in its catch
+   * and every engagement carries a client_id, so while the read is outstanding the right hypothesis
+   * is that there will be a client and what is missing is its name -- which is what the mark says,
+   * the same way the methodology and asset chips already say it.
+   */
+  _clientName() {
+    if (pending(this._client)) return PENDING_MARK;
+    return this._client ? this._client.display_name : null;
+  }
+
   _renderCrumbs() {
     const engagement = /** @type {import("../api.js").Engagement} */ (this._engagement);
     /** @type {import("../crumbs.js").CrumbSegment[]} */
     const segments = [{ label: this.t("dashboard.crumbEngagements"), href: "/" }];
-    if (this._client) segments.push({ label: this._client.display_name });
-    segments.push({ label: engagement.title, sep: this._client ? "—" : "/" });
+    const clientName = this._clientName();
+    if (clientName !== null) segments.push({ label: clientName });
+    segments.push({ label: engagement.title, sep: clientName !== null ? "—" : "/" });
     return renderCrumbs(segments, this.t("crumbs.label"));
   }
 
@@ -438,7 +456,8 @@ export class PeartEngagementDashboard extends BaseElement {
     // thing. Folded into the chip row's own leading segment instead, the same "plain text, then a
     // separator, then the badge cluster" shape the cockpit head's own compaction already settled on.
     const metaParts = [];
-    if (this._client) metaParts.push(`${this.t("dashboard.clientLabel")}: ${this._client.display_name}`);
+    const clientName = this._clientName();
+    if (clientName !== null) metaParts.push(`${this.t("dashboard.clientLabel")}: ${clientName}`);
     if (window) metaParts.push(`${this.t("dashboard.windowLabel")}: ${window}`);
     return html`
       <header class="peart-hero">
