@@ -60,6 +60,10 @@ type settleState struct {
 	// Instead is what received the click when it was dispatched and the target never did: the node the
 	// mouse event landed on, with up to two of its ancestors, so a covering dialog names itself.
 	Instead string `json:"instead"`
+	// appeared is the one thing a single sample cannot answer: whether the element was ever there.
+	// Unexported and absent from the probe's JSON on purpose, because it is not a state the page can
+	// report -- it is accumulated by whoever ran the loop, and only they know it.
+	appeared bool
 }
 
 // ClickWhenStill clicks the element sel names, but only once it has held the same position and size
@@ -178,8 +182,10 @@ func clickAndConfirm(sel string) chromedp.Action {
 			return fmt.Errorf("webtest: ClickWhenStill(%s): arming the click check: %w", quoted, err)
 		}
 		if armed != "armed" {
+			// appeared is true by construction here: the wait before this returned because the element
+			// held still, so it was there, and it is gone now.
 			return fmt.Errorf("webtest: ClickWhenStill(%s) lost its target between settling and clicking: %s",
-				quoted, settleState{State: "absent"}.describe())
+				quoted, settleState{State: "absent", appeared: true}.describe())
 		}
 		if err := chromedp.Click(sel, chromedp.ByQuery).Do(ctx); err != nil {
 			return err
@@ -240,11 +246,17 @@ func waitUntilStill(sel string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		deadline := time.Now().Add(waitHelperLimit)
 		var last settleState
+		// Read inside the branch below and never outside it: an evaluation that failed leaves last
+		// untouched, and its zero State is not a sample of anything.
+		appeared := false
 		for time.Now().Before(deadline) {
 			var raw string
 			if err := chromedp.Evaluate(probe, &raw).Do(ctx); err == nil {
 				if err := json.Unmarshal([]byte(raw), &last); err != nil {
 					return fmt.Errorf("webtest: ClickWhenStill(%s): unreadable probe answer %q: %w", quoted, raw, err)
+				}
+				if last.State != "absent" {
+					appeared = true
 				}
 				if last.State == "still" {
 					return nil
@@ -256,6 +268,7 @@ func waitUntilStill(sel string) chromedp.Action {
 			case <-time.After(clickSettleInterval):
 			}
 		}
+		last.appeared = appeared
 		return fmt.Errorf("webtest: ClickWhenStill(%s) gave up after %s: %s", quoted, waitHelperLimit, last.describe())
 	})
 }
@@ -272,9 +285,21 @@ func (s settleState) insteadClause() string {
 
 // describe is the sentence that tells this failure from the others. Each names the state by a
 // word none of the others use, so a run's log can be grepped for one of them.
+//
+// Absent has two sentences rather than one, because the state is the same and the histories are not:
+// a selector that matched nothing at all is a selector or a screen that is wrong, while an element
+// that was there and left is a re-render that took it away, and the two are fixed in different
+// places. The single sentence this replaced asserted the first of the two from the last sample alone,
+// and task THE-FAILED-CREATION-AND-ITS-DRAFT-DECIDE-THEIR-ORDER paid for that: the severity pills
+// were on screen, the form they live in was swapped for another, and the message sent the reader
+// looking for a selector that had never been wrong.
 func (s settleState) describe() string {
 	switch s.State {
 	case "absent":
+		if s.appeared {
+			return "the element matched earlier in this wait and was gone by the end: something removed it " +
+				"while the wait was running, which is a different failure from a selector that never matched"
+		}
 		return "no element ever matched that selector, so the click had no target at all"
 	case "disabled":
 		return "the element was there and refusing clicks the whole time (disabled, or aria-disabled=\"true\"): " +

@@ -407,6 +407,15 @@ func TestCreateFindingKeepsTheFormWhenCreationFails(t *testing.T) {
 
 	// No Watcher assertion here: a refused request is an expected console error on this path.
 	requests := watchCreateRequests(ctx)
+	if err := browserrun.Run(ctx, LoginAs(app.BaseURL(), app.Demo.Admin)); err != nil {
+		t.Fatalf("chromedp.Run (log in): %v", err)
+	}
+
+	// After the login and before the navigation, so a read the login's own landing page happened to
+	// make cannot answer the one below in advance -- import_findings_test.go places its own two holds
+	// here for that reason.
+	reads := newRequestHold(ctx)
+
 	const title = "Criação que vai falhar"
 	var state struct {
 		Error        string `json:"error"`
@@ -414,7 +423,6 @@ func TestCreateFindingKeepsTheFormWhenCreationFails(t *testing.T) {
 		CreatedEvent int    `json:"createdEvent"`
 	}
 	if err := browserrun.Run(ctx,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagementID),
 		chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
 		OpenFindingCreate(),
@@ -426,14 +434,36 @@ func TestCreateFindingKeepsTheFormWhenCreationFails(t *testing.T) {
 			document.addEventListener("peart-finding-created", () => { window.__createdEvents += 1; });
 			return true;
 		})()`, nil),
+		// Waited for before the delete, and this is the whole of task
+		// THE-CREATION-TEST-DELETES-AFTER-THE-FORM-KNOWS: the asset list is the read that decides
+		// which form is on screen, and until it has been answered this test is racing it.
+		//
+		// peart-finding-create renders the finding form optimistically, with _assets empty and
+		// _showAssetForm false from its own constructor, so both the title input above and the
+		// severity pills below are on screen before the list arrives. When the list then arrives
+		// saying zero -- which is what it says if this delete got in first -- finding-create.js's own
+		// render swaps the whole finding form for the bootstrap "create the first asset" form, and the
+		// pills this test clicks two lines down cease to exist. Nothing re-reads the list afterwards
+		// except the retry button on the read-failed path, so the swap is final and the click has no
+		// target for the rest of the test: twenty seconds of ClickWhenStill, in two of five gate runs.
+		//
+		// This one read is enough, and the other half of that condition is why. The branch is
+		// `_showAssetForm && _assets.length === 0`, and _assets is assigned only from this response.
+		// Once it has arrived carrying the asset, the second term is false for good and the branch
+		// cannot be reached whatever the session read does afterwards.
+		//
+		// Answered is the right signal rather than rendered: the response the browser has already
+		// received was computed by the server before this delete ran, so what it says cannot change.
+		reads.waitGetsAllFinished("/engagements/"+engagementID+"/assets"),
 		// The asset the open form is pointed at is deleted out from under it, so every creation it
 		// attempts is refused by the server for its own reason. Not by corrupting a property on the
 		// element: every one of those is re-set from the host on the next render, and the click that
 		// submits causes one.
 		//
-		// Before anything blurs the title, deliberately. Picking a severity blurs it, and a blur is
-		// what starts the draft: with the asset still there that draft succeeds, and this test would
-		// end up watching an update fail rather than a creation.
+		// Before anything blurs the title, deliberately, and the wait above does not move that.
+		// Picking a severity blurs it, and a blur is what starts the draft: with the asset still there
+		// that draft succeeds, and this test would end up watching an update fail rather than a
+		// creation.
 		chromedp.ActionFunc(func(context.Context) error {
 			return app.Store.DeleteAsset(context.Background(), engagementID, assetID, true, t.TempDir())
 		}),

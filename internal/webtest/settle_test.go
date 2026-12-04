@@ -155,6 +155,31 @@ const (
 		return true;
 	})()`
 
+	// There and then not there: the one history a single last sample cannot tell from "never there",
+	// and the one this case exists to separate (task
+	// THE-FAILED-CREATION-AND-ITS-DRAFT-DECIDE-THEIR-ORDER).
+	//
+	// Removed when the wait has looked at it once, never after a delay on the clock: the probe records
+	// the box it saw under the selector, so this watches for that record and takes the element away
+	// immediately after it appears. A timeout would race the first sample under load, and the sample
+	// before the removal is the whole case -- without it this is the "never there" case wearing
+	// another name.
+	stuckVanishing = `(() => {
+		document.querySelector("#peart-stuck-probe")?.remove();
+		const el = document.createElement("button");
+		el.id = "peart-stuck-probe";
+		el.textContent = "stuck";
+		el.style.cssText = "position:fixed;top:10px;left:10px;width:120px;height:40px";
+		document.body.appendChild(el);
+		const watch = setInterval(() => {
+			if ((window.__peartStillPos || {})["#peart-stuck-probe"] !== undefined) {
+				clearInterval(watch);
+				el.remove();
+			}
+		}, 10);
+		return true;
+	})()`
+
 	// There, sized, enabled, and never in the same place twice: the mechanism itself, held open.
 	stuckMoving = `(() => {
 		document.querySelector("#peart-stuck-probe")?.remove();
@@ -197,25 +222,35 @@ func TestClickWhenStillSaysWhatItSawWhenItGivesUp(t *testing.T) {
 			name:    "no element ever matches",
 			install: stuckAbsent,
 			want:    "no element ever matched that selector",
-			absent:  []string{"never had a box", "refusing clicks", "never held still"},
+			absent:  []string{"never had a box", "refusing clicks", "never held still", "was gone by the end"},
 		},
 		{
 			name:    "the element has no box to aim at",
 			install: stuckSizeless,
 			want:    "never had a box to click",
-			absent:  []string{"no element ever matched", "refusing clicks", "never held still"},
+			absent:  []string{"no element ever matched", "refusing clicks", "never held still", "was gone by the end"},
 		},
 		{
 			name:    "the element refuses clicks",
 			install: stuckDisabled,
 			want:    "refusing clicks the whole time",
-			absent:  []string{"no element ever matched", "never had a box", "never held still"},
+			absent:  []string{"no element ever matched", "never had a box", "never held still", "was gone by the end"},
 		},
 		{
 			name:    "the element never stops moving",
 			install: stuckMoving,
 			want:    "never held still",
-			absent:  []string{"no element ever matched", "never had a box", "refusing clicks"},
+			absent:  []string{"no element ever matched", "never had a box", "refusing clicks", "was gone by the end"},
+		},
+		{
+			// The fifth state is the same "absent" the first case produces, reached by the other
+			// history: this one has to say the element was there, and the first one has to keep saying
+			// it never was, or the pair proves nothing.
+			name:    "the element matched and was then removed",
+			install: stuckVanishing,
+			want:    "was gone by the end",
+			absent: []string{"no element ever matched", "never had a box", "refusing clicks",
+				"never held still"},
 		},
 	}
 	for _, tt := range tests {
@@ -399,7 +434,7 @@ func TestClickWhenStillFailsWhenTheClickLandsOnSomethingElse(t *testing.T) {
 		}
 	}
 	for _, other := range []string{"no element ever matched", "never had a box", "refusing clicks",
-		"never held still"} {
+		"never held still", "was gone by the end"} {
 		if strings.Contains(msg, other) {
 			t.Errorf("error = %q, want it NOT to say %q: that sentence belongs to a target that was never "+
 				"clicked, and this one was", msg, other)
