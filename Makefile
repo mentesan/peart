@@ -23,6 +23,21 @@ GO_TOOLCHAIN_PIN := $(shell $(GO) mod edit -json 2>/dev/null | sed -n 's/.*"Tool
 CI_GOLANGCI_LINT_VERSION := $(shell sed -n '1s/^v*//p' .golangci-lint-version 2>/dev/null)
 GOLANGCI_LINT_VERSION_FILE := .golangci-lint-version
 
+# The gitleaks pin, in a file of its own and read by both sides, exactly as the one above is. Secret
+# detection is a moved-to-code check -- the `secrets` target's own comment is where that phrase comes
+# from -- and the whole content of that classification is that the result changes when the code
+# changes; installed at @latest it also changed when the tool did, on a run nobody triggered, and a red
+# with no commit behind it is read as a flake before it is read as a finding (task
+# A-MOVED-TO-CODE-CHECK-CHANGES-ONLY-WHEN-THE-CODE-DOES).
+#
+# Unlike golangci-lint, the binary does not report its own version: 'gitleaks version' prints "version
+# is set by build process" for a build that did not come from the project's release pipeline, which is
+# every build a `go install` produces. So secrets-tool-check compares against the module version in the
+# binary's own Go build info, which is the version `go install` resolved and therefore the thing the pin
+# actually pins.
+CI_GITLEAKS_VERSION := $(shell sed -n '1s/^v*//p' .gitleaks-version 2>/dev/null)
+GITLEAKS_VERSION_FILE := .gitleaks-version
+
 .PHONY: help
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -100,7 +115,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -869,9 +884,34 @@ secrets-tool-check:
 	@command -v gitleaks >/dev/null 2>&1 || { \
 		echo "gitleaks not found in PATH, and the secret sweep is not skipped when it cannot run:"; \
 		echo "a gate that passes without having looked reads as a verdict that there is no secret."; \
-		echo "Install it with: go install github.com/zricethezav/gitleaks/v8@latest"; \
+		echo "Install it with: go install github.com/zricethezav/gitleaks/v8@v$(CI_GITLEAKS_VERSION)"; \
 		exit 1; \
 	}
+	@if [ -z "$(CI_GITLEAKS_VERSION)" ]; then \
+		echo "$(GITLEAKS_VERSION_FILE) is missing or empty, so there is no pin to compare against, and"; \
+		echo "not having checked is not the same as agreeing. Restore it: one version, first line."; \
+		exit 1; \
+	fi
+	@gitleaks_binary=$$(command -v gitleaks 2>/dev/null); \
+	local_version=$$($(GO) version -m "$$gitleaks_binary" 2>/dev/null | \
+		sed -n 's|^[[:space:]]*mod[[:space:]]*github.com/zricethezav/gitleaks/v8[[:space:]]*\(v[^[:space:]]*\).*|\1|p'); \
+	if [ -z "$$local_version" ]; then \
+		echo "cannot read which gitleaks is on PATH: the binary carries no Go build info naming"; \
+		echo "github.com/zricethezav/gitleaks/v8, and 'gitleaks version' reports nothing usable for a"; \
+		echo "build that did not come from the project's release pipeline. Not knowing the version is"; \
+		echo "not the same as it matching, so this is a red. The pin is a go install pin, so install it"; \
+		echo "that way: go install github.com/zricethezav/gitleaks/v8@v$(CI_GITLEAKS_VERSION)"; \
+		exit 1; \
+	fi; \
+	if [ "$$local_version" != "v$(CI_GITLEAKS_VERSION)" ]; then \
+		echo "gitleaks version mismatch: local=$$local_version, this tree pins v$(CI_GITLEAKS_VERSION)"; \
+		echo "($(GITLEAKS_VERSION_FILE)). A newer gitleaks brings rules the pinned one does not have, so"; \
+		echo "a local green over one version says nothing about the gate over the other, and a check"; \
+		echo "whose result moves with the tool is no longer the moved-to-code check this one claims to"; \
+		echo "be. Install the pinned version to match:"; \
+		echo "  go install github.com/zricethezav/gitleaks/v8@v$(CI_GITLEAKS_VERSION)"; \
+		exit 1; \
+	fi
 
 .PHONY: secrets
 # SAST (gosec, above) and secret detection are both moved-to-code checks: they only change result
@@ -1543,6 +1583,17 @@ action-pin-guard: ## Every third-party action a workflow runs is pinned to a com
 # default written out loud rather than removed, and a guard measuring presence would call it green.
 checkout-credential-guard: ## Every actions/checkout step declares persist-credentials: false
 	@$(GO) run ./cmd/peart checkout-credential-check
+
+.PHONY: go-install-pin-guard
+# The fifth acquaintance with .github/workflows, and the sibling of action-pin-guard one layer down:
+# that one freezes the action, this one the tool a step installs by hand. The Makefile divides this
+# gate's checks into moved-to-code and moved-to-the-world, and an @latest install contradicts the
+# first classification at the point of installation -- the result changes when the tool changes, on a
+# run nobody triggered. The exception that is right (govulncheck, whose newest version is always the
+# correct one) is declared in .go-install-pin-exceptions with its reason, where this guard reads it,
+# rather than commented in the YAML where nothing could.
+go-install-pin-guard: ## Every tool a workflow installs with go install names a version, not @latest
+	@$(GO) run ./cmd/peart go-install-pin-check
 
 .PHONY: weasyprint-floor-guard
 # A program and not a recipe, and assertion 1 is the whole reason: the Go side is read by parsing Go,

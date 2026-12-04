@@ -655,6 +655,29 @@ extraível mecanicamente de qualquer forma.
   acompanhada de a guarda aprender o nome novo. O dia em que um job precisar empurrar por git ela
   reprova, e é o comportamento desejado, dito na própria mensagem de recusa: devolver credencial a um
   job passa a ser decisão escrita em vez de herança do padrão da ação.
+- `go-install-pin-guard`: todo `go install` que um workflow roda nomeia versão, e não ponteiro móvel,
+  salvo o que estiver declarado em `.go-install-pin-exceptions` com a razão ao lado. É a irmã da
+  `action-pin-guard` uma camada abaixo: aquela congela a ação, esta congela a ferramenta que um passo
+  instala à mão, e a razão é a classificação que o próprio `Makefile` faz dos checks deste portão.
+  Detecção de segredo é check movido para o código, que "only change result when the code does", e
+  `@latest` contradizia isso no ato da instalação: o resultado passava a mudar quando a ferramenta
+  mudava, numa rodada que ninguém disparou, e vermelho sem commit atrás é lido como flake antes de ser
+  lido como achado. Lê por parse de YAML, pela mesma razão das outras desta família, e aqui a medição é
+  esta: na árvore em que ela nasceu `go install` aparece em sete linhas de `.github/workflows` e três
+  não instalam nada, duas na prosa do orçamento de teto do `release.yml` e uma num comentário de shell
+  dentro de um `run:`, que o `scriptLines` descarta junto com todo comentário. A guarda conta quatro.
+  Julga o ref pelo que uma versão parece, e não por lista dos ponteiros que o Go aceita: lista de
+  proibidos deixa passar todo nome de ramo, que é tão móvel quanto `@latest` e sem a visibilidade.
+  Passa versão, commit de quarenta caracteres e expansão de variável do shell, que é a forma pela qual
+  as duas ferramentas pinadas desta árvore leem o arquivo de versão delas; expressão de workflow
+  (`${{ ... }}`) não passa, porque versão vinda de payload de evento não é propriedade do commit. A
+  evasão que sobra é `version=latest` atribuído acima do install, e ela aparece em revisão, o mesmo
+  limite que o comentário da `cli-escape-guard` desenha. A exceção é declarada em arquivo e nunca
+  comentada no YAML, na forma que a `.documented-procedure-variants` estabeleceu: razão obrigatória,
+  linha que não casa com nenhum install reprova, e por isso a lista só encolhe. A única declarada é o
+  `govulncheck`, com a razão que o `vuln-tool-check` já escreve, que é o caso em que o `@latest` é o
+  certo: scanner de vulnerabilidade mais velho que o próprio banco é a única ferramenta deste portão
+  cuja versão mais nova é sempre a correta.
 
 **Front-end e documentação.**
 

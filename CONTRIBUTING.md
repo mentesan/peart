@@ -34,13 +34,23 @@ ferramenta do alvo está ausente -- em vez de o gate simplesmente não rodar, ou
 errado, em silêncio. Numa máquina de desenvolvimento as duas estão instaladas, e aí
 `make toolchain-check` roda os dois preflights de uma vez: é o que vale rodar antes de começar.
 
-O portão pede outras duas ferramentas, que não têm a ver com o pin e por isso não entram naquele
-preflight: `gitleaks` (`go install github.com/zricethezav/gitleaks/v8@latest`), que o alvo `secrets`
-usa dentro do `check-go`, e `openapi-spec-validator` (`pip install openapi-spec-validator`), que o
-alvo `spec` usa dentro do `check-spec`. Cada um tem o seu preflight, `secrets-tool-check` e
-`spec-tool-check`, que recusa dizendo o comando de instalação. Nenhum dos dois depende do
-`toolchain-pin-check`: o `gitleaks` lê arquivos e o validador é Python, e nenhum dos dois analisa um
-GOROOT, que é a única razão pela qual o pin existe.
+O portão pede outras duas ferramentas, que não têm a ver com o pin do toolchain e por isso não entram
+naquele preflight: `gitleaks`, que o alvo `secrets` usa dentro do `check-go`, e
+`openapi-spec-validator` (`pip install openapi-spec-validator`), que o alvo `spec` usa dentro do
+`check-spec`. Cada um tem o seu preflight, `secrets-tool-check` e `spec-tool-check`, que recusa dizendo
+o comando de instalação. Nenhum dos dois depende do `toolchain-pin-check`: o `gitleaks` lê arquivos e o
+validador é Python, e nenhum dos dois analisa um GOROOT, que é a única razão pela qual o pin do
+toolchain existe.
+
+O `gitleaks` tem pino próprio, que é outra coisa: ele precisa ser exatamente a versão de
+`.gitleaks-version` (hoje 8.30.1), instalada por `go install
+github.com/zricethezav/gitleaks/v8@v8.30.1`. A razão é a mesma do `golangci-lint`, e está dita na
+classificação que o `Makefile` faz: detecção de segredo é um check movido para o código, que só muda de
+resultado quando o código muda, e com `@latest` ele também mudava quando a ferramenta mudava. O
+`secrets-tool-check` compara a versão instalada com a do arquivo e recusa na divergência, lendo a
+versão do build info do binário, porque `gitleaks version` não reporta número num build feito por `go
+install`. Quem mantém o `govulncheck` em `@latest` de propósito é o alvo `vuln`, e essa exceção está
+declarada em `.go-install-pin-exceptions` com a razão escrita, onde a `go-install-pin-guard` a lê.
 
 Os testes do sidecar de renderização rodam com `make check-render`, que cria `.venv-render` a partir
 de `render/requirements-test.txt` na primeira vez e depois só roda o `pytest`. Python 3 com `venv`

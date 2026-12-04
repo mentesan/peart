@@ -203,9 +203,22 @@ jobs:
           go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$version"
 
       - name: Install gitleaks
-        # Reproducible, cache-friendly install; @latest re-resolves on every run, same convention
-        # "Install govulncheck" in the vuln job uses.
-        run: go install github.com/zricethezav/gitleaks/v8@latest
+        # Pinned from .gitleaks-version, the one file both sides read, exactly as golangci-lint is
+        # above. Secret detection is a moved-to-code check -- the Makefile's `secrets` target writes
+        # that phrase -- and @latest contradicted the classification at the point of installation: the
+        # sweep's result then also changed when the tool changed, on a run nobody triggered, and a red
+        # with no commit behind it is read as a flake before it is read as a finding.
+        #
+        # The "Install govulncheck" step in the vuln job keeps @latest, and its own comment says why: a
+        # vulnerability scanner older than its own database is the one tool in this gate whose newest
+        # version is always the right one. That exception is declared in .go-install-pin-exceptions,
+        # where go-install-pin-guard reads it, rather than left as a comment nothing checks.
+        #
+        # Bumping this is manual: dependabot reads `uses:`, not a `go install` inside a step.
+        run: |
+          version=$(sed -n '1s/^v*//p' .gitleaks-version)
+          test -n "$version" || { echo ".gitleaks-version is empty"; exit 1; }
+          go install "github.com/zricethezav/gitleaks/v8@v$version"
 
       - name: Gate checks that need only the Go toolchain
         # `make check-go`: the group, not a list of targets copied into this file. Everything the gate

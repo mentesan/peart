@@ -117,6 +117,10 @@ var commands = []command{
 		kindChecking, cmdCheckoutCredentialCheck,
 	},
 	{
+		"go-install-pin-check", "Check every tool a workflow installs with go install names a version",
+		kindChecking, cmdGoInstallPinCheck,
+	},
+	{
 		"image-platform-check", "Check the Dockerfile's build stage cross compiles instead of emulating",
 		kindChecking, cmdImagePlatformCheck,
 	},

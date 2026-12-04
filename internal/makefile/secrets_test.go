@@ -34,13 +34,15 @@ func secretBearingFile(t *testing.T) string {
 }
 
 // newSecretsRepo is a git repository whose history this test writes, carrying a copy of this
-// repository's own .gitleaks.toml and with refs/remotes/origin/main at its first commit, so the
-// window the sweep reads is the commits the case asked for.
+// repository's own .gitleaks.toml and .gitleaks-version and with refs/remotes/origin/main at its
+// first commit, so the window the sweep reads is the commits the case asked for.
 //
 // A repository of its own, because the defect the window sweep exists to catch lives in a commit,
-// and planting one here would mean writing a secret into this repository's history. The
-// configuration is copied rather than invented: a case that measured the sweep against a different
-// config would not be measuring what the gate runs.
+// and planting one here would mean writing a secret into this repository's history. Both files are
+// copied rather than invented, and for the same reason: a case that measured the sweep against a
+// different config would not be measuring what the gate runs, and secrets-tool-check reads the pin
+// out of the working directory, which here is the scratch tree -- without it the target refuses
+// before sweeping anything, naming a pin it could not read.
 func newSecretsRepo(t *testing.T) string {
 	t.Helper()
 	for _, tool := range []string{"git", "gitleaks", "make"} {
@@ -49,12 +51,14 @@ func newSecretsRepo(t *testing.T) string {
 		}
 	}
 	dir := t.TempDir()
-	config, err := os.ReadFile(filepath.Join("..", "..", ".gitleaks.toml"))
-	if err != nil {
-		t.Fatalf("read this repository's .gitleaks.toml: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".gitleaks.toml"), config, 0o600); err != nil {
-		t.Fatalf("write the scratch .gitleaks.toml: %v", err)
+	for _, name := range []string{".gitleaks.toml", ".gitleaks-version"} {
+		content, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatalf("read this repository's %s: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatalf("write the scratch %s: %v", name, err)
+		}
 	}
 	for _, args := range [][]string{
 		{"init", "-q"},
