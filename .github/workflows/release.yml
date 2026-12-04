@@ -33,7 +33,7 @@ jobs:
     #       module cache, 2026-11-23. No -race and no tests, so this is the cheap part, and a 4 vCPU
     #       runner being several times slower still leaves it in the low minutes.
     #     checkout + setup-go, measured on a runner: 30s, run 45189771749's `go` job.
-    #     `go install cyclonedx-gomod@latest` plus `make sbom`: the nearest measured comparable is
+    #     the `go install` of cyclonedx-gomod plus `make sbom`: the nearest measured comparable is
     #       that same job's `go install` of golangci-lint, 105s.
     #     the two keyless `cosign sign-blob` calls: a Fulcio certificate and a Rekor entry each, over
     #       the network, never measured here.
@@ -77,7 +77,13 @@ jobs:
 
       - name: Generate the SBOM
         run: |
-          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest
+          # Pinned for the same reason every action above is pinned, and the reason the cosign
+          # comment below gives: an unpinned install made the tool that describes the release the
+          # one moving part of it, and an SBOM describes a commit and not whatever the tool happened
+          # to be that morning. v1.12.0 is what produced the SBOM published with v1.0.0 -- that
+          # file's own metadata.tools entry names the version, which is how it was read back.
+          # Bumping this is manual: dependabot reads `uses:`, not a `go install` inside a step.
+          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
           make sbom
           mv sbom.json dist/sbom.json
 

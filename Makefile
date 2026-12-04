@@ -3071,9 +3071,16 @@ sign-off-guard: ## Every non-merge commit in WINDOW_BASE..HEAD carries Signed-of
 	echo "sign-off-guard: $$total commit(s) in $$window..HEAD, every one carrying Signed-off-by;" \
 		"$$merges merge(s) skipped, which certify nothing of their own"
 
+# -noserial and -notimestamp, task THE-SBOM-DESCRIBES-THE-COMMIT-AND-NOT-THE-MOMENT: an SBOM
+# describes a commit and not an instant, and without these two flags the generator writes a fresh
+# uuid and a wall clock into every run's document. Two runs of the same commit then differ in exactly
+# those two lines, which is what made the release job's own re-run refuse both sbom.json and
+# checksums.txt: the manifest is computed over dist/*, so a different SBOM forces a different
+# manifest, and one cause produced both refusals. A generator too old to know either flag fails here
+# on the unknown flag, rather than quietly writing the field back.
 .PHONY: sbom
 sbom: ## Generate the SBOM published with each release
-	cyclonedx-gomod mod -json -output sbom.json
+	cyclonedx-gomod mod -json -noserial -notimestamp -output sbom.json
 	# cyclonedx-gomod only scans go.mod; web/vendor/ is vendored JavaScript it has no visibility
 	# into, so this second step folds it in as CycloneDX components too (web/vendor/MANIFEST.md).
 	$(GO) run ./cmd/peart sbom-merge-frontend -sbom sbom.json
