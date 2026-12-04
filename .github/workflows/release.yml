@@ -107,6 +107,40 @@ jobs:
         with:
           cosign-release: v2.5.2
 
+      # The check that the declared input was honoured. internal/signingtool proves the input is
+      # declared at both installs; it cannot prove the action obeys it, because that is a third
+      # party's code running on a runner. So the job asks the binary it got. The version lives in
+      # env: and not inside the shell below, because that is where a YAML parse finds it, which is
+      # how internal/signingtool holds this number and the installer's cosign-release to the same
+      # value instead of letting a third one drift here (task THE-JOB-PROVES-THE-COSIGN-IT-GOT).
+      #
+      # GitVersion is the line cosign's own test pins: at v2.5.2,
+      # cmd/cosign/cli/version_test.go asserts `cosign version` matches /\nGitVersion:\s+<v>\n/, and
+      # asserts `cosign version --json` unmarshals into sigs.k8s.io/release-utils version.Info. Both
+      # forms exist, and the ASCII one is used because it needs no jq on the runner. Unreadable
+      # output is a refusal and never a pass: a format that moved leaves this job unable to say what
+      # it got, which is the one thing it exists to say.
+      - name: Prove the cosign this job got is the one declared above
+        env:
+          COSIGN_EXPECTED_VERSION: v2.5.2
+        run: |
+          want=${COSIGN_EXPECTED_VERSION#v}
+          printed=$(cosign version 2>&1)
+          got=$(printf '%s\n' "$printed" | sed -n 's/^GitVersion:[[:space:]]*v*\([^[:space:]]*\).*$/\1/p' | head -n 1)
+          if [ -z "$got" ]; then
+            echo "cannot read a version out of \`cosign version\`: no GitVersion line in what it" >&2
+            echo "printed, so this job cannot say which cosign it got. What it printed:" >&2
+            printf '%s\n' "$printed" >&2
+            exit 1
+          fi
+          if [ "$got" != "$want" ]; then
+            echo "cosign version mismatch: this job got v$got and the installer step above" >&2
+            echo "declares v$want. The signature would not come from the version this tree" >&2
+            echo "measured ADR 0026 and .cosign-verify-minimum against." >&2
+            exit 1
+          fi
+          echo "cosign v$got installed, v$want declared and checked"
+
       - name: Sign the checksum manifest and the SBOM (keyless)
         # cosign sign-blob in keyless mode signs with a short-lived certificate issued off this
         # job's own GitHub OIDC token (the id-token: write permission above), published to the
@@ -120,8 +154,8 @@ jobs:
         # deprecates on both sides, and the verification command above is public contract that
         # someone will paste into a script (ADR 0026, task THE-SIGNATURE-SHIPS-AS-A-BUNDLE).
         #
-        # --new-bundle-format is not optional here and is not decoration. The installer pinned
-        # above has no version input, so this job runs that action's default, cosign v2.5.2, where
+        # --new-bundle-format is not optional here and is not decoration. The installer above
+        # declares cosign v2.5.2 and the step above that proves the job got it, and at that version
         # --bundle alone still writes the OLD cosign bundle (options/signblob.go:81 defaults the
         # flag to false, with its own TODO to flip it). cosign v3 flips the default to true and
         # deprecates the flag as "this will be the only supported format in future versions", so
@@ -239,6 +273,41 @@ jobs:
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
         with:
           cosign-release: v2.5.2
+
+      # The check that the declared input was honoured. internal/signingtool proves the input is
+      # declared at both installs; it cannot prove the action obeys it, because that is a third
+      # party's code running on a runner. So the job asks the binary it got. The version lives in
+      # env: and not inside the shell below, because that is where a YAML parse finds it, which is
+      # how internal/signingtool holds this number and the installer's cosign-release to the same
+      # value instead of letting a third one drift here (task THE-JOB-PROVES-THE-COSIGN-IT-GOT).
+      #
+      # GitVersion is the line cosign's own test pins: at v2.5.2,
+      # cmd/cosign/cli/version_test.go asserts `cosign version` matches /\nGitVersion:\s+<v>\n/, and
+      # asserts `cosign version --json` unmarshals into sigs.k8s.io/release-utils version.Info. Both
+      # forms exist, and the ASCII one is used because it needs no jq on the runner. Unreadable
+      # output is a refusal and never a pass: a format that moved leaves this job unable to say what
+      # it got, which is the one thing it exists to say.
+      - name: Prove the cosign this job got is the one declared above
+        env:
+          COSIGN_EXPECTED_VERSION: v2.5.2
+        run: |
+          want=${COSIGN_EXPECTED_VERSION#v}
+          printed=$(cosign version 2>&1)
+          got=$(printf '%s\n' "$printed" | sed -n 's/^GitVersion:[[:space:]]*v*\([^[:space:]]*\).*$/\1/p' | head -n 1)
+          if [ -z "$got" ]; then
+            echo "cannot read a version out of \`cosign version\`: no GitVersion line in what it" >&2
+            echo "printed, so this job cannot say which cosign it got. What it printed:" >&2
+            printf '%s\n' "$printed" >&2
+            exit 1
+          fi
+          if [ "$got" != "$want" ]; then
+            echo "cosign version mismatch: this job got v$got and the installer step above" >&2
+            echo "declares v$want. The signature would not come from the version this tree" >&2
+            echo "measured ADR 0026 and .cosign-verify-minimum against." >&2
+            exit 1
+          fi
+          echo "cosign v$got installed, v$want declared and checked"
+
       - name: Sign the published image (keyless)
         # Signs the image by its content digest, not by tag: a tag can move, a digest cannot.
         # Verify with:

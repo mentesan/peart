@@ -22,6 +22,22 @@ const (
 	installerAction = "sigstore/cosign-installer"
 	// versionInput is the input that decides which cosign binary a job actually gets.
 	versionInput = "cosign-release"
+	// expectedVersionVar is where the step that checks the install declares the version it expects.
+	// In env: rather than in the shell body, so that a YAML parse reads it: a number written into a
+	// `run:` script could only be found by sweeping text, and this package already declines that for
+	// the reason installerSteps gives.
+	expectedVersionVar = "COSIGN_EXPECTED_VERSION"
+	// versionCapture is the form a checking step must use to ask the binary what it is. The narrow
+	// form, and not the bare command, because the step's own refusal message names `cosign version`
+	// in prose: a case reading the bare phrase passed a planted step that assigned the expected
+	// version to the variable it then compared, which is the one shape this assertion exists to
+	// catch. Measured, not supposed -- that mutation was green until this const narrowed.
+	//
+	// It is still a reading of the script's shape and not of its behaviour. What the body does with
+	// the answer was measured by running it against a real cosign, which no case here can do: a
+	// machine without cosign would turn that measurement into a skip, and a skip is how a check
+	// stops checking without anyone noticing.
+	versionCapture = "$(cosign version"
 	// minimumFile is where the promise to whoever verifies is declared, so that the comparison below
 	// reads two numbers from two sources and neither from a literal in a case.
 	minimumFile = "../../.cosign-verify-minimum"
@@ -46,11 +62,6 @@ var cosignVersionInProse = regexp.MustCompile(`cosign (\d+)\.(\d+)\.(\d+)`)
 // declarations that disagree satisfy "every use declares one".
 func TestEveryCosignInstallDeclaresTheVersion(t *testing.T) {
 	uses := installerSteps(t)
-	if len(uses) < 2 {
-		t.Fatalf("found %d use(s) of %s under %s, want at least the two that sign a release;"+
-			" nothing below measured anything", len(uses), installerAction, workflowDir)
-	}
-
 	declared := map[string][]string{}
 	for _, step := range uses {
 		version, ok := step.with[versionInput].(string)
@@ -116,12 +127,82 @@ func TestTheVerificationPagesCiteTheDeclaredMinimum(t *testing.T) {
 	}
 }
 
+// TestEveryCosignInstallIsCheckedAfterwards is criterion 1, and it exists because the rest of this
+// package cannot reach the property it is about. Declaring cosign-release is a request to a third
+// party's action, and the action honouring it is not a fact about this repository: it is code
+// running on a runner. The only place that can be measured is the job itself, so the job has to ask,
+// and this is what keeps it asking at every install rather than at the two that exist today.
+func TestEveryCosignInstallIsCheckedAfterwards(t *testing.T) {
+	for _, step := range installerSteps(t) {
+		check := step.next
+		if check == nil {
+			t.Errorf("%s installs %s and is the last step of that job, so nothing there proves which"+
+				" cosign it got", step, installerAction)
+			continue
+		}
+		if _, ok := check.Env[expectedVersionVar]; !ok {
+			t.Errorf("%s installs %s and the step after it (%q) declares no %s, so that job signs with"+
+				" whatever the action handed it", step, installerAction, check.Name, expectedVersionVar)
+			continue
+		}
+		if !strings.Contains(check.Run, versionCapture) {
+			t.Errorf("%s is followed by %q, which declares %s and never captures %q, so the version it"+
+				" expects is compared against something other than the binary", step, check.Name,
+				expectedVersionVar, versionCapture)
+		}
+	}
+}
+
+// TestTheCheckExpectsTheDeclaredVersion is criterion 2: the checking step does not carry a third
+// loose number. The two halves this package already asserts are useless if the check expects
+// something else, because then the job refuses a binary this tree asked for, or accepts one it did
+// not.
+//
+// Each site whose two values cannot both be read is skipped rather than failed, and named by the
+// case above or by TestEveryCosignInstallDeclaresTheVersion: two cases reporting one defect makes
+// the red longer without making it clearer.
+func TestTheCheckExpectsTheDeclaredVersion(t *testing.T) {
+	for _, step := range installerSteps(t) {
+		declared, ok := step.with[versionInput].(string)
+		if !ok {
+			continue
+		}
+		if step.next == nil {
+			continue
+		}
+		expected, ok := step.next.Env[expectedVersionVar].(string)
+		if !ok {
+			continue
+		}
+		where := fmt.Sprintf("the step after %s", step)
+		if compare(parse(t, expected, where), parse(t, declared, step.String())) != 0 {
+			t.Errorf("%s expects cosign %q and the install declares %q, so the check it runs decides"+
+				" nothing about the version this tree asked for", where, expected, declared)
+		}
+	}
+}
+
 // installerStep is one step that installs the signing tool, carrying where it came from so that a
 // refusal names the site.
 type installerStep struct {
 	file, job string
 	index     int
 	with      map[string]any
+	// next is the step that follows this one in the same job, nil when the install is the job's
+	// last. The check has to be there and not merely somewhere later in the job: "after the install
+	// and before anything that signs" would make this package decide which steps sign, from a step's
+	// name or from its shell, and the step immediately after the install is the same guarantee
+	// without that judgement.
+	next *workflowStep
+}
+
+// workflowStep is one step of one job, carrying only the fields these assertions read.
+type workflowStep struct {
+	Name string         `yaml:"name"`
+	Uses string         `yaml:"uses"`
+	With map[string]any `yaml:"with"`
+	Env  map[string]any `yaml:"env"`
+	Run  string         `yaml:"run"`
 }
 
 // String reports the site in the form a failure message needs.
@@ -153,10 +234,7 @@ func installerSteps(t *testing.T) []installerStep {
 		}
 		var parsed struct {
 			Jobs map[string]struct {
-				Steps []struct {
-					Uses string         `yaml:"uses"`
-					With map[string]any `yaml:"with"`
-				} `yaml:"steps"`
+				Steps []workflowStep `yaml:"steps"`
 			} `yaml:"jobs"`
 		}
 		if err := yaml.Unmarshal(raw, &parsed); err != nil {
@@ -165,15 +243,25 @@ func installerSteps(t *testing.T) []installerStep {
 		read++
 		for job, spec := range parsed.Jobs {
 			for i, step := range spec.Steps {
-				if strings.HasPrefix(step.Uses, installerAction+"@") {
-					found = append(found, installerStep{file: path, job: job, index: i + 1, with: step.With})
+				if !strings.HasPrefix(step.Uses, installerAction+"@") {
+					continue
 				}
+				site := installerStep{file: path, job: job, index: i + 1, with: step.With}
+				if i+1 < len(spec.Steps) {
+					next := spec.Steps[i+1]
+					site.next = &next
+				}
+				found = append(found, site)
 			}
 		}
 	}
 	if read == 0 {
 		t.Fatalf("read no workflow file under %s, so a green line here would report a measurement that"+
 			" did not happen", workflowDir)
+	}
+	if len(found) < 2 {
+		t.Fatalf("found %d use(s) of %s under %s, want at least the two that sign a release;"+
+			" nothing that reads them measured anything", len(found), installerAction, workflowDir)
 	}
 	return found
 }
