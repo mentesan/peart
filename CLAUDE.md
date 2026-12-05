@@ -662,10 +662,15 @@ extraível mecanicamente de qualquer forma.
   Detecção de segredo é check movido para o código, que "only change result when the code does", e
   `@latest` contradizia isso no ato da instalação: o resultado passava a mudar quando a ferramenta
   mudava, numa rodada que ninguém disparou, e vermelho sem commit atrás é lido como flake antes de ser
-  lido como achado. Lê por parse de YAML, pela mesma razão das outras desta família, e aqui a medição é
-  esta: na árvore em que ela nasceu `go install` aparece em sete linhas de `.github/workflows` e três
-  não instalam nada, duas na prosa do orçamento de teto do `release.yml` e uma num comentário de shell
-  dentro de um `run:`, que o `scriptLines` descarta junto com todo comentário. A guarda conta quatro.
+  lido como achado. Lê por parse de YAML, pela mesma razão das outras desta família, e o que uma
+  varredura por texto acusaria está na árvore em duas formas, as duas instalando nada: a expressão
+  aparece na prosa do orçamento de teto do `release.yml`, que é comentário de YAML e um parse nunca vê,
+  e aparece em comentário de shell dentro de um `run:`, que o `scriptLines` descarta junto com todo
+  comentário. Quantas linhas de cada forma existem não se escreve aqui, porque o próximo comentário que
+  cite a expressão muda o número e nada relaciona as duas coisas: a primeira versão desta passagem
+  nasceu errada por isso, no mesmo commit que acrescentou uma dessas linhas. O número vivo é o da linha
+  de censo que a guarda imprime a cada execução, que o log de portão registra, e é dela que sai quantos
+  argumentos existem, quantos nomeiam versão e quantos estão declarados.
   Julga o ref pelo que uma versão parece, e não por lista dos ponteiros que o Go aceita: lista de
   proibidos deixa passar todo nome de ramo, que é tão móvel quanto `@latest` e sem a visibilidade.
   Passa versão, commit de quarenta caracteres e expansão de variável do shell, que é a forma pela qual

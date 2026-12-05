@@ -27,11 +27,14 @@ import (
 //
 // Three decisions, each with its own reason.
 //
-//  1. Parse YAML, never sweep text. On the tree this was written against, `go install` appears on seven
-//     lines of .github/workflows and three of them install nothing: release.yml:36 and :37 are the
-//     ceiling budget's prose, and :85 is a shell comment explaining that dependabot does not read a
-//     `go install`. A YAML parse never sees the first two, since they are YAML comments, and
-//     scriptLines drops the third with every other comment inside a `run:` block.
+//  1. Parse YAML, never sweep text. The expression reaches .github/workflows in two forms that install
+//     nothing: the ceiling budget's prose, which is a YAML comment a parse never sees, and a shell
+//     comment inside a `run:` block, which scriptLines drops with every other comment. How many lines
+//     of either form exist is not written here, and neither are their line numbers: the next comment
+//     that mentions the expression moves both, and nothing relates a comment to a count sitting in
+//     another file. This paragraph's first version was already wrong when it shipped, in the same
+//     commit that added one of those lines. The live number is the census line this check prints on
+//     every run, which the gate log keeps.
 //  2. The ref is judged by what a version looks like, not by a list of the pointers Go accepts. A
 //     blocklist of latest, upgrade, patch, master and main leaves every branch name through, and a
 //     branch is as mutable as @latest with none of the visibility. So a ref passes when it reads as a
