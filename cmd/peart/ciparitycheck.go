@@ -288,6 +288,39 @@ var goInstall = regexp.MustCompile(`\bgo\s+install\s+"?([^\s"@]+)@`)
 // job does install it.
 var commandProbe = regexp.MustCompile(`command -v (\S+)`)
 
+// probedTool strips the shell punctuation that can sit around the name commandProbe captures. The
+// pattern takes every non-space character, so inside `$(command -v gitleaks)` it reads the tool as
+// `gitleaks)`, a name no job provides and none ever will: the red that follows sends whoever reads it
+// to investigate a job for not providing a tool that does not exist. That cost a gate run in task
+// A-MOVED-TO-CODE-CHECK-CHANGES-ONLY-WHEN-THE-CODE-DOES, where the recipe being written was the first
+// in this tree not to leave a space after the tool name.
+//
+// Every probe here left that space, which is convention and not mechanism, and a convention only
+// discovered by breaking it protects nothing.
+//
+// A closing paren is dropped only when the token has more of them than it has opening ones, and that
+// balance rule is the whole reason this is not a plain Trim: `command -v $(GO)` is how a requirement
+// spelled through a variable reaches resolveTool, and a trim that took the final `)` off it would turn
+// the one expansion this check does into a tool literally named `$(GO`. Quotes and the semicolon carry
+// no such meaning and come off either end. No executable name contains any of these characters, so
+// trimming too much cannot hide a legitimate name; trimming too little keeps the defect in a form
+// nobody tested, which is why the cases cover three shapes and not one.
+func probedTool(token string) string {
+	for len(token) > 0 {
+		last := token[len(token)-1]
+		if last == '"' || last == '\'' || last == ';' {
+			token = token[:len(token)-1]
+			continue
+		}
+		if last == ')' && strings.Count(token, ")") > strings.Count(token, "(") {
+			token = token[:len(token)-1]
+			continue
+		}
+		break
+	}
+	return strings.TrimLeft(token, `"'`)
+}
+
 // makefileGraph is the Makefile read as a graph: what each target depends on, what each target's recipe
 // says, and the simple variable assignments needed to resolve a probed tool spelled `$(GO)`.
 type makefileGraph struct {
@@ -396,7 +429,7 @@ func (g *makefileGraph) toolsRequiredBy(target string) ([]string, error) {
 		state[name] = 1
 		for _, line := range g.recipe[name] {
 			for _, m := range commandProbe.FindAllStringSubmatch(line, -1) {
-				tool, err := g.resolveTool(m[1])
+				tool, err := g.resolveTool(probedTool(m[1]))
 				if err != nil {
 					return err
 				}

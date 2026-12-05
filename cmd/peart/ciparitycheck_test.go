@@ -466,6 +466,71 @@ func TestCIParityCheckResolvesAProbedVariable(t *testing.T) {
 	}
 }
 
+// TestTheProbeReadsAToolNameAndNotTheShellAroundIt is task
+// THE-PROBE-READS-A-TOOL-NAME-AND-NOT-THE-SHELL-AROUND-IT. commandProbe takes every non-space
+// character after `command -v`, so a probe written inside a command substitution used to read the tool
+// as `gitleaks)`, a name no job provides and none can: the refusal then sent whoever read it looking
+// for a job that fails to install a tool that does not exist.
+//
+// Three shapes plus a quoted one, because the risk here is trimming too little and leaving the defect
+// somewhere nobody tested. The assertion is on the name the refusal prints, which is the name the
+// check compared: a fixture whose job installs nothing has to name gitleaks, and must not name any of
+// the punctuated spellings.
+//
+// The last case is the other direction, and it is the one that proves the trimmed name is what gets
+// matched rather than merely printed: a job that does install gitleaks makes the check pass, which it
+// cannot do while the requirement is spelled with a paren on the end.
+func TestTheProbeReadsAToolNameAndNotTheShellAroundIt(t *testing.T) {
+	const substitution = "secrets-tool-check:\n\t@binary=$(command -v gitleaks) || exit 1\n"
+	cases := []struct {
+		name  string
+		probe string
+	}{
+		{"inside a command substitution", substitution},
+		{"redirected", "secrets-tool-check:\n\t@command -v gitleaks >/dev/null 2>&1 || exit 1\n"},
+		{"followed by a semicolon", "secrets-tool-check:\n\t@command -v gitleaks; exit 1\n"},
+		{"quoted", "secrets-tool-check:\n\t@command -v \"gitleaks\" >/dev/null || exit 1\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			makefile := "check: check-go test ## Everything CI runs\n" +
+				"check-go: secrets-tool-check ## Go side\n" + c.probe
+			mk, dir := parityFixture(t, makefile, map[string]string{
+				"ci.yml": "jobs:\n  go:\n    steps:\n      - run: make check-go\n",
+			})
+
+			err := runCIParityCheck(mk, dir, io.Discard)
+			if err == nil {
+				t.Fatal("the job installs nothing and the check passed, so it compared no requirement")
+			}
+			if !strings.Contains(err.Error(), "gitleaks") {
+				t.Fatalf("the refusal does not name the tool at all:\n%v", err)
+			}
+			for _, spelling := range []string{"gitleaks)", "gitleaks;", "gitleaks\"", "\"gitleaks"} {
+				if strings.Contains(err.Error(), spelling) {
+					t.Errorf("the refusal names %q, so shell punctuation was read as part of the tool"+
+						" name:\n%v", spelling, err)
+				}
+			}
+		})
+	}
+
+	t.Run("a job that installs it satisfies the probe", func(t *testing.T) {
+		makefile := "check: check-go test ## Everything CI runs\n" +
+			"check-go: secrets-tool-check ## Go side\n" + substitution
+		mk, dir := parityFixture(t, makefile, map[string]string{
+			"ci.yml": "jobs:\n  go:\n    steps:\n" +
+				"      - run: go install github.com/zricethezav/gitleaks/v8@v8.30.1\n" +
+				"      - run: make check-go\n",
+		})
+
+		if err := runCIParityCheck(mk, dir, io.Discard); err != nil {
+			t.Errorf("the job installs gitleaks and the check still refused, so what it compared was"+
+				" not the tool name:\n%v", err)
+		}
+	})
+}
+
 // TestCIParityCheckRefusesAGroupThatDeclaresNoTool is contract 4 of task
 // EVERY-GROUP-DECLARES-THE-TOOL-IT-USES. Until it, a group whose chain reached no preflight produced a
 // note on a green line, which is the same shape of silence that let ca9701c survive a month. Now that
