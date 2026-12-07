@@ -4,11 +4,14 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/browserrun"
 )
 
 // frameworkStaleDescriptionExpr reads, in one round trip taken beside the assertion's own, the whole
@@ -71,6 +74,128 @@ func waitFrameworkListReadFailed() chromedp.Action {
 	})()`)
 }
 
+// frameworkLoadCountKey is where the injected counter below keeps its tally.
+//
+// sessionStorage rather than a field on window, because this case navigates before the component
+// exists: a window counter starts again at the document that brings the list, and the question a
+// failure here has to answer is how many reads the list started since the case started.
+const frameworkLoadCountKey = "__peart_webtest_framework_load_calls"
+
+// frameworkLoadCounterScript counts every _load the framework list starts, by wrapping the
+// registration of the element rather than the product's own source.
+//
+// Instrumentation of the run and never of the product, which is this task's own contract: nothing in
+// web/js/ gains a counter, and nothing shipped can tell this script ran. It is wanted because
+// _status says what the list is doing now and cannot say how many times it read: a list sitting in
+// "ready" after one read and a list sitting in "ready" after three are the same field and opposite
+// histories, and the second is a read that came after the failure and took the warning away.
+//
+// It wraps customElements.define, and that is why this has to be a script installed before the
+// document rather than an evaluation taken once the page is up: define upgrades the matching
+// elements already in the document synchronously, so connectedCallback has run and its own first
+// _load has been started before any whenDefined callback or any later evaluation could reach the
+// prototype. Wrapping the registration is what catches that first call.
+//
+// The wrapper calls through with the same receiver and the same arguments and returns what the
+// original returns, so nothing about the component's behaviour changes. That is a claim and not a
+// proof, and criterion 3 of this task is the repetition that measures it.
+const frameworkLoadCounterScript = `(() => {
+	const KEY = "` + frameworkLoadCountKey + `";
+	const define = customElements.define.bind(customElements);
+	customElements.define = (name, ctor, options) => {
+		if (name === "peart-framework-list" && ctor && ctor.prototype &&
+			typeof ctor.prototype._load === "function") {
+			const inner = ctor.prototype._load;
+			ctor.prototype._load = function (...args) {
+				try {
+					sessionStorage.setItem(KEY, String(Number(sessionStorage.getItem(KEY) || "0") + 1));
+				} catch (err) {
+					// A tally that cannot be written is a tally lost, never a call refused: this must
+					// not be able to change what the component does.
+				}
+				return inner.apply(this, args);
+			};
+		}
+		return define(name, ctor, options);
+	};
+})()`
+
+// countFrameworkListLoads installs frameworkLoadCounterScript for every document this case loads.
+// It goes first in the sequence: a script registered after a navigation does not apply to the
+// document that navigation already brought.
+func countFrameworkListLoads() chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		if _, err := page.AddScriptToEvaluateOnNewDocument(frameworkLoadCounterScript).Do(ctx); err != nil {
+			return fmt.Errorf("install the framework list's own _load counter: %w", err)
+		}
+		return nil
+	})
+}
+
+// frameworkListGiveUpExpr reads, as one JSON string, everything about the list that tells the ways of
+// giving up apart: the status it is in, the rows it holds, the rows it rendered, whether any
+// role="alert" exists under the host at all and what it says, which full-width states are on screen,
+// and how many _load calls the counter has seen.
+//
+// Absence is text here and never an exception, deliberately: a diagnosis taken on the way to a
+// failure that is already decided must not be able to fail. A missing host, an _items that is not an
+// array and a sessionStorage that refuses all answer as values, and the whole read is wrapped, so
+// even a throw arrives as the reading rather than as a second error on top of the first.
+const frameworkListGiveUpExpr = `(() => {
+	const tally = (() => {
+		try {
+			const n = sessionStorage.getItem("` + frameworkLoadCountKey + `");
+			return n === null ? "(never counted)" : n;
+		} catch (err) {
+			return "(unreadable: " + String(err) + ")";
+		}
+	})();
+	try {
+		const host = document.querySelector("peart-framework-list");
+		if (!host) {
+			return JSON.stringify({ host: "(absent)", loads: tally });
+		}
+		const alerts = Array.from(host.querySelectorAll('[role="alert"]'));
+		return JSON.stringify({
+			host: "(present)",
+			status: host._status,
+			items: Array.isArray(host._items) ? host._items.length : "(not an array)",
+			rows: host.querySelectorAll("table.peart-table--card tbody tr").length,
+			alerts: alerts.length,
+			alertSays: alerts.map((a) => a.textContent.replace(/\s+/g, " ").trim().slice(0, 120)),
+			listStates: Array.from(host.querySelectorAll("peart-list-state")).map((el) => el.getAttribute("state")),
+			loads: tally,
+		});
+	} catch (err) {
+		return JSON.stringify({ read: "threw", error: String(err), loads: tally });
+	}
+})()`
+
+// frameworkListGaveUp is the reading this test hands the runner for a step of its own that gave up.
+//
+// Three sources, because they go blind in different ways and the reading worth having is the one
+// that still carries the other two. The page's own state is what answers which state swallowed the
+// warning, and it is the half that a browser which stopped answering takes with it. The hold's
+// record of the list GETs answers whether a read went out and whether it came back, which the
+// component cannot say once its own status has moved past it. And the reads the earlier steps
+// already took answer whether the warning ever existed, which is this task's hypothesis 3 against
+// its hypothesis 4: that was in the test's hands all along and was thrown away, because RunSteps'
+// own Fatalf never reaches the assertions that would have printed it.
+func frameworkListGaveUp(
+	hold *requestHold, described *frameworkStaleDescription, placeholder *string,
+) stepDiagnosis {
+	const listRead = "/api/v1/frameworks"
+	return func(ctx context.Context) string {
+		live := "(not read)"
+		if err := browserrun.Run(ctx, chromedp.Evaluate(frameworkListGiveUpExpr, &live)); err != nil {
+			live = fmt.Sprintf(`{"read":"the page did not answer","error":%q}`, err.Error())
+		}
+		return fmt.Sprintf("%s; the hold saw %d GET(s) to %s, %d of them answered; the steps before it "+
+			"read placeholder=%q described=%+v", live, hold.sentGets(listRead), listRead,
+			hold.finishedGets(listRead), *placeholder, *described)
+	}
+}
+
 // TestFrameworkListKeepsItsRowsWhenARefreshFails is task THE-FAILED-REFRESH-KEEPS-THE-ROWS' own
 // proof of the other half of the contract THE-LIST-KEEPS-WHAT-IT-HAS-WHILE-IT-REVALIDATES wrote.
 // There, the list stopped blanking its rows while it revalidates. Here it stops blanking them when
@@ -112,7 +237,8 @@ func TestFrameworkListKeepsItsRowsWhenARefreshFails(t *testing.T) {
 	var rowsWhileFailed, rowsAfterRetry []string
 	var placeholderWhileFailed, placeholderAfterRetry string
 	var describedWhileFailed, describedAfterRetry frameworkStaleDescription
-	RunSteps(ctx, t,
+	runStepsDiagnosing(ctx, t, frameworkListGaveUp(hold, &describedWhileFailed, &placeholderWhileFailed),
+		Step{"count every list read the component starts", countFrameworkListLoads()},
 		Step{"log in as the enrolled administrator",
 			chromedp.Tasks{DesktopViewport(), loginUnseededAdmin(baseURL, admin)}},
 		Step{"open the frameworks screen", ClickWhenStill(`a[href="/frameworks.html"]`)},

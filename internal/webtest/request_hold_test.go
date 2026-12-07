@@ -178,6 +178,23 @@ func (h *requestHold) sentGets(suffix string) int {
 	return n
 }
 
+// finishedGets counts the GETs whose URL ends in suffix that have been answered, whatever the
+// answer came to be. It is sentGets' own other half, and the pair is what tells a read still in
+// flight from a read that came back: "2 sent, 1 answered" is a component waiting, "2 sent, 2
+// answered" is a component that has already seen everything it asked for and whose own state is
+// therefore the whole story (task THE-GIVE-UP-NAMES-THE-STATE-THAT-SWALLOWED-THE-WARNING).
+func (h *requestHold) finishedGets(suffix string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for id, url := range h.urls {
+		if strings.HasSuffix(url, suffix) && h.finished[id] {
+			n++
+		}
+	}
+	return n
+}
+
 // waitGetsFinished waits until count GETs whose URL ends in suffix have been answered.
 func (h *requestHold) waitGetsFinished(suffix string, count int) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {

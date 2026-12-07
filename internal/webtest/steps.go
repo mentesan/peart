@@ -41,13 +41,46 @@ const stallProbeTimeout = 5 * time.Second
 // rather than Error: the steps that follow assume the ones before them happened.
 func RunSteps(ctx context.Context, t *testing.T, steps ...Step) {
 	t.Helper()
+	runStepsDiagnosing(ctx, t, nil, steps...)
+}
+
+// stepDiagnosis is a reading one test takes of its own subject when a step of that test gives up,
+// added to the failure the runner reports.
+//
+// A step's own error says what the gesture could not do: the selector that never matched, the wait
+// that expired, the click that landed elsewhere. What it cannot say is which state the page was in
+// to produce that, because the helper that failed knows nothing about the component under test. The
+// reading belongs to the test, which does, and the runner is only where it gets attached to the
+// failure (task THE-GIVE-UP-NAMES-THE-STATE-THAT-SWALLOWED-THE-WARNING).
+//
+// It returns text and never an error, because this runs on the way to a failure that is already
+// decided: a diagnosis that could itself fail would replace one report with another, and the reader
+// would lose the first.
+type stepDiagnosis func(context.Context) string
+
+// runStepsDiagnosing is RunSteps with that reading. Unexported, and RunSteps delegates to it: the
+// steps and the diagnosis are one loop, and no caller outside this package has ever run either.
+func runStepsDiagnosing(ctx context.Context, t *testing.T, diagnose stepDiagnosis, steps ...Step) {
+	t.Helper()
 	for _, step := range steps {
 		stop := WatchStall(ctx, t, step.Name)
 		err := chromedp.Run(ctx, step.Do)
 		stop()
-		if err != nil {
+		if err == nil {
+			continue
+		}
+		if diagnose == nil {
 			t.Fatalf("step %q: %v", step.Name, err)
 		}
+		// Bounded here rather than inside each diagnosis, and bounded by the stall probe's own
+		// deadline for the same reason that one has: the browser is long since allocated, so this
+		// deadline bounds the asking. A ctx already done yields one that is done too, and the
+		// diagnosis then reports a page that did not answer beside whatever it knows from the Go
+		// side, which is the half that survives a dead browser.
+		probeCtx, cancel := context.WithTimeout(ctx, stallProbeTimeout)
+		state := diagnose(probeCtx)
+		cancel()
+		t.Fatalf("step %q: %v\n\tstate when it gave up: %s", step.Name, err, state)
 	}
 }
 
