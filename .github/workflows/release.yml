@@ -91,19 +91,35 @@ jobs:
         working-directory: dist
         run: sha256sum -- * > checksums.txt
 
-      # The commit pin freezes the ACTION and not the tool. At 398d4b0 this action's own action.yml
-      # declares cosign-release with default: 'v2.5.2', so a release that passes no version inherits
-      # the cosign binary from a third party's default, and a dependabot bump of the action would
-      # change what signs the artefacts with no line of this tree changing meaning. Since the
-      # signatures became bundles that is contract and not hygiene: --new-bundle-format below is
-      # required because this version defaults it to false, and the minimum cosign the handbook
-      # promises to whoever verifies is what this version's output decides.
+      # The commit pin freezes the ACTION and not the tool, and this bump is what makes that sentence
+      # expensive rather than tidy. At 881c63b (v4.1.4) this action's own action.yml declares
+      # cosign-release with default: 'v3.1.5'; at 398d4b0 (v3.9.1), the pin this replaced, the same
+      # input defaulted to 'v2.5.2'. So the gap between what a release would inherit and what this
+      # tree asks for just went from nothing to a whole major version, and a release that passed no
+      # version would now be signed by cosign 3.x instead of the 2.5.2 the ADR measured.
+      #
+      # The bump is not cosmetic: the v3 line does not install cosign 3.x at all, and v4 exists for
+      # that while keeping 2.x installable. Staying on v3 is staying on a line the project upstream
+      # has declared terminal.
+      #
+      # That v4.1.4 still installs a 2.x was read out of that action.yml and not out of a release
+      # note: its floor refuses only below v2.0.0, its semver gate accepts v2.5.2, and the branch for
+      # anything under v3.0.1 verifies the download with the detached .sig and the release public key.
+      # v4.1.0's notes do recommend dropping cosign-release entirely; this tree declines, on purpose,
+      # and the reason is ADR 0026 and .cosign-verify-minimum, not inertia.
+      #
+      # Since the signatures became bundles that is contract and not hygiene: --new-bundle-format
+      # below is required because cosign 2.5.2 defaults it to false, and the minimum cosign the
+      # handbook promises to whoever verifies is what that version's output decides. Both are
+      # properties of the cosign version, which is not moving here, and not of the action's.
       #
       # .cosign-verify-minimum holds that promised minimum, and internal/signingtool asserts that
       # the version declared here is at least it, that both steps of this workflow declare the same
       # one, and that the verification pages cite the file's number (task
-      # THE-SIGNING-TOOL-IS-PINNED-TOO).
-      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+      # THE-SIGNING-TOOL-IS-PINNED-TOO). The step after each install is what turns a default this far
+      # away into a job that refuses instead of a release signed by the wrong version in silence
+      # (task THE-JOB-PROVES-THE-COSIGN-IT-GOT).
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.5.2
 
@@ -270,7 +286,7 @@ jobs:
 
       # Declared, not inherited, for the reason the binaries job above gives at length. The two have
       # to agree, and internal/signingtool is what keeps them agreeing.
-      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v2.5.2
 
