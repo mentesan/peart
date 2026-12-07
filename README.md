@@ -7,9 +7,10 @@ consultorias de segurança, auto-hospedada e open source.
 de instalação e configuração a operação, uso diário e segurança, em inglês na raiz e em português em
 [peart.minima.net.br/pt/](https://peart.minima.net.br/pt/). A fonte dele é `handbook/`.
 
-> **Estado do projeto: implementação completa, ainda sem release publicado.** A arquitetura, o
-> modelo de dados, os contratos de API e a política de segurança estão definidos e versionados
-> neste repositório. Consulte `docs/` antes de contribuir com código.
+> **Versões lançadas, com binários, checksums, SBOM e assinatura, estão na [página de
+> releases](https://github.com/mentesan/peart/releases).** Para trabalhar no código, comece por
+> `docs/`: arquitetura, modelo de dados, contratos de API e política de segurança estão definidos e
+> versionados neste repositório.
 
 ---
 
@@ -78,7 +79,16 @@ Para o desenho completo, veja `docs/security.md` e `docs/adr/0007-separacao-das-
 
 ## Instalação
 
-Docker Compose é o caminho primário e suportado.
+Há duas formas, e a escolha é sobre o que você quer rodar. Uma **versão lançada** vem com binário
+compilado, checksums e assinatura sigstore verificável, e é o que uma instalação de produção usa: os
+artefatos estão na [página de releases](https://github.com/mentesan/peart/releases), e o
+procedimento de instalação direta e o de verificação da assinatura estão no handbook, em
+[Instalação direta](https://peart.minima.net.br/pt/installation/direct/) e [Verificar a
+instalação](https://peart.minima.net.br/pt/installation/verifying/). Não são repetidos aqui de
+propósito: o handbook é dono daquele procedimento, e duas cópias divergem.
+
+O que segue é a outra forma, a partir deste repositório, que é o caminho primário e suportado por
+Docker Compose e também o que se usa para trabalhar no código.
 
 ```
 git clone https://github.com/mentesan/peart.git
