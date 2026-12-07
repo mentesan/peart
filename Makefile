@@ -2289,6 +2289,27 @@ endif
 # written after the build and never by mkdocs, because mkdocs empties the whole site directory
 # before writing it; the commit the JSON carries is full and the page's is the leading 12, from that
 # same value. Four values and no network, no new pip pin: git, date and printf.
+#
+# The four are then asserted non-empty, and that is a check rather than the shape of a command. Every
+# `|| echo` above fires on a non-zero status only, so a git that answers empty WITH status zero, or a
+# future edit of one of these lines, yields `"release": ""` in the JSON and an empty token in the
+# footer with nothing refusing it. Empty is the worst of the three states: a person sees a gap, but a
+# parser sees a filled field, and the consumer is already decided -- site-stamp-check compares these
+# fields to decide whether the published site has fallen behind, so an empty one there becomes a
+# comparison against nothing, which is agreement by omission. 'unreleased' and 'unstamped' stay
+# legitimate: they are what the build says when it cannot name a release, and they are values rather
+# than absence.
+#
+# Fail-closed, before the build and before the write: no stamp beats an empty stamp. It names every
+# field that came back empty and not the first, because a message that says 'a field' sends the
+# reader to check all four.
+#
+# What this costs the gate, written here so it is not discovered inside a red: on the day check-docs
+# joins `check` -- it exists and is deliberately outside it today, for the reason in the group's own
+# comment -- a refusal here fails the whole `make check` and not just a documentation command. That is
+# the intent and not a side effect. The stamp is the contract with whoever reads the site, and the
+# only thing that lets this tree notice the site has fallen behind; a stamp that cannot be computed is
+# a gate failure and never a footer ornament.
 .PHONY: docs
 docs: $(DOCS_STAMP) ## Build the handbook (--strict), stamped from git with the state it documents
 	@set -e; \
@@ -2296,6 +2317,17 @@ docs: $(DOCS_STAMP) ## Build the handbook (--strict), stamped from git with the 
 	describe=$$(git describe --tags --dirty 2>/dev/null || echo unreleased); \
 	commit=$$(git rev-parse HEAD 2>/dev/null || echo unknown); \
 	built=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
+	empty=''; \
+	[ -n "$$release" ] || empty="$$empty release"; \
+	[ -n "$$describe" ] || empty="$$empty describe"; \
+	[ -n "$$commit" ] || empty="$$empty commit"; \
+	[ -n "$$built" ] || empty="$$empty built"; \
+	if [ -n "$$empty" ]; then \
+		echo "docs: refusing to stamp the site, empty field(s):$$empty" >&2; \
+		echo "docs: an empty stamp field reads as absent to a person and as filled to a parser," >&2; \
+		echo "docs: and site-stamp-check compares these fields; nothing was built or written." >&2; \
+		exit 1; \
+	fi; \
 	PEART_SITE_DESCRIBE="$$describe" \
 	PEART_SITE_COMMIT_SHORT="$$(printf '%.12s' "$$commit")" \
 	PEART_SITE_BUILT_DATE="$$(printf '%.10s' "$$built")" \
