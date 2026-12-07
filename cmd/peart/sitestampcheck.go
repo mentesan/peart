@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+)
+
+// siteStampURL is where the published documentation site carries the stamp `make docs` writes.
+//
+// The one line that moves if the address ever moves. When it does, this check goes red saying the
+// site did not answer, which is the right red for the wrong reason, and the repair is here.
+const siteStampURL = "https://peart.minima.net.br/version.json"
+
+// siteStampAttempts is how many times the site is asked before the check concludes it did not
+// answer: the attempt plus the single retry.
+//
+// Not a flag, deliberately. A scheduled check that fails for a reason nobody caused is read as
+// noise before it is read as a finding, which is the illness the gitleaks pin cured on the other
+// side of the tree, so one retry absorbs an oscillation; and a retry count CI could raise would
+// absorb a site that is genuinely down, which is one of the three reds this exists to report.
+const siteStampAttempts = 2
+
+// siteStampBodyLimit caps what is read from the site. The file `make docs` writes is some two
+// hundred bytes, and the body is external input: a reader with no ceiling lets whatever answers on
+// that address decide how much memory this check spends.
+const siteStampBodyLimit = 64 << 10
+
+// siteStampFieldLimit caps one field of the stamp. Longest real value is the 40-character commit,
+// and a field past this is reported as unreadable rather than truncated: a truncated value printed
+// as if it were whole is the stamp lying about the site, which is worse than no stamp at all.
+const siteStampFieldLimit = 128
+
+// errSiteUnreachable and errSiteUnreadable are the two ways reading the stamp fails, and they are
+// two because the reader's next action differs.
+//
+// Unreachable is the site not answering at all, or answering 5xx: transient by nature, which is why
+// it is the only class the retry applies to, and it says nothing about whether the site is behind.
+// Unreadable is an answer the site owns -- 404, or a body that is not the stamp -- which is
+// deterministic, so retrying it only spends time.
+var (
+	errSiteUnreachable = errors.New("unreachable")
+	errSiteUnreadable  = errors.New("unreadable")
+)
+
+// The opening words of each refusal, one per outcome.
+//
+// Named rather than written inline inside four format strings, and the reason is a measurement: the
+// first version of TestSiteStampRefusalsAreFourDistinctSentences compared the whole first sentence
+// of each refusal, interpolated detail included, and stayed green under a planted defect that gave
+// two outcomes the same template -- the details differed, so the sentences did too. The property a
+// reader of a scheduled job actually depends on is that the shapes differ, and with the shapes held
+// as values the test can assert that each refusal carries its own and none of the other three.
+//
+// Each has to stay recognisable on its own, which is why none may contain another; the same test
+// holds that.
+const (
+	openingBehind      = "the published site documents release"
+	openingUnreadable  = "answered, and carries no stamp this check can read"
+	openingUnreachable = "did not answer"
+	openingNoRelease   = "no release was given to compare against"
+)
+
+// siteStampOpenings is the four of them together, for the one case that compares them with each
+// other. A slice and not a set, because the case reports which pair collided.
+var siteStampOpenings = []struct {
+	outcome string
+	opening string
+}{
+	{"behind", openingBehind},
+	{"unreadable", openingUnreadable},
+	{"unreachable", openingUnreachable},
+	{"no release", openingNoRelease},
+}
+
+// siteStamp is what a built site carries at /version.json, written by the docs target from git.
+//
+// Only release is compared. The other three are printed on the green line, because "which release"
+// is the question this check answers and "published when, from which commit" is the question
+// whoever reads the green line asks next.
+type siteStamp struct {
+	Release  string `json:"release"`
+	Describe string `json:"describe"`
+	Commit   string `json:"commit"`
+	Built    string `json:"built"`
+}
+
+// validate reports whether the decoded stamp is usable, naming what is wrong when it is not.
+//
+// Release is the only required field: a stamp without it cannot be compared with anything, and a
+// site serving an empty release would otherwise read as a site documenting the empty string. The
+// other three are bounded but not required, so a future stamp that drops one still compares.
+func (s siteStamp) validate() error {
+	if s.Release == "" {
+		return errors.New("the object carries no release field, or it is empty")
+	}
+	for _, f := range []struct {
+		name  string
+		value string
+	}{
+		{"release", s.Release}, {"describe", s.Describe}, {"commit", s.Commit}, {"built", s.Built},
+	} {
+		if len(f.value) > siteStampFieldLimit {
+			return fmt.Errorf("the %s field is %d bytes, past the %d this check reads",
+				f.name, len(f.value), siteStampFieldLimit)
+		}
+	}
+	return nil
+}
+
+// siteStampReader answers one request for the published site's stamp.
+//
+// A function rather than a URL so the three refusals and the agreement are reachable in a test
+// without a network: the cases that matter here are what the check concludes, and a check whose
+// conclusions can only be exercised by the internet has no measured conclusions at all.
+type siteStampReader func(ctx context.Context) (siteStamp, error)
+
+// siteStampCheck compares the stamp a published site carries with the release it should document.
+type siteStampCheck struct {
+	// read answers for the site.
+	read siteStampReader
+	// where names the site in the messages, so a red says which address was asked.
+	where string
+	// release is the latest published release, as GitHub reports it.
+	release string
+	// attempts and wait are the retry, held as fields so a test does not sleep through it.
+	attempts int
+	wait     time.Duration
+}
+
+// run writes one line and returns nil when the site documents the latest release, and returns the
+// refusal otherwise.
+//
+// Four refusals, and every one of them opens with a different clause, because the three reds this
+// check can show call for three different actions and a scheduled job's output is read in a hurry.
+// Not knowing is not agreeing: a site that cannot be read is red, and the message is what keeps
+// that from being mistaken for a claim that the site is behind.
+//
+// Every value that came from the site is printed with %q. These are the bytes whatever answers on
+// that address chose to send, which makes them the most hostile input any command in this binary
+// reads, and %q renders a control sequence as its own letters instead of letting it reach a
+// terminal. It is the same convention the other repository checks use on the text they quote, and
+// the reason it is not optional here is that the source is not the source tree.
+func (c siteStampCheck) run(ctx context.Context, out io.Writer) error {
+	if c.release == "" {
+		return errors.New(openingNoRelease + ", so this check concluded nothing." +
+			"\n\tThat is not a verdict about the site. -release is empty, which means whatever asks" +
+			"\n\tGitHub for the latest release came back empty, or the repository has published none" +
+			"\n\tyet. Look there first; this check has nothing to say until it is given one")
+	}
+	stamp, err := c.readWithRetry(ctx)
+	switch {
+	case errors.Is(err, errSiteUnreachable):
+		return fmt.Errorf("%s "+openingUnreachable+", on %d attempt(s): %v."+
+			"\n\tThis is not a claim that the site is behind: the check could not read it, and not"+
+			"\n\tknowing is not agreeing, which is why it is red rather than skipped. Look at the"+
+			"\n\tsite itself first."+
+			"\n\tIf the address moved, the repair is one line: siteStampURL in"+
+			"\n\tcmd/peart/sitestampcheck.go, which this check reads from the tree and nowhere else",
+			c.where, c.attempts, err)
+	case errors.Is(err, errSiteUnreadable):
+		return fmt.Errorf("%s "+openingUnreadable+": %v."+
+			"\n\tExpected once, on the first run after the stamp landed in the tree: a site published"+
+			"\n\tbefore it has no /version.json at all, and that first red is the signal to publish"+
+			"\n\trather than a defect to repair."+
+			"\n\tRepublish the site by hand from the release tag, the step written in"+
+			"\n\thandbook/releases/index.md. If the file is there and this still fires, the site was"+
+			"\n\tbuilt by something other than `make docs`",
+			c.where, err)
+	case err != nil:
+		return err
+	}
+	if stamp.Release != c.release {
+		return fmt.Errorf(openingBehind+" %q and the latest release is %q."+
+			"\n\tThe site is published by hand, from the release tag, and nothing republishes it on"+
+			"\n\ta release: that decision is why this check exists, because automating it would keep"+
+			"\n\ta publishing token in reach of third-party code on every release."+
+			"\n\tRepublish the site from the release tag and this goes green on its own. The step is"+
+			"\n\twritten in handbook/releases/index.md."+
+			"\n\tThe site reports describe=%q commit=%q built=%q",
+			stamp.Release, c.release, stamp.Describe, stamp.Commit, stamp.Built)
+	}
+	// Discarded like every other check's green line: out is the process's own stdout, and a check
+	// that aborted because its verdict would not print has nowhere left to report that.
+	_, _ = fmt.Fprintf(out, "site-stamp-check: the published site documents %q, which is the latest release;"+
+		" it was built from commit %q at %q\n", stamp.Release, stamp.Commit, stamp.Built)
+	return nil
+}
+
+// readWithRetry asks the site up to attempts times, retrying only what can be transient.
+//
+// An unreadable answer returns on the first try: a 404 or a body that is not the stamp is the same
+// on the second attempt, and spending the wait on it delays the red without changing it.
+func (c siteStampCheck) readWithRetry(ctx context.Context) (siteStamp, error) {
+	var stamp siteStamp
+	var err error
+	for attempt := 1; attempt <= c.attempts; attempt++ {
+		stamp, err = c.read(ctx)
+		if err == nil {
+			return stamp, nil
+		}
+		if !errors.Is(err, errSiteUnreachable) {
+			return siteStamp{}, err
+		}
+		if attempt == c.attempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return siteStamp{}, fmt.Errorf("%w: %q", errSiteUnreachable, ctx.Err().Error())
+		case <-time.After(c.wait):
+		}
+	}
+	return siteStamp{}, err
+}
+
+// fetchSiteStamp reads the stamp over HTTP and classifies every way that can fail.
+//
+// The split between the two classes is by who owns the outcome. A transport error and a 5xx are the
+// site failing to answer, and both can pass; any other non-200, and a body that will not decode
+// into the stamp, are answers the site stands behind.
+func fetchSiteStamp(ctx context.Context, client *http.Client, address string) (siteStamp, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return siteStamp{}, fmt.Errorf("%w: the address will not build a request: %q",
+			errSiteUnreadable, err.Error())
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return siteStamp{}, fmt.Errorf("%w: %q", errSiteUnreachable, err.Error())
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return siteStamp{}, fmt.Errorf("%w: HTTP %q", errSiteUnreachable, resp.Status)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return siteStamp{}, fmt.Errorf("%w: HTTP %q", errSiteUnreadable, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, siteStampBodyLimit))
+	if err != nil {
+		return siteStamp{}, fmt.Errorf("%w: the body stopped arriving: %q", errSiteUnreachable, err.Error())
+	}
+	var stamp siteStamp
+	if err := json.Unmarshal(body, &stamp); err != nil {
+		return siteStamp{}, fmt.Errorf("%w: the body is not the JSON object this check reads: %q",
+			errSiteUnreadable, err.Error())
+	}
+	if err := stamp.validate(); err != nil {
+		return siteStamp{}, fmt.Errorf("%w: %v", errSiteUnreadable, err)
+	}
+	return stamp, nil
+}
+
+// requireTransportIntegrity refuses an address whose answer could be forged in transit.
+//
+// This check carries no credential, so the only thing standing between it and a forged agreement is
+// the transport: over plaintext, anything on the path can answer with the tag the check wants to
+// see and turn a verification into a rubber stamp. https is required, and plain http is allowed
+// only against a loopback address, which is what the cases that measure the three refusals use.
+func requireTransportIntegrity(address string) error {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return fmt.Errorf("the address will not parse: %q", err.Error())
+	}
+	switch parsed.Scheme {
+	case "https":
+		return nil
+	case "http":
+		host := parsed.Hostname()
+		if host == "localhost" {
+			return nil
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil
+		}
+		return fmt.Errorf("plain http to %q is refused: this check holds no credential, so a forged"+
+			" answer on the path would make it agree. Use https, or a loopback address in a test", host)
+	default:
+		return fmt.Errorf("the scheme %q is not one this check reads; it speaks https", parsed.Scheme)
+	}
+}
+
+// cmdSiteStampCheck parses the site-stamp-check subcommand's flags and compares the published
+// documentation site's stamp with the release passed in.
+//
+// `make site-stamp-check` calls this, and the scheduled workflow calls that target. The latest
+// release arrives as a flag rather than being read from the GitHub API here, for one reason that
+// decides the design: the comparison has to be runnable against a controlled release and a
+// controlled site, and a check that asked GitHub itself could only be exercised against the real
+// repository's real releases.
+func cmdSiteStampCheck(args []string) int {
+	fs := flag.NewFlagSet("site-stamp-check", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	address := fs.String("url", siteStampURL, "the published site's stamp")
+	release := fs.String("release", "", "the latest published release the site should document")
+	timeout := fs.Duration("timeout", 15*time.Second, "deadline for one attempt at reading the stamp")
+	wait := fs.Duration("retry-wait", 5*time.Second, "how long to wait before the single retry")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if err := requireTransportIntegrity(*address); err != nil {
+		fmt.Fprintf(os.Stderr, "site-stamp-check: %v\n", err)
+		return 1
+	}
+	client := &http.Client{Timeout: *timeout}
+	check := siteStampCheck{
+		read: func(ctx context.Context) (siteStamp, error) {
+			return fetchSiteStamp(ctx, client, *address)
+		},
+		where:    *address,
+		release:  *release,
+		attempts: siteStampAttempts,
+		wait:     *wait,
+	}
+	if err := check.run(context.Background(), os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "site-stamp-check: %v\n", err)
+		return 1
+	}
+	return 0
+}

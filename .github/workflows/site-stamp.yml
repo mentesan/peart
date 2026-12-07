@@ -1,0 +1,73 @@
+name: site-stamp
+
+# The published documentation site documents the latest release, checked daily.
+#
+# This is the other half of a decision rather than a gate of its own. The site is published by
+# hand, with wrangler, and it stays that way: automating it would keep a publishing token in reach
+# of third-party action code on every release, which is the risk this tree spent a month reducing
+# by pinning every action to a commit and refusing the credential actions/checkout leaves behind. A
+# manual publication will fall behind at some point, so the lag is not prevented, it is detected,
+# and this is what detects it.
+#
+# It needs no secret and asks for none. `permissions: contents: read` is the whole grant, and the
+# only token in the file is `github.token`, the one GitHub mints for the run: on a public repository
+# that is enough to list releases, and it cannot write anything here. The site's own stamp is a
+# public file read over HTTPS.
+#
+# The first scheduled workflow in this tree, which brings two obligations the other four never had.
+# The ceiling, because every job here declares `timeout-minutes` and the job-ceiling-guard refuses
+# one that does not. And a written reason for the hour, below, because a schedule without one
+# becomes folklore nobody dares move.
+#
+# What it depends on lives outside this repository: a domain and a file on it. The day the address
+# moves, this goes red saying the site did not answer, which is the right red for the wrong reason,
+# and the repair is one line -- siteStampURL in cmd/peart/sitestampcheck.go. The check's own message
+# says so, so whoever reads the red does not have to know it in advance.
+#
+# One step, one `make`. The comparison is a program of this tree with its own cases, not shell in
+# this file: CLAUDE.md's parity rule, and here it is also what makes the three reds measurable, so
+# `make site-stamp-check SITE_RELEASE=... SITE_STAMP_URL=...` reproduces any of them on a laptop.
+
+on:
+  schedule:
+    # 06:17 UTC daily, which is 03:17 in Brazil: a red is waiting when the day starts rather than
+    # arriving in the middle of it. Seventeen past and not on the hour because GitHub delays
+    # scheduled runs that land on the hour under load, and an hour-long delay on a daily check is
+    # harmless but makes the time it reports meaningless.
+    #
+    # Daily and not weekly: the window between a release and noticing the site is behind is then at
+    # most a day. Daily also means a transient red would arrive daily, which is what the single
+    # retry inside the check is for.
+    - cron: '17 6 * * *'
+  # So the first run does not have to wait for the schedule, and so that whoever republishes the
+  # site by hand can ask immediately whether it took.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stamp:
+    name: The published site documents the latest release
+    runs-on: ubuntu-latest
+    # Generous for one HTTP read and one API call, and the arithmetic says why it is not tighter:
+    # the Go toolchain install and `go run ./cmd/peart` compiling the binary are the whole cost, and
+    # the check itself can spend at most two 15s attempts plus the 5s between them. Nothing in the
+    # steps declares a deadline of its own, so the sum the job-ceiling-guard measures is zero.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes, fetches or pulls, and the token this would leave in .git/config is
+          # a credential no step reads.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      # gh reads GH_TOKEN. This is the run's own default token, not a repository secret: it is what
+      # `permissions: contents: read` above grants, which on a public repository is enough to list
+      # releases and is not enough to change anything.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: make site-stamp-check

@@ -50,8 +50,13 @@ const (
 	kindUnset commandKind = iota
 	// kindOperating is a command someone runs against a PEART installation.
 	kindOperating
-	// kindChecking reads the source tree rather than an installation, and is invoked by a Makefile
+	// kindChecking checks this repository rather than an installation, and is invoked by a Makefile
 	// target rather than by a person.
+	//
+	// "This repository" and not "the source tree": site-stamp-check reads a file the published
+	// documentation site serves, which is an artefact of this repository that does not live in it.
+	// It is still this kind, because what decides the kind is who runs it and what it is for, and
+	// nothing an installation does reaches any of these.
 	kindChecking
 )
 
@@ -153,6 +158,10 @@ var commands = []command{
 		kindChecking, cmdJSSyntax,
 	},
 	{"sbom-merge-frontend", "Fold the vendored front-end into the CycloneDX SBOM", kindChecking, cmdSbomMergeFrontend},
+	{
+		"site-stamp-check", "Check the published documentation site documents the latest release",
+		kindChecking, cmdSiteStampCheck,
+	},
 }
 
 func main() {

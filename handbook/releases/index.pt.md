@@ -11,6 +11,15 @@ com o cosign. A imagem é assinada pelo digest do conteúdo, não por uma tag qu
 Tudo que você precisa para verificar um download está em
 [Verificar a instalação](../installation/verifying.md).
 
+Um passo do release não é automatizado, de propósito: **este site de documentação é republicado à
+mão, a partir da tag do release.** Automatizar guardaria uma credencial de publicação ao alcance de
+código de terceiro a cada release, risco maior que um site atrasado. A defasagem, então, é detectada
+e não prevenida. Toda página deste site carrega no rodapé o ponto da história de que foi construída,
+e os mesmos valores são servidos de forma legível por máquina em `/version.json`; uma
+verificação agendada no repositório lê esse arquivo todo dia e reprova quando ele não nomeia o
+último release. Se o rodapé abaixo mostrar algo diferente do release que você instalou, este site
+está à frente ou atrás da sua cópia, e o repositório já sabe.
+
 ## Versionamento
 
 O PEART segue versionamento semântico: o número maior muda numa mudança incompatível, o menor num recurso

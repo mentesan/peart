@@ -2283,6 +2283,38 @@ docs: $(DOCS_STAMP) ## Build the handbook (--strict), stamped from git with the 
 docs-serve: $(DOCS_STAMP) ## Live preview of the handbook at http://127.0.0.1:8000
 	@$(DOCS_VENV)/bin/mkdocs serve
 
+# The other half of a decision, and not a gate. The documentation site is published by hand, which
+# is deliberate: automating it would keep a publishing token in reach of third-party action code on
+# every release, which is the risk this tree spent a month reducing. The lag is therefore not
+# prevented, it is detected, and this is what detects it.
+#
+# Outside `check` on purpose, and it could not be inside it: this target reads a host on the
+# internet, so a gate that included it would fail on a laptop with no network and would make the
+# tree's own verdict depend on somebody else's uptime. It runs from the scheduled workflow, and from
+# here by hand.
+#
+# SITE_RELEASE skips the gh call, which is what makes the whole target runnable against a controlled
+# release: `make site-stamp-check SITE_RELEASE=v1.0.0 SITE_STAMP_URL=http://127.0.0.1:8099/version.json`
+# is how the three refusals were measured. Left empty, gh answers, and gh is asked rather than a
+# literal repository name written here because a literal is one more thing to update on a rename;
+# it resolves the repository from the checkout's own remote.
+.PHONY: site-stamp-check
+site-stamp-check: ## Check the published documentation site documents the latest release
+	@set -e; \
+	release='$(SITE_RELEASE)'; \
+	if [ -z "$$release" ]; then \
+		command -v gh >/dev/null 2>&1 || { \
+			echo "site-stamp-check needs the GitHub CLI to ask which release is the latest, and this"; \
+			echo "machine has none on PATH. Install gh (macOS: brew install gh; Debian/Ubuntu: see"; \
+			echo "cli.github.com), or pass the release yourself with SITE_RELEASE=vX.Y.Z, which is also"; \
+			echo "how this target is run against a controlled release."; \
+			exit 1; \
+		}; \
+		release=$$(gh release view --json tagName --jq .tagName); \
+	fi; \
+	$(GO) run ./cmd/peart site-stamp-check -release "$$release" \
+		$(if $(SITE_STAMP_URL),-url '$(SITE_STAMP_URL)',)
+
 # Every file guards-selftest plants, in one list. It clears these before the run and removes them
 # after it, and the list exists once because two copies of it would drift (task
 # THE-GATE-REPAIRS-WHAT-IT-DEPENDS-ON).
