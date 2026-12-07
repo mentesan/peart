@@ -18,12 +18,22 @@ name: docs
 # everything here except the Markdown, because its paths-ignore does not name any of them -- so a
 # change to mkdocs.yml or to this workflow runs both, which is correct: both have something to say
 # about it.
+#
+# Two of them are the whole directory and not an extension, and that is the point: mkdocs reads
+# handbook/ as docs_dir and handbook_theme/ as the theme's custom_dir, so every file under either one
+# decides what the site is, whatever its extension. Before this, '**/*.md' covered the pages and
+# nothing covered the stylesheet, the logo or the template -- a commit touching only
+# handbook_theme/main.html fired no gate at all, and `make check` does not build the site, so the
+# break would have surfaced during a manual publish. Listing the directory means the next file born
+# in it counts without anyone remembering to add a line here.
 
 on:
   push:
     branches: [main]
     paths:
       - '**/*.md'
+      - 'handbook/**'
+      - 'handbook_theme/**'
       - 'mkdocs.yml'
       - 'requirements-docs.txt'
       - 'tools/handbook_check.py'
@@ -32,6 +42,8 @@ on:
   pull_request:
     paths:
       - '**/*.md'
+      - 'handbook/**'
+      - 'handbook_theme/**'
       - 'mkdocs.yml'
       - 'requirements-docs.txt'
       - 'tools/handbook_check.py'
