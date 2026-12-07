@@ -3,6 +3,10 @@
 **Pentest Execution And Reporting Tool.** Ferramenta de execução e relatório de pentest para
 consultorias de segurança, auto-hospedada e open source.
 
+**Documentação de uso: [peart.minima.net.br](https://peart.minima.net.br/).** É o handbook do PEART,
+de instalação e configuração a operação, uso diário e segurança, em inglês na raiz e em português em
+[peart.minima.net.br/pt/](https://peart.minima.net.br/pt/). A fonte dele é `handbook/`.
+
 > **Estado do projeto: implementação completa, ainda sem release publicado.** A arquitetura, o
 > modelo de dados, os contratos de API e a política de segurança estão definidos e versionados
 > neste repositório. Consulte `docs/` antes de contribuir com código.
@@ -190,6 +194,10 @@ Para relatar uma vulnerabilidade, veja `SECURITY.md`. Relatos não são discutid
 antes da correção.
 
 ## Documentação
+
+A tabela abaixo é a documentação de engenharia deste repositório: contratos, invariantes e decisões.
+A documentação de uso não está aqui, é o handbook publicado em
+[peart.minima.net.br](https://peart.minima.net.br/).
 
 | Documento | Conteúdo |
 |---|---|

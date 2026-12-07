@@ -6,7 +6,12 @@
 
 site_name: PEART
 site_description: Pentest execution and reporting, self-hosted and offline.
-# site_url: https://peart.minima.net.br   # set when the domain is decided
+# The address the handbook is served from, and not decoration: mkdocs derives every page's
+# <link rel="canonical"> and the absolute <loc> of sitemap.xml from it. Measured with it
+# commented out: the sitemap's entries read '<loc>None./</loc>' and the i18n plugin's hreflang
+# alternates read href="None" and href="Nonept/", so the two-language site announced no
+# canonical page and offered an indexer no usable base at all.
+site_url: https://peart.minima.net.br/
 repo_url: https://github.com/mentesan/peart
 docs_dir: handbook
 
