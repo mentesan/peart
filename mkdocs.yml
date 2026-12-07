@@ -53,6 +53,10 @@ copyright: "PEART — AGPL-3.0. Catalog content under its own licenses (see Lice
 
 theme:
   name: material
+  # The handbook's own template directory, in Material's custom_dir sense. Named for what it
+  # overrides rather than 'overrides', which says nothing in a tree that already has web/, handbook/
+  # and locales/. One file lives there, and its comment says why.
+  custom_dir: handbook_theme
   language: en
   logo: assets/logo.svg
   favicon: assets/logo.svg
@@ -74,6 +78,23 @@ theme:
     - navigation.top
     - content.code.copy
     - search.suggest
+
+# The build stamp the footer renders, and the only reason this block exists. The values are read
+# from the environment and never written here: a version literal in this file would be a second
+# place for the truth to live, and the written one is always the one that goes stale. `make docs`
+# puts them there, from git, in the same shell block that writes site/version.json, so the page a
+# human reads and the JSON a machine reads cannot disagree.
+#
+# The defaults say which path produced the build rather than guessing a version, and the two markers
+# are deliberately different words. 'unstamped' means mkdocs ran without `make docs` -- a build by
+# hand, or `mkdocs serve` -- so no stamp was computed at all. 'unreleased' is what `make docs` itself
+# writes when git names no release at HEAD, and it only ever reaches a page through the environment.
+# Neither is empty and neither is the string 'None', which is what an !ENV without a default would
+# render.
+extra:
+  peart_site_describe: !ENV [PEART_SITE_DESCRIBE, "unstamped"]
+  peart_site_commit_short: !ENV [PEART_SITE_COMMIT_SHORT, "unstamped"]
+  peart_site_built_date: !ENV [PEART_SITE_BUILT_DATE, "unstamped"]
 
 extra_css:
   - assets/brand.css

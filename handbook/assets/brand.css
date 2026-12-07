@@ -16,3 +16,24 @@
   --md-primary-fg-color--dark:  #08313a;
   --md-accent-fg-color:         #3fb9c4;
 }
+
+/* The build stamp under the footer: which point of the history this site describes.
+   Coloured from the theme's own footer variables so it reads as the footer's last line in both
+   schemes without a second palette to keep in step, and kept quiet on purpose: it is provenance a
+   reader goes looking for, not navigation competing for attention. */
+
+.peart-site-stamp {
+  background-color: var(--md-footer-bg-color--dark);
+  color: var(--md-footer-fg-color--lighter);
+  font-size: 0.64rem;
+  padding: 0.35rem 0.8rem 0.7rem;
+  text-align: center;
+}
+
+/* Each token stays whole: a commit or a version broken across two lines is read as two things. */
+.peart-site-stamp code {
+  background-color: transparent;
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+}

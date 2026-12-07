@@ -2235,13 +2235,48 @@ endif
 	@$(DOCS_VENV)/bin/pip install --quiet --disable-pip-version-check -r requirements-docs.txt
 	@touch $@
 
-# Two steps, and the split is where the work belongs rather than where it started. The build is
+# Three steps, and the split is where the work belongs rather than where it started. The build is
 # what checks links and anchors: mkdocs.yml raises validation.links and --strict turns each into a
 # failure, so the slug is judged by whoever generates it. handbook_check.py is left with the two
 # things mkdocs has no opinion about, both languages of every page and the same sections in each.
+# The stamp is the third, and it is why the recipe is one shell block.
+#
+# The site has to say which point of the history it describes, because publication is manual by
+# decision and so the lag is not prevented, it is detected -- and nothing can detect it while the
+# page says nothing about itself. Every value comes from git at build time. None is written here, in
+# mkdocs.yml or on a page: a version literal is a second place for the truth to live, and the
+# written one is always the one that goes stale.
+#
+# A build that cannot name a release does not invent one, and 'nearest reachable tag' counts as
+# inventing. `git describe --tags --exact-match` fails both when no tag is reachable and when HEAD
+# is past one, and either way release reads 'unreleased' rather than v1.0.0, because a site claiming
+# to document v1.0.0 while describing ten commits past it hands the reader a confidence they should
+# not have. --dirty rides along for the case the exact match cannot see on its own: at a tag with
+# modified tracked files, the bare tag would be a claim about a commit this build does not match.
+#
+# That is not an edge case, it is the common one. docs.yml builds on pull_request and on push, where
+# actions/checkout fetches depth 1 and no tags, so git describe has nothing to describe with, and
+# the stamp has to stay green while saying so.
+#
+# One shell block on purpose: site/version.json and the footer stamp read the same four variables,
+# computed once, so the copy a machine reads and the copy a human reads cannot disagree. The JSON is
+# written after the build and never by mkdocs, because mkdocs empties the whole site directory
+# before writing it; the commit the JSON carries is full and the page's is the leading 12, from that
+# same value. Four values and no network, no new pip pin: git, date and printf.
 .PHONY: docs
-docs: $(DOCS_STAMP) ## Build the handbook (--strict: links and anchors) and check its two languages
-	@$(DOCS_VENV)/bin/mkdocs build --strict
+docs: $(DOCS_STAMP) ## Build the handbook (--strict), stamped from git with the state it documents
+	@set -e; \
+	release=$$(git describe --tags --exact-match --dirty 2>/dev/null || echo unreleased); \
+	describe=$$(git describe --tags --dirty 2>/dev/null || echo unreleased); \
+	commit=$$(git rev-parse HEAD 2>/dev/null || echo unknown); \
+	built=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
+	PEART_SITE_DESCRIBE="$$describe" \
+	PEART_SITE_COMMIT_SHORT="$$(printf '%.12s' "$$commit")" \
+	PEART_SITE_BUILT_DATE="$$(printf '%.10s' "$$built")" \
+		$(DOCS_VENV)/bin/mkdocs build --strict; \
+	printf '{\n  "release": "%s",\n  "describe": "%s",\n  "commit": "%s",\n  "built": "%s"\n}\n' \
+		"$$release" "$$describe" "$$commit" "$$built" >site/version.json; \
+	echo "docs: stamped site/version.json release=$$release describe=$$describe built=$$built"
 	@$(DOCS_VENV)/bin/python tools/handbook_check.py handbook
 
 .PHONY: docs-serve

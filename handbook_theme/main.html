@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{#-
+  The handbook's only theme override, and it exists for one thing: every built page says which point
+  of the history it describes.
+
+  Appended after the theme's own footer with super(), rather than by copying the theme's copyright
+  partial into this directory. A copy of theme markup is a second place for the footer to live, and
+  it goes stale in silence the day the pinned mkdocs-material moves; this stamp has nothing to say
+  about how the footer is built, so it does not take a copy of it hostage.
+
+  The three values come from config.extra, which mkdocs.yml fills from the environment and which
+  `make docs` fills from git. Nothing here is prose, and that is the point: the stamp is data, so the
+  English page and its /pt/ counterpart render the same characters from the same value, with nothing
+  to translate by hand and therefore nothing to translate wrongly. That costs a label naming what
+  each token is, and the trade is deliberate: a label is prose, prose on the /pt/ page has to be
+  translated, and a hand-translated stamp is the one thing this must not become. A version string, a
+  commit and a date read as themselves in both languages, and when the build names no release the
+  marker arrives inside the value rather than beside it.
+-#}
+{% block footer %}
+  {{ super() }}
+  <div class="peart-site-stamp">
+    <code>{{ config.extra.peart_site_describe }}</code> ·
+    <code>{{ config.extra.peart_site_commit_short }}</code> ·
+    <code>{{ config.extra.peart_site_built_date }}</code>
+  </div>
+{% endblock %}
