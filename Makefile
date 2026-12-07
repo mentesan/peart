@@ -97,12 +97,15 @@ clean: ## Remove build output
 # must not give. The repair is to look, not to switch the check off.
 WINDOW_BASE ?= refs/remotes/origin/main
 
-# One list, in three groups, and the groups are what the CI jobs run. The split is by what a runner
+# One list, split into groups, and the groups are what the CI jobs run. The split is by what a runner
 # has to install beyond the repository, which is the only thing that forced the CI to enumerate
 # targets by hand in the first place: check-go needs the Go toolchain plus golangci-lint and gitleaks,
 # check-vuln needs govulncheck, check-spec needs Python's openapi-spec-validator, check-render needs
-# pytest. check-render is its own group and not part of check-go for exactly that reason: check-go's
-# own help text says what it needs, and that sentence has to stay true.
+# pytest, check-docs needs the pinned mkdocs of .venv-docs and is the one group not yet in the list
+# below, for the reason written above it. check-render is its own group and not part
+# of check-go for exactly that reason: check-go's own help text says what it needs, and that sentence
+# has to stay true. The count is not written here: this comment said 'three groups' while four
+# existed, because a number in prose is a second place for the list to live.
 #
 # check is the concatenation of the groups plus the suite, so a target cannot be in the gate and
 # outside a group: there is nowhere else for it to be. ci-parity-guard, inside check-go, is the other
@@ -125,6 +128,29 @@ check-spec: spec ## The gate's share that needs Python's openapi-spec-validator
 
 .PHONY: check-render
 check-render: render-tests ## The gate's share that needs pytest, for the sidecar's own refusals
+
+# The third case of the family check-spec and check-render already established, and the one that had
+# no group: nothing in the gate builds the handbook, so `make check` is green on a tree whose site
+# does not build. With publication by hand, the first reader of that breakage is whoever is
+# publishing, in the `mkdocs build --strict` of the moment it is being published, after the merge.
+#
+# It invokes `docs` rather than restating it. The parity rule that forbids ci.yml from reimplementing
+# a target in shell is the same rule here: a copy checks less than the target and the drift does not
+# show.
+#
+# NOT in `check` yet, and the reason is measured rather than preferred: ci-parity-guard refuses a
+# group of `check` that no file under .github/workflows invokes as `make <group>`, and docs.yml runs
+# `make docs`. Putting this group in the gate therefore needs one token of docs.yml to change, which
+# the ticket that created the group put out of scope (THE-GATE-BUILDS-THE-HANDBOOK-IT-SHIPS). The
+# refusal, and the measurement that the one-token change turns it green on both halves of that guard,
+# are in that task's report. Until then this group is run by hand, by whoever touches documentation.
+#
+# What changes on the day it joins `check`, said here so it is not discovered then: a refusal from
+# the stamp's own recipe will fail the whole `make check`, not just a documentation command. That is
+# the intent and not a side effect -- the stamp is what lets the tree notice the site has fallen
+# behind, so a stamp that cannot be computed is a gate failure and never a note.
+.PHONY: check-docs
+check-docs: docs ## The gate's share that needs mkdocs, for the handbook the tree ships
 
 .PHONY: check
 check: check-go check-vuln check-spec check-render test ## Everything CI runs

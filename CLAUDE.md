@@ -322,12 +322,28 @@ morando só no `ci.yml`, e depois na direção oposta, com a `ci.yml` enumerando
 reimplementando seis em shell e deixando doze sem rodar em lugar nenhum.
 
 O mecanismo tem duas metades. **`check` é a concatenação de alvos de grupo**, não uma lista plana:
-`check: check-go check-vuln check-spec test`. A divisão é pelo que o runner precisa ter instalado além
-do repositório — `check-go` o toolchain Go mais `golangci-lint` e `gitleaks`, `check-vuln` o
-`govulncheck`, `check-spec` o `openapi-spec-validator`. Um alvo não consegue estar no portão e fora de
-um grupo porque não existe outro lugar onde ele caiba. **E a `ci-parity-guard` reprova** quando um
-grupo de que o `check` depende não é invocado como `make <grupo>` por nenhum arquivo sob
-`.github/workflows/`, então apagar um job não encolhe o portão em silêncio.
+`check: check-go check-vuln check-spec check-render test`. A divisão é pelo que o runner precisa ter
+instalado além do repositório: `check-go` o toolchain Go mais `golangci-lint` e `gitleaks`,
+`check-vuln` o `govulncheck`, `check-spec` o `openapi-spec-validator`, `check-render` o `pytest` do
+sidecar. Um alvo não consegue estar no portão e fora de um grupo porque não existe outro lugar onde
+ele caiba. **E a `ci-parity-guard` reprova** quando um grupo de que o `check` depende não é invocado
+como `make <grupo>` por nenhum arquivo sob `.github/workflows/`, então apagar um job não encolhe o
+portão em silêncio.
+
+Existe um quinto grupo, o `check-docs`, que invoca o alvo `docs` e é a parte que precisa do mkdocs
+fixado em `.venv-docs`. Ele **não está no `check`**, e a razão é medida e não preferida: o `docs.yml`
+roda `make docs`, de modo que pôr o grupo no portão faz a primeira metade da `ci-parity-guard`
+reprovar nomeando exatamente isso, "check depends on check-docs, and no file under
+.github/workflows runs make check-docs". A correção é um token no `docs.yml`, `make docs` virando
+`make check-docs`, aferido verde nas duas metades da guarda, e o arquivo está fora do escopo do
+ticket que criou o grupo. Custo medido do grupo, com o venv construído: 1,6 s, contra os 1175 s de uma
+rodada de `make check`, ou 0,14%; sem o venv, 10,9 s para criá-lo. Enquanto ele estiver fora, o
+handbook não tem leitura local de portão e `make check` fica verde numa árvore cujo site não
+constrói, o que foi medido assim: com uma chave Jinja não fechada no `handbook_theme/main.html`, o
+`check-go` passa inteiro e o `check-docs` reprova nomeando arquivo, linha e defeito. O dia em que ele
+entrar, uma recusa da receita do carimbo passa a reprovar o `make check` inteiro, e isso é o
+desejado: o carimbo é o que permite à árvore notar a defasagem do site, então carimbo que não se
+calcula é falha de portão e nunca nota.
 
 Consequências práticas, que é o que muda no dia a dia: acrescentar um check é acrescentar um alvo ao
 grupo certo, e nada na `ci.yml` precisa ser tocado, porque nenhum passo lá nomeia alvos individuais.
