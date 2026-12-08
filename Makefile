@@ -117,7 +117,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -3062,6 +3062,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red site-address-guard "different addresses are declared"; restore $$f; green site-address-guard; \
 	fi; \
 	verdict site-address-guard "one declarant moved to another address alone"; \
+	if ready subcommand-reach-guard; then \
+	f=cmd/peart/main.go; save $$f; \
+	mutate $$f 's|^var commands = \[\]command{|var commands = []command{\n\t{"zz-orphan-check", "Planted by guards-selftest", kindChecking, cmdConfig},|'; \
+	red subcommand-reach-guard "run nowhere"; restore $$f; green subcommand-reach-guard; \
+	fi; \
+	verdict subcommand-reach-guard "a checking subcommand no gate target invokes"; \
 	if ready cli-escape-guard; then \
 	f=cmd/peart/user.go; save $$f; \
 	mutate $$f 's|writeln(os.Stderr, userUsage)|fmt.Fprintln(os.Stderr, userUsage)|'; \
@@ -3101,6 +3107,15 @@ i18n-check: ## Report missing translation keys; blocks the merge for any locale 
 .PHONY: severity-rank-guard
 severity-rank-guard: ## The portal's client-side gravity table covers exactly the contract's severities
 	@$(GO) run ./cmd/peart severity-rank-check
+
+.PHONY: subcommand-reach-guard
+# The third link of the chain guard-list-guard and ci-parity-guard are the other two, and a program
+# rather than a recipe because the question is reach and not existence: it needs the Makefile as a
+# graph, walked transitively from `check`, plus the command table read by parsing Go. The graph walk
+# is ci-parity-check's own machinery, reused rather than written a second time -- a second walker
+# would drift from the first and nothing would compare them.
+subcommand-reach-guard: ## Every checking subcommand of the binary is invoked by a target the gate reaches
+	@$(GO) run ./cmd/peart subcommand-reach-check
 
 .PHONY: guard-list-guard
 guard-list-guard: ## Every -guard target check-go runs is named in CLAUDE.md's own guards section, and the reverse

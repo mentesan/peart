@@ -166,6 +166,10 @@ var commands = []command{
 		"site-address-check", "Check every file that declares the documentation site's address agrees",
 		kindChecking, cmdSiteAddressCheck,
 	},
+	{
+		"subcommand-reach-check", "Check every checking subcommand is invoked by a target the gate reaches",
+		kindChecking, cmdSubcommandReachCheck,
+	},
 }
 
 func main() {

@@ -615,6 +615,31 @@ extraível mecanicamente de qualquer forma.
   regra inteira: alvo do `check-go` sem o sufixo é ferramenta ou checagem de outra natureza e não
   entra nesta aferição. `fmt-check`, `vet` e `lint` são exemplos disso, não o conjunto; alguns dos sem
   sufixo têm linha própria nesta seção de qualquer forma, como `line-length` e `js-syntax`.
+- `subcommand-reach-guard`: todo subcomando que a tabela de comandos declara com `kindChecking` é
+  invocado por algum alvo **alcançável a partir do `check`**, salvo o que estiver declarado em
+  `.subcommand-reach-exceptions` com a razão ao lado. É o terceiro elo de uma corrente que tinha dois:
+  a `guard-list-guard` afere alvo contra documento, a `ci-parity-guard` afere grupo contra workflow, e
+  nada afirmava que um subcomando de checagem roda em lugar nenhum. Sem ela, um `*-check` novo pode
+  existir, estar na tabela, ter teste próprio e não rodar, com tudo verde; guarda que não roda é pior
+  que guarda inexistente, porque a lista diz que ela existe. Quase aconteceu: o `site-address-check`
+  entrou no `check-go` à mão, e esquecer aquela linha teria deixado a guarda parada sem um sinal.
+  A pergunta é alcance e nunca "existe um alvo que o chame", porque alvo que nada invoca é o mesmo
+  buraco uma camada acima: ela caminha o grafo do `Makefile` transitivamente desde o `check`, com a
+  maquinaria do `ci-parity-check` reusada em vez de uma segunda caminhada que divergiria da primeira
+  sem nada comparando as duas. A tabela é lida por parse de Go e não por varredura, pela razão que a
+  `weasyprint-floor-guard` escreve: entrada comentada deixa o texto no arquivo e tira a declaração, e
+  só uma das duas leituras percebe. O nome do subcomando é o que conta e nunca a forma da invocação,
+  que aparece com `-list`, `-json` e `-0` em alvos diferentes. A exceção é declaração e não supressão,
+  na forma da `.go-install-pin-exceptions`: razão obrigatória, linha que não casa com nenhum
+  subcomando reprova, e linha que nomeia subcomando que o portão já alcança reprova também, de modo
+  que declaração gasta não sobrevive à razão dela. São duas no primeiro dia, e a segunda a própria
+  guarda achou na primeira execução, contra um censo de ticket que previa uma: o `site-stamp-check`,
+  que lê um host na internet, e o `sbom-merge-frontend`, que é caminho de release e exigiria o
+  `cyclonedx-gomod` em toda máquina que lê o portão. O limite dela está escrito no código: invocação
+  dentro de comentário de shell numa linha de receita seria lida como invocação. Comentário de
+  Makefile na coluna zero já está fora de alcance, e a árvore tem um desses citando
+  `./cmd/peart portal-fieldcheck`, que é exatamente o falso positivo que uma varredura de texto
+  marcaria.
 
 **Conteúdo do banco a caminho de um terminal.**
 

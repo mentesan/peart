@@ -1,0 +1,11 @@
+# Checking subcommands of this binary that run nowhere `make check` reaches, one per line, two
+# tab-separated fields: the subcommand as the command table declares it, and the reason it cannot be
+# in the gate.
+#
+# This file is a declaration and not a suppression, so the reason is required and the list only
+# shrinks: a line naming a subcommand the table no longer carries fails the guard, and so does one
+# naming a subcommand some reachable target invokes now. The second half is the ratchet
+# .line-length-allow does not have, and it is what keeps a spent declaration from outliving the
+# reason for it (task EVERY-CHECK-THE-BINARY-CARRIES-RUNS-SOMEWHERE).
+site-stamp-check	It reads a host on the internet, so a gate including it would fail on a laptop with no network and would make this tree's own verdict depend on somebody else's uptime. It runs from the scheduled workflow, and by hand; the reasoning is in the site-stamp-check target's own comment.
+sbom-merge-frontend	It is the release path and not the gate: `make sbom` writes the document published with a release, and it needs cyclonedx-gomod on PATH. The gate's groups are split by what a runner has to install beyond the repository, so putting this in `check` would demand that generator on every machine that reads the gate, to judge an artefact the tree does not build. Found by this guard on its first run, against a ticket whose census predicted site-stamp-check alone.
