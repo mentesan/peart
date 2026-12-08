@@ -220,6 +220,24 @@ Mutação que reprova por timeout genérico é meia prova: no dia em que o defei
 lê "contexto expirou" e não sabe o que quebrou. Onde a reprovação vier por timeout, separe a espera
 em asserções menores até que a falha nomeie o que divergiu.
 
+**A asserção sobre a mensagem nomeia o que o defeito produz, nunca onde ele está.** O corolário é
+sobre a asserção e não sobre a mutação, e vale para toda forma de verificação que case texto de
+recusa: agulha com número de linha, deslocamento de byte ou índice afirma propriedade do fixture, e
+não da coisa verificada. No dia em que uma edição acima daquele ponto mover a linha, a verificação
+reprova nomeando defeito que não existe, que é a leitura mais cara que ela produz gasta numa mudança
+que não mexeu no comportamento. A medição desta árvore: das 85 agulhas do `guards-selftest`, uma
+nomeava posição, o caso da capa com `README.md:37`, e foi o único caso que já quebrou aqui, duas
+vezes, as duas por commit só de markdown. Nomear o arquivo sem o número é diferente e fica: caminho é
+estável sob edição acima dele, e às vezes é o próprio arquivo que a recusa está sendo julgada por
+nomear.
+
+**Várias agulhas se conjugam, nunca se alternam.** Quando a asserção precisa de mais de uma frase,
+todas têm de aparecer. Sob disjunção, acrescentar uma agulha a uma asserção que já valia só poderia
+enfraquecê-la, e ninguém que lê duas frases numa asserção espera isso. Precisar de uma de duas
+formulações é sinal de que a agulha certa é a frase que as duas compartilham. E asserção sem agulha
+nenhuma reprova, em vez de passar: laço sobre nada aceita qualquer recusa, o que prova que a coisa
+sabe falhar, nunca que ela falha pelo motivo certo.
+
 ## Defeito de corrida exige repetição, não uma rodada
 
 Uma rodada verde com a mutação plantada não prova nada quando o defeito é uma corrida: o teste pode

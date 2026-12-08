@@ -2464,6 +2464,30 @@ SELFTEST_ARTEFACTS := \
 	zz-guards-selftest-binary \
 	web/vendor/zz-guards-selftest.js
 
+# A case's needle names what the defect makes the guard SAY, never where the defect sits.
+#
+# `red` takes a target and then one or more needles, and every one of them has to appear in the
+# refusal: a conjunction, deliberately, because the alternative loosens the case. Under a disjunction
+# a case with two needles passes on either, so adding a needle to an assertion that already held
+# could only ever weaken it, and nobody reading `red g "a" "b"` would expect that. A case that wants
+# one of two phrasings says so by naming the phrase they share. A case naming no needle at all is a
+# failure and not a pass, for the same reason: `for needle in "$@"` over nothing would otherwise
+# accept any refusal whatsoever, which is a guard proved to fail rather than a guard proved to fail
+# at the right thing.
+#
+# The rule about position is task THE-NEEDLE-NAMES-THE-DEFECT-NOT-THE-LINE, and the census that
+# produced it found exactly one offender in 85 needles: "README.md:37", on the front-page case of
+# handbook-methodology-guard. A needle carrying a line number asserts a property of the fixture and
+# not of the guard, so a line inserted anywhere above the anchor the case greps turns that case into
+# a BROKEN that names a defect this tree does not have -- the most expensive reading the target
+# produces, spent on an edit that changed nothing. It is not hypothetical here: that same case broke
+# twice already, both times on a markdown-only commit moving the line the needle named.
+#
+# Eight needles name a file with no number, and they stay. A path is stable under an edit above it,
+# and for several of those cases the file is the whole of what the refusal is being judged on: a
+# portal-guard refusal has to name api/portal-write-allowlist.txt or it is talking about something
+# else.
+
 .PHONY: guards-selftest
 guards-selftest: ## Prove every textual guard can fail: mutate, expect red, restore, expect green (mutates the tree, run by hand)
 	@set -u; \
@@ -2499,10 +2523,16 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		return 1; \
 	}; \
 	red() { \
-		out=$$($(MAKE) --no-print-directory -s $$1 2>&1); \
-		if [ $$? -eq 0 ]; then red_ok=no; red_why='the mutation did not fail it'; \
-		elif ! printf '%s' "$$out" | grep -qF "$$2"; then red_ok=no; red_why="it failed without saying \"$$2\""; \
-		else red_ok=yes; red_why=''; fi; \
+		target=$$1; shift; \
+		if [ $$# -eq 0 ]; then red_ok=no; red_why='the case named no needle at all'; return; fi; \
+		out=$$($(MAKE) --no-print-directory -s $$target 2>&1); \
+		if [ $$? -eq 0 ]; then red_ok=no; red_why='the mutation did not fail it'; return; fi; \
+		for needle in "$$@"; do \
+			if ! printf '%s' "$$out" | grep -qF "$$needle"; then \
+				red_ok=no; red_why="it failed without saying \"$$needle\""; return; \
+			fi; \
+		done; \
+		red_ok=yes; red_why=''; \
 	}; \
 	steady() { \
 		if $(MAKE) --no-print-directory -s $$1 >/dev/null 2>&1; then steady_ok=yes; steady_why=''; \
@@ -2814,7 +2844,10 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	if ready handbook-methodology-guard; then \
 		f=README.md; save $$f; \
 		mutate $$f 's|^- Engagements with |- Engagements that adopt one or more methodology frameworks, with |'; \
-		red handbook-methodology-guard "README.md:37"; restore $$f; green handbook-methodology-guard; \
+		red handbook-methodology-guard "README.md" \
+			"(methodology and framework fused into one term)" \
+			"(more than one methodology adopted)"; \
+		restore $$f; green handbook-methodology-guard; \
 	fi; \
 	verdict handbook-methodology-guard "the front page saying what the handbook stopped saying"; \
 	if ready handbook-methodology-guard; then \

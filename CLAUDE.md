@@ -987,13 +987,27 @@ guarda correta e verde: o anchor português do `sed` deixou de existir num READM
 distingue as duas leituras é o texto da recusa, e é por isso que ele diz qual metade falhou.
 
 Workflow próprio e não job na `ci.yml` porque aquele arquivo declara `paths-ignore: '**/*.md'`, que
-salta o workflow inteiro quando todo arquivo mudado é markdown. Onze dos 88 casos plantam o defeito
+salta o workflow inteiro quando todo arquivo mudado é markdown. Doze dos 89 casos plantam o defeito
 em markdown, e o único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de
-markdown movendo a linha que a agulha nomeia. A frequência saiu da medição e não de preferência: 475s
-para os 88 casos na máquina local, e, na primeira execução, 5m06s de job medidos no runner, 228s
-deles de alvo, com 88 de 88 e 0 pulados; a alternativa de agendamento provaria 87 de
-88, porque gatilho agendado não carrega range de commit, o `WINDOW_BASE` chega vazio e o `make
-secrets` recusa em vez de varrer nada.
+markdown movendo a linha que a agulha nomeava. A frequência saiu da medição e não de preferência:
+475s para os 88 casos que existiam na máquina local, e, na primeira execução, 5m06s de job medidos no
+runner, 228s deles de alvo, com 88 de 88 e 0 pulados; a alternativa de agendamento deixaria um caso
+sem prova, porque gatilho agendado não carrega range de commit, o `WINDOW_BASE` chega vazio e o `make
+secrets` recusa em vez de varrer nada. Os dois números de caso envelhecem por metades diferentes: o
+censo de markdown é do que a árvore tem hoje, e os 88 são o que aquelas duas rodadas de fato mediram,
+então eles divergem de propósito e não por desatualização.
+
+**A agulha de um caso nomeia o que o defeito faz a guarda dizer, nunca onde o defeito está**, e desde
+THE-NEEDLE-NAMES-THE-DEFECT-NOT-THE-LINE isso vale para todas. O censo que produziu a regra achou
+exatamente uma infratora em 85 agulhas, o `README.md:37` do caso da capa, e é esse o caso que quebrou
+duas vezes: agulha com número de linha afirma propriedade do fixture e não da guarda, de modo que uma
+linha inserida acima do anchor que o caso procura produz um `BROKEN` nomeando defeito que a árvore não
+tem, que é a leitura mais cara do alvo gasta numa edição que não mudou nada. As oito agulhas que
+nomeiam arquivo sem número ficam, porque caminho é estável sob edição acima dele e porque, em várias
+delas, o arquivo é o que a recusa está sendo julgada por nomear. O `red` passa a aceitar quantas
+agulhas o caso quiser, em conjunção e nunca em disjunção: sob disjunção, acrescentar agulha a uma
+asserção que já valia só poderia enfraquecê-la, e caso que não nomeia agulha nenhuma reprova, porque
+laço sobre nada aceitaria qualquer recusa.
 
 Caso que não rodou não prova guarda nenhuma, e desde A-SKIPPED-CASE-IS-NOT-A-PROVEN-GUARD isso é
 vermelho onde importa. O pulo acontece quando o preflight de uma guarda recusa, tipicamente porque a
