@@ -21,8 +21,9 @@ name: site-stamp
 #
 # What it depends on lives outside this repository: a domain and a file on it. The day the address
 # moves, this goes red saying the site did not answer, which is the right red for the wrong reason,
-# and the repair is one line -- siteStampURL in cmd/peart/sitestampcheck.go. The check's own message
-# says so, so whoever reads the red does not have to know it in advance.
+# and the repair is one line -- SITE_STAMP_URL in the Makefile, which is where the target below is
+# given the address, with site-address-guard naming every other file in the tree that declares it.
+# The check's own message says so, so whoever reads the red does not have to know it in advance.
 #
 # One step, one `make`. The comparison is a program of this tree with its own cases, not shell in
 # this file: CLAUDE.md's parity rule, and here it is also what makes the three reds measurable, so
