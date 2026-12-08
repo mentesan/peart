@@ -134,6 +134,13 @@ jobs:
         # because this workflow takes contents: read, the checkout keeps no credential, and no step
         # here runs git against a remote. The runner dies with its workspace.
         #
+        # SELFTEST_REQUIRE_ALL=1 because here a case that did not run is a failure. A skip happens
+        # when a case's preflight refuses, which on this runner means a tool it needs is missing, and
+        # without the flag that leaves a guard unproved under a green job: the same empty green this
+        # target exists to refuse one layer up. On the maintainer's machine the flag is absent and a
+        # skip stays a note, because gitleaks missing from somebody's PATH is not a defect of the
+        # tree. The refusal says which of the two findings it is, in its own words, so that a guard
+        # that stopped biting is never read as a setup problem.
         # WINDOW_BASE is the window the `secrets` case's target reads, said here rather than deduced
         # for the reason the `go` job's step gives: on a push to main refs/remotes/origin/main IS the
         # tip just pushed, so the default window is empty by construction. A base that does not
@@ -149,4 +156,4 @@ jobs:
           else
             base="$PUSH_BASE"
           fi
-          make guards-selftest WINDOW_BASE="$base"
+          make guards-selftest SELFTEST_REQUIRE_ALL=1 WINDOW_BASE="$base"

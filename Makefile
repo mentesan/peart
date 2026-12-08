@@ -2402,6 +2402,19 @@ site-stamp-check: ## Check the published documentation site documents the latest
 site-address-guard: ## Every file that declares the documentation site's address declares the same one
 	@git ls-files -z | $(GO) run ./cmd/peart site-address-check -0
 
+# SELFTEST_REQUIRE_ALL turns a case that did not run into a failure. Empty by default.
+#
+# The default is the maintainer's machine, where gitleaks or golangci-lint missing from PATH is not a
+# defect of this tree, and a skip printed with the preflight's own reason beside it is the honest
+# report. The CI job sets it, because there a skip means a guard went unproved while the job reported
+# green, which is the same empty green this target exists to refuse one layer up (task
+# A-SKIPPED-CASE-IS-NOT-A-PROVEN-GUARD).
+#
+# What the flag changes is what a skip MEANS, never what the target does: the same cases run in the
+# same order, plant the same defects and use the same vault either way. That is why it is a decision
+# of whoever invokes the target and not a default written here.
+SELFTEST_REQUIRE_ALL ?=
+
 # Every file guards-selftest plants, in one list. It clears these before the run and removes them
 # after it, and the list exists once because two copies of it would drift (task
 # THE-GATE-REPAIRS-WHAT-IT-DEPENDS-ON).
@@ -2462,7 +2475,8 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	fi; \
 	vault=$$(mktemp -d); \
 	saved=''; cases=0; ran=0; skipped=0; fails=0; \
-	state=run; skip_why=''; red_ok=no; red_why=''; green_ok=no; \
+	require='$(SELFTEST_REQUIRE_ALL)'; unproved=''; \
+	state=run; skip_why=''; skip_full=''; red_ok=no; red_why=''; green_ok=no; \
 	stash() { printf '%s' "$$1" | tr / _; }; \
 	cleanup() { \
 		for f in $(SELFTEST_ARTEFACTS); do rm -f "$$f"; done; \
@@ -2480,7 +2494,8 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	ready() { \
 		if out=$$($(MAKE) --no-print-directory -s $$1 2>&1); then state=run; return 0; fi; \
 		state=skip; \
-		skip_why=$$(printf '%s\n' "$$out" | grep -v '^[[:space:]]*$$' | head -1 | cut -c1-48); \
+		skip_full=$$(printf '%s\n' "$$out" | grep -v '^[[:space:]]*$$' | head -1); \
+		skip_why=$$(printf '%s' "$$skip_full" | cut -c1-48); \
 		return 1; \
 	}; \
 	red() { \
@@ -2496,11 +2511,19 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	green() { \
 		if $(MAKE) --no-print-directory -s $$1 >/dev/null 2>&1; then green_ok=yes; else green_ok=no; fi; \
 	}; \
+	note_skip() { \
+		skipped=$$((skipped+1)); \
+		unproved="$$unproved$$(printf '\n    %s (%s)\n      the preflight refused: %s' "$$1" "$$2" "$$skip_full")"; \
+		if [ -n "$$require" ]; then \
+			printf '  %-24s %-46s NOT PROVEN: it could not run here (%s)\n' "$$1" "$$2" "$$skip_why"; \
+		else \
+			printf '  %-24s %-46s skipped: cannot run here (%s)\n' "$$1" "$$2" "$$skip_why"; \
+		fi; \
+	}; \
 	verdict() { \
 		cases=$$((cases+1)); \
 		if [ "$$state" = skip ]; then \
-			skipped=$$((skipped+1)); \
-			printf '  %-24s %-46s skipped: cannot run here (%s)\n' "$$1" "$$2" "$$skip_why"; \
+			note_skip "$$1" "$$2"; \
 		elif [ "$$red_ok" = yes ] && [ "$$green_ok" = yes ]; then \
 			ran=$$((ran+1)); \
 			printf '  %-24s %-46s red under mutation, green after restore\n' "$$1" "$$2"; \
@@ -2513,8 +2536,7 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	verdict_scope() { \
 		cases=$$((cases+1)); \
 		if [ "$$state" = skip ]; then \
-			skipped=$$((skipped+1)); \
-			printf '  %-24s %-46s skipped: cannot run here (%s)\n' "$$1" "$$2" "$$skip_why"; \
+			note_skip "$$1" "$$2"; \
 		elif [ "$$steady_ok" = yes ] && [ "$$green_ok" = yes ]; then \
 			ran=$$((ran+1)); \
 			printf '  %-24s %-46s green under an out-of-scope mutation\n' "$$1" "$$2"; \
@@ -3090,17 +3112,32 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		echo "guards-selftest: the tree came back clean."; \
 	fi; \
 	echo "guards-selftest: $$cases cases -- $$ran ran, $$skipped skipped, $$fails did not behave."; \
+	rc=0; \
 	if [ "$$fails" -ne 0 ]; then \
 		echo "A guard that cannot fail is not a guard."; \
-		exit 1; \
+		rc=1; \
 	fi; \
 	if [ "$$ran" -eq 0 ]; then \
 		echo "Nothing was proved here: every case was skipped. A run that proves nothing is not a pass."; \
-		exit 1; \
+		rc=1; \
 	fi; \
 	if [ "$$skipped" -ne 0 ]; then \
-		echo "A case skipped forever is a case nobody proves: run this where the missing tools are."; \
-	fi
+		if [ -n "$$require" ]; then \
+			echo "SELFTEST_REQUIRE_ALL is set, so a case that did not run is a failure here:"; \
+			echo "$$skipped case(s) did not run, and the guard behind each was not proved."; \
+			printf '%s\n' "$$unproved"; \
+			echo "Read this apart from any BROKEN line above, because the two are different findings."; \
+			echo "BROKEN says a guard stopped refusing the defect it exists to catch, which is a defect"; \
+			echo "in this tree. A case that did not run says nothing whatever about its guard: what"; \
+			echo "refused is the preflight, and its own reason is printed beside each case. On a runner"; \
+			echo "that is the environment having changed. Install what the reason names, or decide the"; \
+			echo "case does not belong in the gate."; \
+			rc=1; \
+		else \
+			echo "A case skipped forever is a case nobody proves: run this where the missing tools are."; \
+		fi; \
+	fi; \
+	exit $$rc
 
 .PHONY: vendor-guard-baseline
 vendor-guard-baseline: ## Regenerate web/vendor/SHA256SUMS from the current tree (after a vendor version bump)

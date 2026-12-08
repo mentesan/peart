@@ -995,10 +995,19 @@ deles de alvo, com 88 de 88 e 0 pulados; a alternativa de agendamento provaria 8
 88, porque gatilho agendado não carrega range de commit, o `WINDOW_BASE` chega vazio e o `make
 secrets` recusa em vez de varrer nada.
 
-O limite fica dito porque o verde o esconde: caso pulado não reprova o alvo, só imprime aviso. Numa
-máquina sem a ferramenta que um caso exige, a rodada relata verde com nota, que é a forma pela qual o
-defeito de `ca9701c` sobreviveu um mês. Quem lê o vermelho deste job recebe o nome do caso e a razão;
-quem lê o verde precisa ler quantos casos rodaram.
+Caso que não rodou não prova guarda nenhuma, e desde A-SKIPPED-CASE-IS-NOT-A-PROVEN-GUARD isso é
+vermelho onde importa. O pulo acontece quando o preflight de uma guarda recusa, tipicamente porque a
+ferramenta não está na máquina. O `SELFTEST_REQUIRE_ALL` transforma pulo em falha, o job da CI o
+liga, e na máquina de quem opera ele fica desligado, porque `gitleaks` fora do PATH de alguém não é
+defeito desta árvore. Sem ele, um pulo deixava guarda sem prova com o alvo verde, que é a mesma
+forma de verde vazio que este alvo existe para recusar uma camada acima, e era a forma pela qual o
+defeito de `ca9701c` sobreviveu um mês.
+
+A recusa separa as duas leituras com palavras próprias, e essa separação é o desenho e não cortesia:
+`BROKEN` diz que uma guarda parou de recusar o defeito que existe para pegar, que é defeito da
+árvore, e `NOT PROVEN` diz que o caso não rodou, que não afirma nada sobre a guarda e num runner
+significa ambiente que mudou. Lidas como uma coisa só, o achado mais caro da árvore chega disfarçado
+de problema de setup.
 
 Desfazer a mutação é por cópia de arquivo (`cp` antes, `mv` depois), nunca por comando de descarte
 do git: mutação acontece em árvore suja, e `git checkout` ali já apagou trabalho não commitado neste
