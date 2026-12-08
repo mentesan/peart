@@ -2488,6 +2488,31 @@ SELFTEST_ARTEFACTS := \
 # portal-guard refusal has to name api/portal-write-allowlist.txt or it is talking about something
 # else.
 
+# One assertion per verdict, and the helpers enforce it rather than trusting whoever writes a case.
+#
+# `red` and `steady` write the state that `verdict` and `verdict_scope` read at the end of a case, so
+# a case calling either of them twice reports only the last call. That is not a style point: the
+# checkout-credential-guard case used to plant two defects in sequence under one verdict, and a
+# BROKEN from the first was overwritten by a pass from the second, so the case came out clean while
+# half of what it tested could not be reported. The target exists to stop a check from quietly
+# ceasing to bite, and one of its own cases was doing exactly that (task ONE-CASE-ONE-VERDICT). It
+# is now two cases, each with its own mutation, needle, green and verdict.
+#
+# `assert_once` is shared by `red` and `steady` rather than duplicated, and the counter it guards is
+# one counter and not one per helper, because a verdict reads one assertion: whichever helper writes
+# second has nothing to write into that anybody reads. For the same reason the refusal sets BOTH
+# red_ok and steady_ok: a case mixing the two would otherwise have the refusal written into the
+# variable its own verdict ignores, which is the silence this replaces.
+#
+# `ready` resets the counter, because it is the one call every case makes first, and it makes it
+# exactly once -- the `if ready <guard>; then` line IS the case opening. Resetting in `verdict`
+# instead would work until a case ended some other way.
+#
+# Measured on the tree this was written against: 85 `red` calls for 84 `verdict` calls, and the
+# difference was that one case. `steady` had no second caller anywhere, so its half of the rule is a
+# property with no offender rather than a repair; it is enforced anyway because the hole is the same
+# shape and finding out later costs a run that reports a clean case.
+
 .PHONY: guards-selftest
 guards-selftest: ## Prove every textual guard can fail: mutate, expect red, restore, expect green (mutates the tree, run by hand)
 	@set -u; \
@@ -2500,7 +2525,7 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	vault=$$(mktemp -d); \
 	saved=''; cases=0; ran=0; skipped=0; fails=0; \
 	require='$(SELFTEST_REQUIRE_ALL)'; unproved=''; \
-	state=run; skip_why=''; skip_full=''; red_ok=no; red_why=''; green_ok=no; \
+	state=run; skip_why=''; skip_full=''; red_ok=no; red_why=''; green_ok=no; asserted=0; \
 	stash() { printf '%s' "$$1" | tr / _; }; \
 	cleanup() { \
 		for f in $(SELFTEST_ARTEFACTS); do rm -f "$$f"; done; \
@@ -2516,13 +2541,24 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	}; \
 	mutate() { sed "$$2" "$$1" > "$$vault/mutated" && cp "$$vault/mutated" "$$1"; }; \
 	ready() { \
+		asserted=0; \
 		if out=$$($(MAKE) --no-print-directory -s $$1 2>&1); then state=run; return 0; fi; \
 		state=skip; \
 		skip_full=$$(printf '%s\n' "$$out" | grep -v '^[[:space:]]*$$' | head -1); \
 		skip_why=$$(printf '%s' "$$skip_full" | cut -c1-48); \
 		return 1; \
 	}; \
+	assert_once() { \
+		if [ "$$asserted" -gt 0 ]; then \
+			red_ok=no; steady_ok=no; \
+			red_why='the case asserted twice; one red or steady per verdict'; \
+			steady_why="$$red_why"; \
+			return 1; \
+		fi; \
+		asserted=1; \
+	}; \
 	red() { \
+		assert_once || return; \
 		target=$$1; shift; \
 		if [ $$# -eq 0 ]; then red_ok=no; red_why='the case named no needle at all'; return; fi; \
 		out=$$($(MAKE) --no-print-directory -s $$target 2>&1); \
@@ -2535,6 +2571,7 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		red_ok=yes; red_why=''; \
 	}; \
 	steady() { \
+		assert_once || return; \
 		if $(MAKE) --no-print-directory -s $$1 >/dev/null 2>&1; then steady_ok=yes; steady_why=''; \
 		else steady_ok=no; steady_why='it spoke about something outside its own declared scope'; fi; \
 	}; \
@@ -3082,11 +3119,15 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	mutate $$f '/persist-credentials: false/d'; \
 	red checkout-credential-guard "does not declare persist-credentials: false"; restore $$f; \
 	green checkout-credential-guard; \
+	fi; \
+	verdict checkout-credential-guard "a checkout step with no persist-credentials line at all"; \
+	if ready checkout-credential-guard; then \
+	f=.github/workflows/docs.yml; save $$f; \
 	mutate $$f 's|persist-credentials: false|persist-credentials: true|'; \
 	red checkout-credential-guard "something other than false"; restore $$f; \
 	green checkout-credential-guard; \
 	fi; \
-	verdict checkout-credential-guard "a checkout step keeping the job token in .git/config"; \
+	verdict checkout-credential-guard "a checkout step declaring persist-credentials: true"; \
 	if ready python-series-guard; then \
 	f=.github/workflows/docs.yml; save $$f; \
 	mutate $$f "s|python-version: '3.12'|python-version: '3.11'|"; \

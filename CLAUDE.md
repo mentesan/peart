@@ -1009,6 +1009,22 @@ agulhas o caso quiser, em conjunção e nunca em disjunção: sob disjunção, a
 asserção que já valia só poderia enfraquecê-la, e caso que não nomeia agulha nenhuma reprova, porque
 laço sobre nada aceitaria qualquer recusa.
 
+**Uma asserção por veredito**, e o segundo achado daquele mesmo censo é o que a estabelece. O `red` e
+o `steady` escrevem o estado que o `verdict` lê no fim do caso, de modo que caso que chama um deles
+duas vezes reporta só a última chamada. O caso do `checkout-credential-guard` plantava dois defeitos
+em sequência sob um veredito só, e um `BROKEN` do primeiro era sobrescrito pelo verde do segundo: o
+caso saía limpo com metade do que ele testa sem conseguir ser reportada. O alvo existe para impedir
+que uma checagem deixe de morder em silêncio, e um caso dele fazia exatamente isso. Desde
+ONE-CASE-ONE-VERDICT são dois casos, e o `assert_once` recusa a segunda asserção em vez de confiar na
+disciplina de quem escreve o caso. O contador é um só para os dois auxiliares e a recusa escreve
+`red_ok` e `steady_ok` juntos, porque um veredito lê uma asserção: quem escreve em segundo não tem
+onde escrever que alguém leia, e caso que misturasse os dois teria a recusa guardada na variável que o
+próprio veredito ignora. O `ready` zera o contador, por ser a única chamada que todo caso faz
+primeiro, e faz uma vez só, já que a linha `if ready <guarda>; then` **é** a abertura do caso. A
+metade do `steady` é propriedade sem infrator e não conserto: ele não tinha segundo chamador em lugar
+nenhum, e vale do mesmo jeito porque o buraco tem a mesma forma e descobri-lo depois custa uma rodada
+que relata caso limpo.
+
 Caso que não rodou não prova guarda nenhuma, e desde A-SKIPPED-CASE-IS-NOT-A-PROVEN-GUARD isso é
 vermelho onde importa. O pulo acontece quando o preflight de uma guarda recusa, tipicamente porque a
 ferramenta não está na máquina. O `SELFTEST_REQUIRE_ALL` transforma pulo em falha, o job da CI o
