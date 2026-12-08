@@ -1,0 +1,142 @@
+name: guards-selftest
+
+# The guard self-test, on a checkout it is allowed to ruin.
+#
+# It proves the one thing no other gate can: that a guard still fails when the defect it exists to
+# catch is present. `make check` only ever asks the guards about a clean tree, where a guard that
+# stopped biting answers exactly like a guard that bites. The 88 cases plant the defect, expect the
+# refusal to name it, put the file back by copy, and expect green again.
+#
+# A file of its own, and not a job in ci.yml. That workflow declares paths-ignore: '**/*.md' on both
+# of its triggers, and paths-ignore skips the WHOLE workflow when every changed file matches, so a
+# job added there inherits the skip. Eleven of the 88 cases plant their defect in a Markdown file,
+# and the only case that has ever broken in this tree broke twice, both times by a Markdown-only
+# commit moving the line its needle names: README.md:31 to :36 (35b0f45), then :36 to :37 after
+# 710bec4 turned the front pages into English (4335496). A job in ci.yml would have run on neither
+# commit. docs.yml is a separate file for this same reason and says so at the top.
+#
+# No paths filter here at all, deliberately. This target's inputs are the union of 41 guards'
+# domains, which is the tree: Go, YAML, Markdown, CSS, JS, systemd units, Dockerfiles, OpenAPI, the
+# Makefile and this file. A path list would be a list that falls behind, and the two breakages above
+# are what falling behind looks like even when the list of files is right.
+#
+# Every push and pull request rather than a schedule, and the number comes first because the task
+# asked for the number and not the preference. Measured: 475s for all 88 cases, 0 skipped, on the
+# author's machine with an idle tree. Scaled by 1.50 -- the runner/local ratio of `make check-go` on
+# this same tree, 126s on run 45189771749 against 84s here, which is the nearest same-workload pair
+# that exists -- that predicts about 12 minutes of target plus 3 of setup. On a public repository's
+# standard runner a job that size costs no money, and it runs beside the other jobs instead of after
+# them. A schedule would cost two things instead. The first is the window between a needle breaking
+# and anybody finding out, which is the interval itself, landing on whoever is publishing. The second
+# is a case: a scheduled trigger carries no commit range, so WINDOW_BASE arrives empty, `make
+# secrets` refuses rather than sweep nothing (measured: `make secrets WINDOW_BASE=` refuses here,
+# naming the unresolved boundary), and the case skips. A schedule would prove 87 of 88.
+#
+# A red here does not read like a failing test, which is the other thing this job has to get right.
+# The target names the case, prints BROKEN and says which half went wrong -- "the mutation did not
+# fail it", or "it failed without saying X" -- and closes with "A guard that cannot fail is not a
+# guard." Nothing else in this repository prints that line, so the search that follows a red lands
+# here and not in a test file.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run holds a runner for a quarter of an hour. Through a burst of pushes the queued runs would
+  # report on commits already superseded, and a red on a superseded commit is read as a flake, which
+  # is the one way this job's finding gets thrown away. The newest commit's verdict is the only one
+  # worth having.
+  group: guards-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    name: Every guard still fails when its defect is planted
+    runs-on: ubuntu-latest
+    # Ceiling, 25 minutes, and this number is derived and not measured. That is said here because
+    # nothing else in this file can say it: job-ceiling-guard's own sum for this job is 0s, since it
+    # adds up the -timeout every `go test` in a job's steps and in the Makefile targets they reach can
+    # burn, and no line this job reaches runs `go test` at all. Its green bounds nothing about the wall
+    # clock here, so this comment is the only bound there is.
+    #
+    #     the 88 cases, measured at 475s on the author's machine, idle, 88 of 88 run,
+    #       scaled by 1.50, the runner/local ratio of `make check-go` on this tree
+    #       (126s on run 45189771749 against 84s here)                                    12m
+    #     every other step, itemised from that same run's `go` job: set up job 1s,
+    #       checkout at depth 0 3s, setup-go 28s, golangci-lint 105s, gitleaks 21s,
+    #       the two post-run steps 14s                                                     3m
+    #     slack, wider than the `go` job's 5m because the 12m above is derived: at 25m
+    #       the target may take 2.8 times its local wall before the job is killed         10m
+    #                                                                                    ---
+    #                                                                                     25m
+    #
+    # The first real run is what replaces the derivation: paste its wall time here and bring the
+    # ceiling down to measured plus slack, the way the `go` job's own comment does. A ceiling this far
+    # above the measurement hides growth, and the instrument for growth is this job's wall in each
+    # run's log rather than this number.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # fetch-depth: 0 for the reason the `go` job asks for it: the `secrets` case runs `make
+        # secrets`, whose second half reads the commits in WINDOW_BASE..HEAD and refuses rather than
+        # sweep an empty range. At the default depth of 1 that window does not resolve.
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install golangci-lint
+        # The six `lint` cases run `make lint`, so this job needs the same binary the `go` job
+        # installs, pinned from the same file. Missing, those six cases skip.
+        run: |
+          version=$(sed -n '1s/^v*//p' .golangci-lint-version)
+          test -n "$version" || { echo ".golangci-lint-version is empty"; exit 1; }
+          go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$version"
+
+      - name: Install gitleaks
+        # The `secrets` case plants a credential in the working tree and expects the sweep to name the
+        # file. Same tool, same pin file as the `go` job.
+        run: |
+          version=$(sed -n '1s/^v*//p' .gitleaks-version)
+          test -n "$version" || { echo ".gitleaks-version is empty"; exit 1; }
+          go install "github.com/zricethezav/gitleaks/v8@v$version"
+
+      - name: Prove every guard can fail
+        # `make guards-selftest`, the target itself, with nothing of its logic restated here. It
+        # mutates versioned files and puts them back from copies, which is why it refuses a dirty tree
+        # and why it stays out of `make check`: on a machine that is not a runner, what it would be
+        # gambling with is somebody's uncommitted work. That refusal is load-bearing and it is not
+        # hypothetical -- on 2026-12-08 three root pages were edited while a local run was in flight.
+        # Here the checkout is disposable, which is the whole reason this job exists.
+        #
+        # If a case fails mid-way and the restore does not happen, nothing escapes the workspace.
+        # The target's EXIT trap copies every saved file back and sweeps every planted one; its last
+        # act turns a tree that did not come back clean into a failure that prints what was left
+        # behind; and with both of those gone the mutated checkout still cannot reach the repository,
+        # because this workflow takes contents: read, the checkout keeps no credential, and no step
+        # here runs git against a remote. The runner dies with its workspace.
+        #
+        # WINDOW_BASE is the window the `secrets` case's target reads, said here rather than deduced
+        # for the reason the `go` job's step gives: on a push to main refs/remotes/origin/main IS the
+        # tip just pushed, so the default window is empty by construction. A base that does not
+        # resolve costs the case and not the run, because `ready` skips what cannot run on the machine
+        # it finds; the loud refusal over an unreadable window belongs to the `go` job's own `secrets`
+        # run, where that target is the gate rather than a case's precondition.
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = 'pull_request' ]; then
+            base="$PR_BASE"
+          else
+            base="$PUSH_BASE"
+          fi
+          make guards-selftest WINDOW_BASE="$base"

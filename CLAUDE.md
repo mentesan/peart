@@ -368,6 +368,12 @@ A suíte de navegador é a única exceção deliberada, e está dita no comentá
 explícita de testes de `internal/httpapi`, nada disso expresso por alvo nenhum do Makefile. Por isso
 `test` não é um grupo e a guarda não o exige de nenhum workflow.
 
+Desde THE-SELFTEST-RUNS-WHERE-THE-TREE-IS-DISPOSABLE existe um segundo alvo que a CI roda e que
+nenhum grupo nomeia, e ele é de outra espécie: o `guards-selftest`, que o `guards-selftest.yml`
+invoca como alvo, e que fica fora do `check` de propósito porque muta arquivo versionado. A
+`ci-parity-guard` não o exige de workflow nenhum pela mesma razão mecânica que não exige o `test`:
+ela afere grupo de que o `check` depende, e este alvo não é um nem o outro.
+
 O pin do `golangci-lint` mora em `.golangci-lint-version`, lido pelo `Makefile` e pelo job `go` da CI.
 Antes ele morava na `ci.yml`, porque a action só aceitava a versão literal no YAML, e o `Makefile` o
 extraía de lá com `awk`: um pin que vive num workflow morre com o workflow.
@@ -954,6 +960,28 @@ aceito: introduza temporariamente o defeito que ele deveria pegar, confirme que 
 esse defeito, e só então restaure. Um check que sempre passa é falsa sensação de segurança, não
 proteção. Vale para teste de unidade, guard de CI e trava de contrato por igual, e é condição para
 declarar uma tarefa pronta, não passo opcional de fim.
+
+A prova ao contrário das guardas roda na CI desde THE-SELFTEST-RUNS-WHERE-THE-TREE-IS-DISPOSABLE, em
+workflow próprio e num checkout descartável, e continua fora do `make check` e continua recusando
+árvore suja. As duas metades são o desenho inteiro: o único lugar onde mutar arquivo versionado é
+seguro é o checkout que morre com o runner, e na máquina de quem opera a recusa de árvore suja é a
+única defesa que existe. Ela não é hipótese. Em 08/12/2026 três páginas de raiz foram traduzidas com
+uma rodada local em voo, e o caso da capa relatou `BROKEN` por não ter conseguido plantar, com a
+guarda correta e verde: o anchor português do `sed` deixou de existir num README inglês. O que
+distingue as duas leituras é o texto da recusa, e é por isso que ele diz qual metade falhou.
+
+Workflow próprio e não job na `ci.yml` porque aquele arquivo declara `paths-ignore: '**/*.md'`, que
+salta o workflow inteiro quando todo arquivo mudado é markdown. Onze dos 88 casos plantam o defeito
+em markdown, e o único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de
+markdown movendo a linha que a agulha nomeia. A frequência saiu da medição e não de preferência, 475s
+para os 88 casos com a árvore limpa e a máquina livre; a alternativa de agendamento provaria 87 de
+88, porque gatilho agendado não carrega range de commit, o `WINDOW_BASE` chega vazio e o `make
+secrets` recusa em vez de varrer nada.
+
+O limite fica dito porque o verde o esconde: caso pulado não reprova o alvo, só imprime aviso. Numa
+máquina sem a ferramenta que um caso exige, a rodada relata verde com nota, que é a forma pela qual o
+defeito de `ca9701c` sobreviveu um mês. Quem lê o vermelho deste job recebe o nome do caso e a razão;
+quem lê o verde precisa ler quantos casos rodaram.
 
 Desfazer a mutação é por cópia de arquivo (`cp` antes, `mv` depois), nunca por comando de descarte
 do git: mutação acontece em árvore suja, e `git checkout` ali já apagou trabalho não commitado neste
