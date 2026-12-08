@@ -1025,6 +1025,29 @@ metade do `steady` é propriedade sem infrator e não conserto: ele não tinha s
 nenhum, e vale do mesmo jeito porque o buraco tem a mesma forma e descobri-lo depois custa uma rodada
 que relata caso limpo.
 
+**Duas rodadas do alvo ao mesmo tempo não convivem, e desde THE-SELFTEST-REFUSES-A-SECOND-INSTANCE ele
+recusa a segunda.** A colisão não é uso errado, é o uso que a ferramenta pede: o alvo recusa árvore
+suja, mutar uma guarda suja a árvore, então a `git worktree` é o caminho que ele mesmo empurra. O que
+a segunda rodada recebia era `Error: parallel golangci-lint is running`, de um cadeado que o
+`golangci-lint` mantém por usuário e por máquina, e isso chegava como **três casos `BROKEN` de lint**
+que não eram defeito de árvore nenhuma. Medido em 08/12/2026, numa rodada que também pulou um caso:
+`89 cases -- 85 ran, 1 skipped, 3 did not behave`, numa árvore que tinha 89 casos naquele dia,
+com os três `BROKEN` dizendo que a recusa não mencionou `S1002`, `(unused)` e `G401`.
+A task anterior separou `NOT PROVEN` de `BROKEN` justamente
+para ambiente não chegar disfarçado de defeito, e aqui ele chegou como a pior das três palavras, na
+única ferramenta cuja função é dizer se uma guarda ainda morde.
+
+O cadeado mora no `TMPDIR` e carrega o uid, não a árvore, porque o cadeado que ele substitui é por
+usuário e por máquina: worktree, segundo clone e cópia do diretório colidem igual, e cadeado dentro do
+`.git` só veria o primeiro desses. `TMPDIR` e não cache do usuário porque cache sobrevive a reboot, e
+depois de um reboot um pid registrado pode nomear processo vivo sem relação, que é recusa que ninguém
+consegue explicar. Órfão é assumido e nunca esperado, porque cadeado que alguém tem de apagar à mão
+vira folclore; assumir exige o pid morto **e** o hostname igual, e hostname diferente recusa, já que
+processo em outra máquina não pode ser perguntado se está vivo. A recusa acontece antes da varredura
+de artefatos e antes da recusa de árvore suja, que é antes de qualquer `save`, e isso é o que faz a
+segunda rodada não mexer em nada. Na CI o `concurrency` do workflow já cancela a rodada anterior, de
+modo que esta recusa é a segunda linha de defesa e passa a ser a única no dia em que aquele bloco sair.
+
 Caso que não rodou não prova guarda nenhuma, e desde A-SKIPPED-CASE-IS-NOT-A-PROVEN-GUARD isso é
 vermelho onde importa. O pulo acontece quando o preflight de uma guarda recusa, tipicamente porque a
 ferramenta não está na máquina. O `SELFTEST_REQUIRE_ALL` transforma pulo em falha, o job da CI o

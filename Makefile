@@ -2415,6 +2415,36 @@ site-address-guard: ## Every file that declares the documentation site's address
 # of whoever invokes the target and not a default written here.
 SELFTEST_REQUIRE_ALL ?=
 
+# Where guards-selftest keeps the lock that stops a second instance of itself.
+#
+# Two runs at once do not coexist, and the collision is not misuse: the target refuses a dirty tree,
+# mutating a guard dirties the tree, so a `git worktree` is the way the tool itself points. What the
+# second run gets is `Error: parallel golangci-lint is running`, from a lock golangci-lint keeps per
+# user and machine-wide, and it arrives as three BROKEN lint cases that are no defect of any tree
+# (task THE-SELFTEST-REFUSES-A-SECOND-INSTANCE). The task before this one separated NOT PROVEN from
+# BROKEN so that environment would not arrive disguised as defect; here it arrived as the worst of
+# the three words, in the one tool whose whole job is saying whether a guard still bites.
+#
+# The address carries the uid and not the tree, because the lock it stands in for is per user and
+# machine-wide: a worktree, a second clone and a copy of the tree in another directory all collide,
+# and a lock under .git would only ever see the first of those.
+#
+# TMPDIR and not the user's cache, deliberately. A lock in a cache survives a reboot, and after one
+# a recorded pid can name an unrelated live process, which is a refusal nobody can explain. TMPDIR
+# is cleared at boot, so the only orphan left is one from this boot, where pid reuse is remote. On
+# macOS TMPDIR is already per user; on Linux it is usually shared, which is why the uid is in the
+# name rather than trusted to the directory. Unset TMPDIR falls back to /tmp, and the fallback is
+# not cosmetic: an empty one would put the lock in the current directory, which is the tree, where it
+# would be caught by this target's own dirty-tree refusal one line later.
+#
+# An orphan is taken over and never waited on, because a lock somebody has to delete by hand becomes
+# folklore: the next person reads a refusal naming a pid that died days ago and has no reason to
+# suspect the file. Takeover wants the pid dead and the hostname matching; a differing hostname
+# refuses, since a process on another host cannot be asked whether it is alive. A lock directory with
+# no readable owner is taken over too, that being a run that died between the mkdir and the write,
+# with nothing left to ask.
+SELFTEST_LOCK := $(shell d="$${TMPDIR:-/tmp}"; printf '%s/peart-guards-selftest-%s.lock' "$${d%/}" "$$(id -u)")
+
 # Every file guards-selftest plants, in one list. It clears these before the run and removes them
 # after it, and the list exists once because two copies of it would drift (task
 # THE-GATE-REPAIRS-WHAT-IT-DEPENDS-ON).
@@ -2516,6 +2546,68 @@ SELFTEST_ARTEFACTS := \
 .PHONY: guards-selftest
 guards-selftest: ## Prove every textual guard can fail: mutate, expect red, restore, expect green (mutates the tree, run by hand)
 	@set -u; \
+	lock='$(SELFTEST_LOCK)'; lock_held=no; me=$$(hostname); \
+	lock_is_ours() { \
+		case "$$lock" in */peart-guards-selftest-*.lock) return 0;; *) return 1;; esac; \
+	}; \
+	drop_lock_dir() { \
+		lock_is_ours || return 0; \
+		rm -f "$$lock/owner"; rmdir "$$lock" 2>/dev/null || true; \
+	}; \
+	release_lock() { \
+		[ "$$lock_held" = yes ] || return 0; \
+		lock_held=no; drop_lock_dir; \
+	}; \
+	write_owner() { \
+		printf 'pid=%s host=%s tree=%s started=%s\n' "$$$$" "$$me" "$$(pwd)" \
+			"$$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$$lock/owner"; \
+		lock_held=yes; \
+	}; \
+	describe_lock() { \
+		if [ -r "$$lock/owner" ]; then cat "$$lock/owner"; else echo 'pid=? host=? tree=?'; fi; \
+	}; \
+	take_lock() { \
+		if ! lock_is_ours; then \
+			echo "guards-selftest: SELFTEST_LOCK is not this target's lock: $$lock" >&2; \
+			return 1; \
+		fi; \
+		if mkdir "$$lock" 2>/dev/null; then write_owner; return 0; fi; \
+		owner=$$(describe_lock); \
+		owner_pid=$${owner#*pid=}; owner_pid=$${owner_pid%% *}; \
+		owner_host=$${owner#*host=}; owner_host=$${owner_host%% *}; \
+		if [ "$$owner_host" != '?' ] && [ "$$owner_host" != "$$me" ]; then \
+			echo "guards-selftest: the lock belongs to host $$owner_host, and this is $$me. A process" >&2; \
+			echo "on another host cannot be asked whether it is alive, so this refuses instead of" >&2; \
+			echo "guessing. If that lock is stale, remove $$lock by hand." >&2; \
+			return 1; \
+		fi; \
+		if [ "$$owner_pid" != '?' ] && kill -0 "$$owner_pid" 2>/dev/null; then \
+			echo "guards-selftest refuses to start beside another instance of itself. The second" >&2; \
+			echo "run gets 'Error: parallel golangci-lint is running', from a lock golangci-lint" >&2; \
+			echo "keeps per user and machine-wide, and reports it as BROKEN lint cases that are no" >&2; \
+			echo "defect of any tree. Wait for the run in flight, or read its log. On CI this is the" >&2; \
+			echo "second line of defence: the workflow's own concurrency block cancels the previous" >&2; \
+			echo "run, and if that block ever goes, this refusal is the only one left." >&2; \
+			return 1; \
+		fi; \
+		if [ "$$owner_pid" = '?' ]; then \
+			echo "guards-selftest: the lock has no readable owner, so a run died between taking it and"; \
+			echo "writing who it was. Taking it over."; \
+		else \
+			echo "guards-selftest: the lock is orphaned, pid $$owner_pid is gone. Taking it over: that"; \
+			echo "run died without releasing it, which is what kill -9 does."; \
+		fi; \
+		drop_lock_dir; \
+		if mkdir "$$lock" 2>/dev/null; then write_owner; return 0; fi; \
+		return 1; \
+	}; \
+	if ! take_lock; then \
+		echo "  holder:    $$(describe_lock)" >&2; \
+		echo "  this tree: $$(pwd)" >&2; \
+		echo "  lock:      $$lock" >&2; \
+		exit 1; \
+	fi; \
+	trap release_lock EXIT; \
 	for f in $(SELFTEST_ARTEFACTS); do rm -f "$$f"; done; \
 	if [ -n "$$(git status --porcelain)" ]; then \
 		echo "guards-selftest refuses a dirty tree: it mutates versioned files and puts them back from"; \
@@ -2531,6 +2623,7 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		for f in $(SELFTEST_ARTEFACTS); do rm -f "$$f"; done; \
 		for f in $$saved; do cp "$$vault/$$(stash "$$f")" "$$f" 2>/dev/null || true; done; \
 		rm -rf "$$vault"; \
+		release_lock; \
 	}; \
 	trap 'cleanup; exit 130' HUP INT TERM; \
 	trap cleanup EXIT; \
