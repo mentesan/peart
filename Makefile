@@ -2791,8 +2791,8 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	verdict_scope handbook-methodology-guard "a sentence naming both concepts to tell them apart"; \
 	if ready handbook-methodology-guard; then \
 		f=README.md; save $$f; \
-		mutate $$f 's|^- Engajamentos com |- Engajamentos que adotam um ou mais frameworks de metodologia, com |'; \
-		red handbook-methodology-guard "README.md:36"; restore $$f; green handbook-methodology-guard; \
+		mutate $$f 's|^- Engagements with |- Engagements that adopt one or more methodology frameworks, with |'; \
+		red handbook-methodology-guard "README.md:37"; restore $$f; green handbook-methodology-guard; \
 	fi; \
 	verdict handbook-methodology-guard "the front page saying what the handbook stopped saying"; \
 	if ready handbook-methodology-guard; then \
