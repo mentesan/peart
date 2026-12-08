@@ -1,70 +1,69 @@
-# Política de segurança
+# Security policy
 
-O PEART é uma ferramenta de segurança que hospeda dados de vulnerabilidade de terceiros. Levamos
-relatos a sério e respondemos rápido.
+PEART is a security tool that hosts third-party vulnerability data. We take reports seriously and
+respond quickly.
 
-## Como relatar
+## How to report
 
-Use o canal privado de aviso de segurança do GitHub em **Security → Report a vulnerability** neste
-repositório. Se preferir e-mail, escreva para `<mentesan@gmail.com>`.
+Use GitHub's private security advisory channel, under **Security, Report a vulnerability**, in this
+repository. If you prefer email, write to `<mentesan@gmail.com>`.
 
-**Não abra issue pública para vulnerabilidade.** Relatos não são discutidos publicamente antes de
-haver correção disponível.
+**Do not open a public issue for a vulnerability.** Reports are not discussed publicly before a fix
+is available.
 
-Inclua, na medida do possível: versão afetada, descrição do impacto, passos de reprodução, e o que
-você considera a pior consequência realista. Prova de conceito ajuda, mas não é obrigatória.
+Include, as far as you can: the affected version, a description of the impact, reproduction steps,
+and what you consider the worst realistic consequence. A proof of concept helps, but is not
+required.
 
-## O que esperar
+## What to expect
 
-| Etapa                                  | Prazo alvo                       |
-| -------------------------------------- | -------------------------------- |
-| Confirmação de recebimento             | 3 dias úteis                     |
-| Avaliação inicial e classificação      | 10 dias úteis                    |
-| Correção ou plano de correção com data | 45 dias corridos                 |
-| Divulgação pública coordenada          | Após a correção estar disponível |
+| Stage                                 | Target time                     |
+| ------------------------------------- | ------------------------------- |
+| Acknowledgement of receipt            | 3 business days                 |
+| Initial assessment and triage         | 10 business days                |
+| Fix, or a fix plan with a date        | 45 calendar days                |
+| Coordinated public disclosure         | Once the fix is available       |
 
-Se não houver resposta dentro do prazo de confirmação, insista pelo outro canal antes de considerar
-divulgação unilateral.
+If there is no answer within the acknowledgement window, try the other channel before considering
+unilateral disclosure.
 
-## Divulgação e crédito
+## Disclosure and credit
 
-Publicamos um aviso de segurança para toda vulnerabilidade corrigida que afete uma versão lançada,
-com descrição, versões afetadas, versão corrigida e mitigação temporária quando existir.
+We publish a security advisory for every fixed vulnerability that affects a released version, with a
+description, the affected versions, the fixed version, and a temporary mitigation where one exists.
 
-Solicitamos CVE para vulnerabilidades que afetem versões lançadas e tenham impacto real de
-segurança.
+We request a CVE for vulnerabilities that affect released versions and have real security impact.
 
-Quem relatou é creditado no aviso, salvo pedido em contrário.
+The reporter is credited in the advisory, unless they ask otherwise.
 
-## Escopo
+## Scope
 
-Está no escopo qualquer falha em código deste repositório, nos artefatos de deploy publicados aqui,
-ou na configuração padrão que o projeto entrega.
+In scope is any flaw in this repository's code, in the deployment artefacts published here, or in
+the default configuration the project ships.
 
-Está fora do escopo, e são limitações declaradas em `docs/security.md`, seção 13:
+Out of scope, and declared as limitations in `docs/security.md`, section 13:
 
-- o banco de dados ficar em texto claro, com cifragem de disco no host sendo recomendação do
-  operador;
-- o sistema não se defender do operador do host nem do administrador da instalação;
-- ausência de proteção contra ataque volumétrico de negação de serviço, que é responsabilidade do
-  proxy reverso e da infraestrutura;
-- endurecimento de sistema operacional, TLS, firewall e segmentação de rede;
-- comportamento de uma instalação que desabilitou controles padrão por configuração explícita.
+- the database being in cleartext, with disk encryption on the host being the operator's
+  recommendation;
+- the system not defending against the host operator or the installation's administrator;
+- the absence of protection against volumetric denial of service, which is the reverse proxy's and
+  the infrastructure's responsibility;
+- operating system hardening, TLS, firewall and network segmentation;
+- the behaviour of an installation that disabled default controls through explicit configuration.
 
-Um relato apontando que uma dessas limitações existe será fechado com referência a este documento.
-Um relato mostrando que uma delas é pior do que declaramos é bem-vindo e será tratado como falha de
-documentação, no mínimo.
+A report pointing out that one of these limitations exists will be closed with a reference to this
+document. A report showing that one of them is worse than we declare is welcome and will be treated
+as a documentation failure, at the very least.
 
-## Versões suportadas
+## Supported versions
 
-Enquanto o projeto estiver antes da versão 1.0, apenas a última versão lançada recebe correção de
-segurança.
+Only the latest released version receives security fixes.
 
-## Dependências
+## Dependencies
 
-O projeto acompanha avisos de segurança das próprias dependências, incluindo as do sidecar de
-renderização. Vulnerabilidade em dependência que afete o PEART é tratada como vulnerabilidade do
-PEART: publicamos aviso e lançamos versão com a dependência corrigida.
+The project follows its own dependencies' security advisories, the rendering sidecar's included. A
+vulnerability in a dependency that affects PEART is treated as a PEART vulnerability: we publish an
+advisory and release a version with the fixed dependency.
 
-A versão mínima do WeasyPrint é verificada em tempo de execução, e não apenas declarada, porque
-correção upstream que não chega à instalação é correção que não existe.
+The minimum WeasyPrint version is verified at run time, and not merely declared, because an upstream
+fix that does not reach the installation is a fix that does not exist.

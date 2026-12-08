@@ -1,149 +1,150 @@
 # PEART
 
-**Pentest Execution And Reporting Tool.** Ferramenta de execução e relatório de pentest para
-consultorias de segurança, auto-hospedada e open source.
+**Pentest Execution And Reporting Tool.** Self-hosted, open source pentest execution and reporting
+for security consultancies.
 
-**Documentação de uso: [peart.minima.net.br](https://peart.minima.net.br/).** É o handbook do PEART,
-de instalação e configuração a operação, uso diário e segurança, em inglês na raiz e em português em
-[peart.minima.net.br/pt/](https://peart.minima.net.br/pt/). A fonte dele é `handbook/`.
+**User documentation: [peart.minima.net.br](https://peart.minima.net.br/).** The PEART handbook,
+from installation and configuration to operation, daily use and security, in English at the root and
+in Portuguese at [peart.minima.net.br/pt/](https://peart.minima.net.br/pt/). Its source is
+`handbook/`.
 
-> **Versões lançadas, com binários, checksums, SBOM e assinatura, estão na [página de
-> releases](https://github.com/mentesan/peart/releases).** Para trabalhar no código, comece por
-> `docs/`: arquitetura, modelo de dados, contratos de API e política de segurança estão definidos e
-> versionados neste repositório.
+> **Released versions, with binaries, checksums, SBOM and signature, are on the [releases
+> page](https://github.com/mentesan/peart/releases).** To work on the code, start with `docs/`:
+> architecture, data model, API contracts and the security policy are defined and versioned in this
+> repository. Those engineering documents are written in Portuguese.
 
 ---
 
-## O problema
+## The problem
 
-Relatório de pentest é produzido em processador de texto. O conteúdo vive em arquivos soltos, as
-evidências ficam em pastas paralelas, achados equivalentes são reescritos do zero a cada
-engajamento, retestes viram planilha, e a versão exata que o cliente recebeu se perde. O custo
-aparece em horas gastas com formatação em vez de análise, em inconsistência entre relatórios da
-mesma equipe, e na incapacidade de responder com precisão o que foi entregue e quando.
+Pentest reports are produced in a word processor. The content lives in loose files, the evidence
+sits in parallel folders, equivalent findings are rewritten from scratch for every engagement,
+retests become a spreadsheet, and the exact version the client received is lost. The cost shows up
+as hours spent on formatting instead of analysis, as inconsistency between reports from the same
+team, and as the inability to answer precisely what was delivered and when.
 
-## A proposta
+## The proposal
 
-O PEART separa conteúdo de apresentação. O pentester registra achados, evidências e cobertura de
-teste como dado estruturado. O documento é gerado a partir de um perfil que decide o que entra e em
-que formato: o mesmo conjunto de achados produz o relatório executivo, o técnico completo, a matriz
-em planilha e o relatório de reteste, sem duplicar uma linha de texto.
+PEART separates content from presentation. The pentester records findings, evidence and test
+coverage as structured data. The document is generated from a profile that decides what goes in and
+in which format: the same set of findings produces the executive report, the full technical one, the
+spreadsheet matrix and the retest report, without duplicating a single line of text.
 
-O cliente acessa um portal somente leitura e acompanha os achados publicados sem esperar pelo PDF.
+The client reaches a read-only portal and follows published findings without waiting for the PDF.
 
-## O que ele faz
+## What it does
 
-- Engajamentos com múltiplos ativos, vários frameworks de referência adotados e uma metodologia
-  de execução
-- Achados com evidências anotadas, incluindo tarja de redação aplicada de forma destrutiva
-- Publicação por revisão: editar um achado já entregue não altera o que o cliente vê até a
-  republicação, e a lista de campos alterados é calculada, não digitada
-- Ciclos de reteste com estado de verificação derivado, nunca editado à mão, e resumo de reteste como
-  documento próprio em PDF, que congela na geração a referência ao relatório completo que resume
-- Cobertura de teste com preenchimento em massa por categoria
-- Cadeias de ataque entre achados
-- Mapeamento de compliance derivado do CWE do achado: controles NIST 800-53 rev5 e nexo de privacidade
-  LGPD/GDPR, por crosswalk curado e versionado, com exclusão explícita do que não se aplica
-- Biblioteca de achados reutilizável entre engajamentos
-- Geração em PDF, Markdown e XLSX, mais um kit de conteúdo para montagem manual
-- Portal do cliente somente leitura
-- Backup cifrado, verificação de integridade e expurgo por retenção com destruição de chave
-- API pública versionada, para que terceiros construam interfaces próprias
+- Engagements with multiple assets, several adopted reference frameworks and one execution
+  methodology
+- Findings with annotated evidence, including redaction applied destructively
+- Publication by revision: editing a delivered finding does not change what the client sees until
+  republication, and the list of changed fields is computed, not typed
+- Retest cycles with verification state derived, never hand-edited, and a retest summary as a PDF
+  document of its own, freezing at generation the reference to the full report it summarises
+- Test coverage with bulk fill by category
+- Attack chains between findings
+- Compliance mapping derived from the finding's CWE: NIST 800-53 rev5 controls and the LGPD/GDPR
+  privacy nexus, through a curated and versioned crosswalk, with explicit exclusion of what does not
+  apply
+- A findings library reusable across engagements
+- Generation in PDF, Markdown and XLSX, plus a content kit for manual assembly
+- Read-only client portal
+- Encrypted backup, integrity verification, and retention purge with key destruction
+- A versioned public API, so that third parties can build their own interfaces
 
-## Como funciona
+## How it works
 
-Dois binários em Go e um sidecar Python, com um arquivo SQLite e um diretório de arquivos.
+Two Go binaries and a Python sidecar, with one SQLite file and one directory of files.
 
-| Processo | O que é | O que serve |
+| Process | What it is | What it serves |
 |---|---|---|
-| `peart` | Binário Go | API interna em `/api/v1` e os arquivos da interface do pentester |
-| `peart-portal` | Binário Go | API do portal em `/portal/api/v1` e os arquivos da interface do cliente |
-| `peart-render` | Sidecar Python | Renderização de PDF, sem rota de rede |
+| `peart` | Go binary | The internal API at `/api/v1` and the pentester interface's files |
+| `peart-portal` | Go binary | The portal API at `/portal/api/v1` and the client interface's files |
+| `peart-render` | Python sidecar | PDF rendering, with no network route |
 
-**A API não é um processo separado**, e as interfaces também não. Cada binário expõe a própria API
-HTTP e serve, do mesmo endereço, os arquivos estáticos embutidos por `go:embed` da interface
-correspondente. Essa interface roda no navegador e conversa por JSON com a API que a entregou.
+**The API is not a separate process**, and neither are the interfaces. Each binary exposes its own
+HTTP API and serves, from the same address, the static files its interface carries through
+`go:embed`. That interface runs in the browser and talks JSON to the API that delivered it.
 
-Servir os dois do mesmo endereço é deliberado: elimina requisição entre origens, o que dispensa CORS
-e permite `SameSite` estrito no cookie de sessão. Separar a API em um terceiro processo custaria
-mais uma porta e um proxy reverso, sem criar fronteira de confiança nenhuma, porque API interna e
-interface do pentester atendem ao mesmo público com a mesma autenticação.
+Serving both from the same address is deliberate: it removes cross-origin requests, which makes CORS
+unnecessary and allows a strict `SameSite` on the session cookie. Splitting the API into a third
+process would cost another port and a reverse proxy without creating any trust boundary, because the
+internal API and the pentester interface serve the same audience with the same authentication.
 
-A fronteira de confiança que importa é outra: entre `peart` e `peart-portal`. O portal é exposto à
-internet, abre o banco somente leitura, não recebe a chave de cifragem, não enxerga as evidências
-originais e não compartilha um único handler com a aplicação interna.
+The trust boundary that matters is the other one: between `peart` and `peart-portal`. The portal is
+exposed to the internet, opens the database read-only, never receives the encryption key, cannot see
+the original evidence, and shares no handler at all with the internal application.
 
-Quem quiser rodar apenas a API, sem interface, usa uma flag e não outro binário.
+Anyone who wants to run only the API, with no interface, uses a flag rather than another binary.
 
-Para o desenho completo, veja `docs/security.md` e `docs/adr/0007-separacao-das-superficies-http.md`.
+For the full design, see `docs/security.md` and `docs/adr/0007-separacao-das-superficies-http.md`.
 
-## Instalação
+## Installation
 
-Há duas formas, e a escolha é sobre o que você quer rodar. Uma **versão lançada** vem com binário
-compilado, checksums e assinatura sigstore verificável, e é o que uma instalação de produção usa: os
-artefatos estão na [página de releases](https://github.com/mentesan/peart/releases), e o
-procedimento de instalação direta e o de verificação da assinatura estão no handbook, em
-[Instalação direta](https://peart.minima.net.br/pt/installation/direct/) e [Verificar a
-instalação](https://peart.minima.net.br/pt/installation/verifying/). Não são repetidos aqui de
-propósito: o handbook é dono daquele procedimento, e duas cópias divergem.
+There are two ways, and the choice is about what you want to run. A **released version** comes with
+a compiled binary, checksums and a verifiable sigstore signature, and it is what a production
+install uses: the artefacts are on the [releases page](https://github.com/mentesan/peart/releases),
+and both the direct installation procedure and the signature verification one are in the handbook,
+under [Direct install](https://peart.minima.net.br/installation/direct/) and [Verifying the
+install](https://peart.minima.net.br/installation/verifying/). They are deliberately not repeated
+here: the handbook owns that procedure, and two copies diverge.
 
-O que segue é a outra forma, a partir deste repositório, que é o caminho primário e suportado por
-Docker Compose e também o que se usa para trabalhar no código.
+What follows is the other way, from this repository, which is the primary supported path through
+Docker Compose and also what you use to work on the code.
 
 ```
 git clone https://github.com/mentesan/peart.git
 cd peart
 cp config.example.yaml config.yaml
-cp .env.example .env               # edite PEART_RENDER_TOKEN com o valor de `openssl rand -hex 32`
+cp .env.example .env               # set PEART_RENDER_TOKEN to the value of `openssl rand -hex 32`
 mkdir -p secrets && touch secrets/master.key && sudo chown 65532:65532 secrets/master.key
 docker compose up -d
 ```
 
-O `chown` para 65532 é o usuário sem privilégio embutido na imagem base (`distroless/static-debian12:nonroot`),
-o mesmo que os processos `peart` e `peart-portal` rodam: sem ele, o processo não consegue escrever a
-chave que gera sozinho no primeiro boot, e sem pré-criar o arquivo, o Docker monta um diretório vazio
-no lugar dele em vez de um arquivo.
+The `chown` to 65532 is the unprivileged user built into the base image
+(`distroless/static-debian12:nonroot`), the same one the `peart` and `peart-portal` processes run as:
+without it the process cannot write the key it generates by itself on first boot, and without
+pre-creating the file, Docker mounts an empty directory in its place instead of a file.
 
-No primeiro acesso o sistema exige a criação do administrador, incluindo a inscrição do segundo
-fator. Não existe credencial padrão.
+On first access the system requires creating the administrator, second factor enrolment included.
+There is no default credential.
 
-Instalação em máquina sem Docker é suportada com as units de systemd em `deploy/systemd/`, que
-carregam o isolamento de rede do renderizador. Esse isolamento não é opcional.
+Installing on a machine without Docker is supported through the systemd units in `deploy/systemd/`,
+which carry the renderer's network isolation. That isolation is not optional.
 
-### Desenvolvimento local sem Docker
+### Local development without Docker
 
-Para trabalhar no código e testar mudanças interativamente, sem subir o stack completo. Não é um
-caminho de produção — falta o isolamento de rede do renderizador que as units de systemd carregam;
-use `deploy/systemd/` para isso.
+For working on the code and testing changes interactively, without bringing up the full stack. This
+is not a production path: it lacks the renderer network isolation that the systemd units carry, so
+use `deploy/systemd/` for that.
 
 ```
 cp config.example.yaml config.yaml
 ```
 
-Em `config.yaml`, ajuste:
+In `config.yaml`, adjust:
 
-- `tls: false` e `accept_insecure_http: true` — sem TLS local, e a alternativa é recusada por padrão
-  (`docs/security.md` seção 11).
-- `render.base_url: "http://127.0.0.1:8090"` (o valor padrão, `http://peart-render:8090`, só
-  resolve dentro da rede do Compose) e `render.work_root` para um diretório real, por exemplo
-  `./data/work`.
-- `render.token` para um valor gerado (`openssl rand -hex 32`) — o mesmo valor vai para
-  `PEART_RENDER_TOKEN` do sidecar, abaixo.
+- `tls: false` and `accept_insecure_http: true`, since there is no local TLS and the alternative is
+  refused by default (`docs/security.md`, section 11).
+- `render.base_url: "http://127.0.0.1:8090"` (the default, `http://peart-render:8090`, only resolves
+  inside the Compose network) and `render.work_root` to a real directory, for example `./data/work`.
+- `render.token` to a generated value (`openssl rand -hex 32`), the same value that goes to the
+  sidecar's `PEART_RENDER_TOKEN` below.
 
-Todo caminho em `config.yaml` precisa já existir antes do primeiro boot, exceto o diretório pai de
+Every path in `config.yaml` has to exist before first boot, except the parent directory of
 `master_key_path`:
 
 ```
 mkdir -p secrets data/db data/evidence data/renditions data/reports data/logos data/avatars data/installation data/work
 ```
 
-A chave local vive em `./secrets/master.key`, nunca dentro de `./data`: aponte `master_key_path`
-para lá. `./data/db/master.key` (ou qualquer outro caminho dentro de `data/`) é recusado no boot —
-docs/security.md seção 7.3, a chave mestra não pode estar no mesmo backup que os dados.
+The local key lives at `./secrets/master.key`, never inside `./data`: point `master_key_path` there.
+`./data/db/master.key`, or any other path inside `data/`, is refused at boot, because of
+docs/security.md section 7.3: the master key cannot sit in the same backup as the data.
 
-Sidecar de renderização (`render/app.py`), num terminal à parte — no macOS o WeasyPrint precisa do
-Pango primeiro (`brew install pango`; em Linux, o pacote equivalente é algo como
-`libpango-1.0-0 libpangocairo-1.0-0`, não verificado nesta sessão):
+The rendering sidecar (`render/app.py`), in a terminal of its own. On macOS, WeasyPrint needs Pango
+first (`brew install pango`; on Linux the equivalent package is something like
+`libpango-1.0-0 libpangocairo-1.0-0`, not verified in this session):
 
 ```
 cd render
@@ -151,100 +152,99 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install --require-hashes -r requirements.txt
 
-PEART_RENDER_TOKEN="<o mesmo valor de render.token acima>" \
+PEART_RENDER_TOKEN="<the same value as render.token above>" \
 PEART_RENDER_WORK="$(cd ../data/work && pwd)" \
 python3 app.py
 ```
 
-Banco e binários, cada um no seu próprio terminal:
+Database and binaries, each in its own terminal:
 
 ```
 make migrate
-make seed        # opcional: popula um engajamento fictício completo
-make run         # superfície interna, :8080 por padrão
-make run-portal  # superfície do portal, :8081 por padrão — opcional
+make seed        # optional: fills a complete fictional engagement
+make run         # internal surface, :8080 by default
+make run-portal  # portal surface, :8081 by default, optional
 ```
 
-O primeiro acesso a `make run` exige a criação do administrador com TOTP, igual à instalação via
-Docker. Reiniciar `make run` depois de um `git pull` que trouxe uma migration nova exige rodar
-`make migrate` de novo antes: o processo recusa subir contra um banco desatualizado.
+The first access to `make run` requires creating the administrator with TOTP, just like the Docker
+install. Restarting `make run` after a `git pull` that brought a new migration requires running
+`make migrate` again first: the process refuses to start against an outdated database.
 
-A chave mestra de cifragem fica fora do volume de dados de propósito, para nunca cair no mesmo
-backup: em instalação Docker é o arquivo `secrets/master.key` já no host, criado pelo `touch` acima
-(bind mount, não um volume só do container); em instalação systemd é o caminho de `master_key_path`
-em `config.yaml`. Assim que o primeiro administrador for criado, exporte uma cópia legível do valor
-e guarde-a em local separado do backup dos dados:
+The master encryption key sits outside the data volume on purpose, so that it never lands in the same
+backup. On a Docker install it is the `secrets/master.key` file already on the host, created by the
+`touch` above (a bind mount, not a container-only volume); on a systemd install it is the
+`master_key_path` from `config.yaml`. As soon as the first administrator is created, export a
+readable copy of the value and keep it somewhere separate from the data backup:
 
 ```
 docker compose exec peart export-key -key /etc/peart/master.key -confirm
 ```
 
-Perdê-la significa perder todas as evidências, sem recuperação.
+Losing it means losing all evidence, with no recovery.
 
-Rotação de chave está fora da v1. Nenhum comando rotaciona a identidade mestra nem a identidade de um
-engajamento: rotacionar exigiria decifrar e recifrar todo o material já cifrado para a chave antiga, e
-esse caminho não está implementado. A consequência operacional é que uma chave exposta não se troca, o
-material cifrado para ela segue legível por quem tenha a cópia, e a única operação que o PEART oferece
-sobre a chave de um engajamento é destruí-la, pelo expurgo por retenção, o que torna aquele material
-ilegível para todos, inclusive para a consultoria.
+Key rotation is out of scope for v1. No command rotates the master identity or an engagement's
+identity: rotating would require decrypting and re-encrypting every piece of material already
+encrypted to the old key, and that path is not implemented. The operational consequence is that an
+exposed key cannot be swapped, material encrypted to it stays readable by whoever holds the copy, and
+the only operation PEART offers over an engagement's key is destroying it, through the retention
+purge, which makes that material unreadable to everyone, the consultancy included.
 
-## Segurança
+## Security
 
-O PEART armazena a lista consolidada de vulnerabilidades ainda não corrigidas dos clientes de uma
-consultoria, com passo a passo de exploração e evidências que frequentemente contêm credenciais.
-Parte disso fica exposta à internet por decisão de produto, já que o cliente acessa o portal.
+PEART stores the consolidated list of a consultancy's clients' still-unfixed vulnerabilities, with
+exploitation steps and evidence that frequently contains credentials. Part of that is exposed to the
+internet by product decision, since the client reaches the portal.
 
-`docs/security.md` é normativo e descreve o modelo de ameaça, as fronteiras de confiança, o
-tratamento de conteúdo hostil e o modelo de chaves. Ele também declara explicitamente **o que não
-está protegido**, porque limitação declarada vale mais do que promessa vaga. Em resumo: o banco de
-dados fica em texto claro, o sistema não se defende do operador do host nem do administrador da
-instalação, e cifragem de disco no host é recomendada e não substituível pela aplicação.
+`docs/security.md` is normative and describes the threat model, the trust boundaries, hostile content
+handling and the key model. It also states explicitly **what is not protected**, because a declared
+limitation is worth more than a vague promise. In short: the database is in cleartext, the system does
+not defend against the host operator or the installation's administrator, and disk encryption on the
+host is recommended and cannot be substituted by the application.
 
-Para relatar uma vulnerabilidade, veja `SECURITY.md`. Relatos não são discutidos em issue pública
-antes da correção.
+To report a vulnerability, see `SECURITY.md`. Reports are not discussed in a public issue before a
+fix exists.
 
-## Documentação
+## Documentation
 
-A tabela abaixo é a documentação de engenharia deste repositório: contratos, invariantes e decisões.
-A documentação de uso não está aqui, é o handbook publicado em
+The table below is this repository's engineering documentation: contracts, invariants and decisions.
+It is written in Portuguese. User documentation is not here; it is the handbook published at
 [peart.minima.net.br](https://peart.minima.net.br/).
 
-| Documento | Conteúdo |
+| Document | Contents |
 |---|---|
-| `docs/prd.md` | O que o produto faz, para quem, com critérios de aceite |
-| `docs/security.md` | Normativo. Modelo de ameaça e requisitos de segurança |
-| `docs/security-verification.md` | Rastreabilidade: cada requisito de segurança ao teste que o impõe, ou à lacuna declarada |
-| `docs/data-model.md` | Invariantes, máquinas de estado e semântica de exclusão |
-| `docs/ux-flows.md` | Histórico: fluxos críticos como foram desenhados para a v1 |
-| `docs/adr/` | Por que cada decisão de arquitetura foi tomada |
-| `api/openapi.yaml` | Contrato da API interna |
-| `api/openapi-portal.yaml` | Contrato da API do portal |
-| `migrations/` | Schema, que é a fonte de verdade sobre os dados |
-| `CLAUDE.md` | Convenções, invariantes e armadilhas conhecidas |
+| `docs/prd.md` | What the product does, for whom, with acceptance criteria |
+| `docs/security.md` | Normative. Threat model and security requirements |
+| `docs/security-verification.md` | Traceability: every security requirement to the test that enforces it, or to the declared gap |
+| `docs/data-model.md` | Invariants, state machines and deletion semantics |
+| `docs/ux-flows.md` | Historical: critical flows as they were designed for v1 |
+| `docs/adr/` | Why each architecture decision was taken |
+| `api/openapi.yaml` | The internal API contract |
+| `api/openapi-portal.yaml` | The portal API contract |
+| `migrations/` | The schema, which is the source of truth about the data |
+| `CLAUDE.md` | Conventions, invariants and known traps |
 
-## Contribuindo
+## Contributing
 
-Contribuições são bem-vindas. Leia `CONTRIBUTING.md`: todo commit precisa de `Signed-off-by` (DCO),
-e alterações em autenticação, autorização, upload, cifragem ou renderização exigem teste que
-demonstre a propriedade de segurança preservada.
+Contributions are welcome. Read `CONTRIBUTING.md`: every commit needs `Signed-off-by` (DCO), and
+changes to authentication, authorization, upload, encryption or rendering require a test that
+demonstrates the security property is preserved.
 
-Antes de propor mudança em uma decisão de arquitetura, leia o ADR correspondente. Se a mudança se
-sustentar, ela vem acompanhada de um ADR novo que substitui o anterior.
+Before proposing a change to an architecture decision, read the matching ADR. If the change holds up,
+it comes with a new ADR that supersedes the previous one.
 
-## Licença
+## License
 
-O PEART é licenciado em duas camadas.
+PEART is licensed in two layers.
 
-O **código-fonte** está sob a **GNU Affero General Public License v3.0 only
-(AGPL-3.0-only)**; veja `LICENSE` e `NOTICE`. Distribuir, ou disponibilizar por rede uma
-versão modificada, obriga a oferecer o código-fonte correspondente sob a mesma licença. A
-AGPL não impede uso comercial, SaaS de uma versão não modificada, consultoria paga ou
-reimplementação independente.
+The **source code** is under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)**; see
+`LICENSE` and `NOTICE`. Distributing, or making available over a network, a modified version requires
+offering the corresponding source under the same license. The AGPL does not prevent commercial use,
+SaaS of an unmodified version, paid consulting or independent reimplementation.
 
-O **conteúdo** em `catalogs/` (frameworks, técnicas e metodologias) está sob
-**CC-BY-SA-4.0**; veja `catalogs/LICENSE-CATALOGS` e `licenses/CC-BY-SA-4.0.txt`. Parte é
-derivada do OWASP WSTG 4.2 e do OWASP ASVS 5.0 (ambos CC-BY-SA-4.0) e referencia
-identificadores CWE da MITRE. Os crosswalks de `catalogs/crosswalks/` são obra original do
-projeto sob **CC-BY-4.0**, mais permissiva de propósito.
+The **content** in `catalogs/` (frameworks, techniques and methodologies) is under
+**CC-BY-SA-4.0**; see `catalogs/LICENSE-CATALOGS` and `licenses/CC-BY-SA-4.0.txt`. Part of it is
+derived from OWASP WSTG 4.2 and OWASP ASVS 5.0 (both CC-BY-SA-4.0) and references MITRE CWE
+identifiers. The crosswalks in `catalogs/crosswalks/` are original work by the project under
+**CC-BY-4.0**, deliberately more permissive.
 
-"PEART" é marca dos PEART Authors; as licenças acima não concedem direitos de marca.
+"PEART" is a trademark of the PEART Authors; the licenses above grant no trademark rights.
