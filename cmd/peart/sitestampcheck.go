@@ -16,11 +16,20 @@ import (
 	"time"
 )
 
-// siteStampURL is where the published documentation site carries the stamp `make docs` writes.
+// The address of the published site is not here, and that is the point of the task that moved it
+// (THE-ADDRESS-LIVES-WHERE-THE-PRODUCT-DOES-NOT).
 //
-// The one line that moves if the address ever moves. When it does, this check goes red saying the
-// site did not answer, which is the right red for the wrong reason, and the repair is here.
-const siteStampURL = "https://peart.minima.net.br/version.json"
+// It was a constant in this file, which compiled the supplier's hostname into the binary the
+// consultancy installs in a client's environment. The binary already speaks the network -- it
+// serves HTTP and dials the rendering sidecar -- so reaching the network was never the new thing;
+// carrying a fixed address of ours was. Whoever runs `strings` on the artefact, or reviews that
+// environment's egress policy, finds it and asks why, and a product whose own description says
+// `self-hosted and offline` owes a better answer than "a check nobody there runs".
+//
+// So -url is required and the caller declares it: the `site-stamp-check` target of the Makefile, in
+// SITE_STAMP_URL, which site-address-guard keeps in step with the other files that name the site.
+// No default here, deliberately -- a default is how the address finds its way back in, one
+// convenience at a time.
 
 // siteStampAttempts is how many times the site is asked before the check concludes it did not
 // answer: the attempt plus the single retry.
@@ -70,6 +79,16 @@ const (
 	openingUnreachable = "did not answer"
 	openingNoRelease   = "no release was given to compare against"
 )
+
+// openingNoAddress is the refusal when nothing told this check where to look, and it is apart from
+// the four above rather than a fifth member of them.
+//
+// The four are verdicts about a site, reached after an address was given, and run() is where they
+// are written. This one is reached before any of that, and the distinction is what a reader of a
+// scheduled job's output needs: "nothing told me where to look" and "I looked and the site is
+// behind" call for repairs in different files. TestSiteStampRefusesAnAbsentAddress holds that it
+// stays distinct from all four.
+const openingNoAddress = "no address was given to read"
 
 // siteStampOpenings is the four of them together, for the one case that compares them with each
 // other. A slice and not a set, because the case reports which pair collided.
@@ -165,8 +184,9 @@ func (c siteStampCheck) run(ctx context.Context, out io.Writer) error {
 			"\n\tThis is not a claim that the site is behind: the check could not read it, and not"+
 			"\n\tknowing is not agreeing, which is why it is red rather than skipped. Look at the"+
 			"\n\tsite itself first."+
-			"\n\tIf the address moved, the repair is one line: siteStampURL in"+
-			"\n\tcmd/peart/sitestampcheck.go, which this check reads from the tree and nowhere else",
+			"\n\tIf the address moved, the repair is SITE_STAMP_URL in the Makefile, which is where"+
+			"\n\tthis check is given the address; site-address-guard names every other file in the"+
+			"\n\ttree that declares it, so none of them is left behind",
 			c.where, c.attempts, err)
 	case errors.Is(err, errSiteUnreadable):
 		return fmt.Errorf("%s "+openingUnreadable+": %v."+
@@ -261,6 +281,26 @@ func fetchSiteStamp(ctx context.Context, client *http.Client, address string) (s
 	return stamp, nil
 }
 
+// requireAddress refuses an invocation that named no address to read.
+//
+// A refusal and not a default. The value lives in the Makefile now, and the one thing that would
+// undo that is a fallback here: the next person in a hurry passes no -url, it works, and the
+// hostname is back in the binary. Fail-closed costs one flag at the call site, which `make
+// site-stamp-check` already writes.
+func requireAddress(address string) error {
+	if address != "" {
+		return nil
+	}
+	return errors.New(openingNoAddress + ", so this check concluded nothing." +
+		"\n\t-url is required and arrived empty or absent. The address is deliberately not compiled" +
+		"\n\tinto this binary: it is the supplier's hostname, and this binary is installed in a" +
+		"\n\tclient's environment, where an address nobody there can act on is a question somebody" +
+		"\n\tthere has to answer." +
+		"\n\tThe caller declares it. `make site-stamp-check` does, in SITE_STAMP_URL, and" +
+		"\n\tsite-address-guard keeps that declaration in step with every other file that names the" +
+		"\n\tsite")
+}
+
 // requireTransportIntegrity refuses an address whose answer could be forged in transit.
 //
 // This check carries no credential, so the only thing standing between it and a forged agreement is
@@ -301,7 +341,7 @@ func requireTransportIntegrity(address string) error {
 func cmdSiteStampCheck(args []string) int {
 	fs := flag.NewFlagSet("site-stamp-check", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	address := fs.String("url", siteStampURL, "the published site's stamp")
+	address := fs.String("url", "", "the published site's stamp; required, declared by whoever calls")
 	release := fs.String("release", "", "the latest published release the site should document")
 	timeout := fs.Duration("timeout", 15*time.Second, "deadline for one attempt at reading the stamp")
 	wait := fs.Duration("retry-wait", 5*time.Second, "how long to wait before the single retry")
@@ -310,6 +350,10 @@ func cmdSiteStampCheck(args []string) int {
 			return 0
 		}
 		return 2
+	}
+	if err := requireAddress(*address); err != nil {
+		fmt.Fprintf(os.Stderr, "site-stamp-check: %v\n", err)
+		return 1
 	}
 	if err := requireTransportIntegrity(*address); err != nil {
 		fmt.Fprintf(os.Stderr, "site-stamp-check: %v\n", err)

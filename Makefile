@@ -118,7 +118,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 check-vuln: vuln ## The gate's share that needs govulncheck
@@ -2356,6 +2356,20 @@ docs-serve: $(DOCS_STAMP) ## Live preview of the handbook at http://127.0.0.1:80
 # is how the three refusals were measured. Left empty, gh answers, and gh is asked rather than a
 # literal repository name written here because a literal is one more thing to update on a rename;
 # it resolves the repository from the checkout's own remote.
+# The address of the published site, declared here because it is no longer in the binary.
+#
+# It was a Go constant until THE-ADDRESS-LIVES-WHERE-THE-PRODUCT-DOES-NOT, which put the supplier's
+# hostname inside the artefact the consultancy installs in a client's environment: `strings` on the
+# binary found it, and whoever reviews that environment's egress policy had to be told why a product
+# whose own description says `self-hosted and offline` carries an address on the internet. It never
+# dialled without somebody invoking the subcommand, and the question arrived all the same.
+#
+# So the caller declares it and the program refuses without it. No default on the Go side,
+# deliberately: a default is how an address finds its way back into the binary, one convenience at a
+# time. `?=` so the override below still works, and site-address-guard holds this line in step with
+# the other files that name the site.
+SITE_STAMP_URL ?= https://peart.minima.net.br/version.json
+
 .PHONY: site-stamp-check
 site-stamp-check: ## Check the published documentation site documents the latest release
 	@set -e; \
@@ -2370,8 +2384,19 @@ site-stamp-check: ## Check the published documentation site documents the latest
 		}; \
 		release=$$(gh release view --json tagName --jq .tagName); \
 	fi; \
-	$(GO) run ./cmd/peart site-stamp-check -release "$$release" \
-		$(if $(SITE_STAMP_URL),-url '$(SITE_STAMP_URL)',)
+	$(GO) run ./cmd/peart site-stamp-check -release "$$release" -url '$(SITE_STAMP_URL)'
+
+.PHONY: site-address-guard
+# A program and not a recipe, and three languages decide that: the address is declared in YAML, in a
+# make variable and in Markdown prose, each with a written form of its own, and a refusal has to name
+# two files and two values for the repair to be a decision instead of a search. Three passes of
+# `grep` would read less and could not say which pair disagreed.
+#
+# The file list comes from `git ls-files`, the arrangement binary-guard established: the domain is
+# what is versioned, so a fourth declarant is read the day it is born rather than when somebody
+# remembers to extend a list of paths.
+site-address-guard: ## Every file that declares the documentation site's address declares the same one
+	@git ls-files -z | $(GO) run ./cmd/peart site-address-check -0
 
 # Every file guards-selftest plants, in one list. It clears these before the run and removes them
 # after it, and the list exists once because two copies of it would drift (task
@@ -3027,6 +3052,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red store-mode-guard "spell the mode instead of naming it"; restore $$f; green store-mode-guard; \
 	fi; \
 	verdict store-mode-guard "a file write spelling its mode as an octal literal"; \
+	if ready site-address-guard; then \
+	f=mkdocs.yml; save $$f; \
+	mutate $$f 's|^site_url: https://|site_url: https://handbook.|'; \
+	red site-address-guard "different addresses are declared"; restore $$f; green site-address-guard; \
+	fi; \
+	verdict site-address-guard "one declarant moved to another address alone"; \
 	if ready cli-escape-guard; then \
 	f=cmd/peart/user.go; save $$f; \
 	mutate $$f 's|writeln(os.Stderr, userUsage)|fmt.Fprintln(os.Stderr, userUsage)|'; \

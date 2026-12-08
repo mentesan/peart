@@ -532,6 +532,28 @@ extraível mecanicamente de qualquer forma.
   `check_version` do próprio `app.py`, que sai em vez de servir, e ela vale o que valer a
   concordância entre o piso que ele compara e o piso em que o lado Go acredita, que é o que esta
   guarda afere.
+- `site-address-guard`: todo arquivo que declara o endereço do site público declara o mesmo, e a
+  recusa nomeia os dois arquivos e os dois valores, porque decidir qual deles é o obsoleto é
+  julgamento de pessoa. Concordância e nunca correção: a guarda não sabe qual endereço está certo e
+  não tenta saber. Três formas, uma por linguagem, cada uma dizendo na própria mensagem a escrita que
+  exige: o `site_url` do `mkdocs.yml`, o `SITE_STAMP_URL` do `Makefile` e o link de Markdown cujo
+  texto visível começa pelo host para onde ele aponta. O domínio é o `git ls-files` inteiro e nunca
+  uma lista de três caminhos, e é isso que faz um quarto declarante aparecer no dia em que nascer, em
+  vez de no dia em que alguém se lembrar de estender a guarda. Nasceu de
+  THE-ADDRESS-LIVES-WHERE-THE-PRODUCT-DOES-NOT, que tirou o endereço de dentro do binário: ele era
+  uma constante Go, de modo que o artefato instalado no ambiente do cliente carregava o hostname do
+  fornecedor, achável com `strings` e sem nada que quem revisa a política de saída daquele ambiente
+  pudesse fazer com ele. Agora quem chama declara e o programa recusa sem `-url`, que é a quarta
+  recusa daquele subcomando e a única que não é veredito sobre um site. Fail-closed em cinco
+  direções, todas formas de ler nada e chamar isso de acordo: lista de caminhos vazia, arquivo
+  ilegível, forma cujo domínio não tem arquivo nenhum, forma que não casa nada onde casava, e menos
+  de dois arquivos sobrando. A última é o modo de falha da própria guarda e por isso está escrita:
+  guarda sobre um declarante é satisfeita pela coisa que julga. Ela é inalcançável com as três formas
+  que existem, porque os domínios delas são três extensões disjuntas, e por isso as formas chegam por
+  parâmetro: recusa que nenhum caso alcança é recusa que ninguém mediu. O limite reconhecido está no
+  comentário do reconhecedor de prosa: um link que intitula outro domínio com o nome dele é lido como
+  declaração e reprova, e o conserto é escrever aquele link com texto em prosa, que custa menos que
+  um reconhecedor tentando distinguir host de host.
 - `image-platform-guard`: o `Dockerfile` da raiz compila na plataforma de build e escolhe o alvo por
   variável, em quatro asserções: o `FROM` do estágio de build carrega `--platform=$BUILDPLATFORM`;
   aquele estágio declara `TARGETOS` e `TARGETARCH` como `ARG` e sem valor; todo `go build` dele tira

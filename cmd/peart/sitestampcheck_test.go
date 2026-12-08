@@ -83,7 +83,7 @@ func TestSiteStampCheckDistinguishesItsThreeReds(t *testing.T) {
 			wantMentions: []string{
 				"connection refused",
 				"not a claim that the site is behind",
-				"siteStampURL in",
+				"SITE_STAMP_URL in the Makefile",
 			},
 		},
 		{
@@ -206,6 +206,44 @@ func TestSiteStampRefusalsAreFourDistinctSentences(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSiteStampRefusesAnAbsentAddress is the refusal that came with moving the address out of this
+// binary: no -url, no verdict.
+//
+// It asserts the distinctness too, against all four openings and in both directions, because this
+// refusal shares an output stream with them and is the one that sends a reader to a different file.
+// It is not a member of siteStampOpenings for the reason written beside that slice -- the four are
+// reached through run(), this one before run() is ever constructed -- and that is exactly why the
+// comparison has to be made here rather than inherited from the case that compares those four.
+func TestSiteStampRefusesAnAbsentAddress(t *testing.T) {
+	err := requireAddress("")
+	if err == nil {
+		t.Fatal(`requireAddress("") = nil, want a refusal: a default address is what this removed`)
+	}
+	for _, want := range []string{
+		openingNoAddress,
+		"-url is required",
+		"SITE_STAMP_URL",
+		"site-address-guard",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("the refusal does not say %q, so it does not say what to do: %v", want, err)
+		}
+	}
+	for _, o := range siteStampOpenings {
+		if strings.Contains(err.Error(), o.opening) {
+			t.Fatalf("the absent-address refusal carries the %s opening %q, so it reads as a verdict"+
+				" about the site: %v", o.outcome, o.opening, err)
+		}
+		if strings.Contains(o.opening, openingNoAddress) || strings.Contains(openingNoAddress, o.opening) {
+			t.Fatalf("the absent-address opening %q and the %s opening %q contain one another",
+				openingNoAddress, o.outcome, o.opening)
+		}
+	}
+	if err := requireAddress("https://docs.example.org/version.json"); err != nil {
+		t.Fatalf("requireAddress(an address) = %v, want nil", err)
 	}
 }
 
@@ -354,14 +392,14 @@ func TestRequireTransportIntegrityRefusesAForgeableAnswer(t *testing.T) {
 		address string
 		wantErr string
 	}{
-		{"https anywhere", "https://peart.minima.net.br/version.json", ""},
+		{"https anywhere", "https://docs.example.org/version.json", ""},
 		{"http to a loopback address", "http://127.0.0.1:38123/version.json", ""},
 		{"http to localhost", "http://localhost:38123/version.json", ""},
 		{"http to ipv6 loopback", "http://[::1]:38123/version.json", ""},
-		{"http to a remote host", "http://peart.minima.net.br/version.json", "plain http"},
+		{"http to a remote host", "http://docs.example.org/version.json", "plain http"},
 		{"http to a host that merely looks local", "http://localhost.example.net/v.json", "plain http"},
 		{"a file on disk", "file:///tmp/version.json", "not one this check reads"},
-		{"no scheme at all", "peart.minima.net.br/version.json", "not one this check reads"},
+		{"no scheme at all", "docs.example.org/version.json", "not one this check reads"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

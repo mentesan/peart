@@ -162,6 +162,10 @@ var commands = []command{
 		"site-stamp-check", "Check the published documentation site documents the latest release",
 		kindChecking, cmdSiteStampCheck,
 	},
+	{
+		"site-address-check", "Check every file that declares the documentation site's address agrees",
+		kindChecking, cmdSiteAddressCheck,
+	},
 }
 
 func main() {
