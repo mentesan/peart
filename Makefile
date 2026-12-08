@@ -101,8 +101,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # has to install beyond the repository, which is the only thing that forced the CI to enumerate
 # targets by hand in the first place: check-go needs the Go toolchain plus golangci-lint and gitleaks,
 # check-vuln needs govulncheck, check-spec needs Python's openapi-spec-validator, check-render needs
-# pytest, check-docs needs the pinned mkdocs of .venv-docs and is the one group not yet in the list
-# below, for the reason written above it. check-render is its own group and not part
+# pytest, and check-docs needs the pinned mkdocs of .venv-docs. check-render is its own group and not part
 # of check-go for exactly that reason: check-go's own help text says what it needs, and that sentence
 # has to stay true. The count is not written here: this comment said 'three groups' while four
 # existed, because a number in prose is a second place for the list to live.
@@ -138,25 +137,31 @@ check-render: render-tests ## The gate's share that needs pytest, for the sideca
 # a target in shell is the same rule here: a copy checks less than the target and the drift does not
 # show.
 #
-# NOT in `check` yet, and the reason is measured rather than preferred: ci-parity-guard refuses a
-# group of `check` that no file under .github/workflows invokes as `make <group>`, and docs.yml runs
-# `make docs`. Putting this group in the gate therefore needs one token of docs.yml to change, which
-# the ticket that created the group put out of scope (THE-GATE-BUILDS-THE-HANDBOOK-IT-SHIPS). The
-# refusal, and the measurement that the one-token change turns it green on both halves of that guard,
-# are in that task's report. Until then this group is run by hand, by whoever touches documentation.
+# In `check`, since the addendum to the ticket that created it. It was born outside, for one commit,
+# and the reason was mechanical rather than preferred: ci-parity-guard refuses a group of `check` that
+# no file under .github/workflows invokes as `make <group>`, and docs.yml invoked `make docs`. The
+# token that made the group legal was out of that ticket's scope, so the group waited; the addendum
+# authorised the token and docs.yml now invokes the group, which is what the other four workflows
+# already did. A workflow calling a bare target was the exception, and it existed only because the
+# group did not.
 #
-# What changes on the day it joins `check`, said here so it is not discovered then: a refusal from
-# the stamp's own recipe will fail the whole `make check`, not just a documentation command. That is
-# the intent and not a side effect -- the stamp is what lets the tree notice the site has fallen
-# behind, so a stamp that cannot be computed is a gate failure and never a note.
+# What it costs every gate reading from here on: 1.6 s with .venv-docs built, against the 1115 s of a
+# full run, which is 0.14%, and 10.9 s on the run that builds the venv. What it buys is the breakage
+# being read before the merge rather than by whoever is publishing: with an unclosed Jinja brace in
+# handbook_theme/main.html, check-go passes whole and this group refuses naming file, line and defect.
+#
+# And a consequence that is the intent and not a side effect: a refusal from the stamp's own recipe
+# now fails the whole `make check`, not just a documentation command. The stamp is what lets this tree
+# notice the site has fallen behind, so a stamp that cannot be computed is a gate failure and never a
+# note.
 .PHONY: check-docs
 check-docs: docs ## The gate's share that needs mkdocs, for the handbook the tree ships
 
 .PHONY: check
-check: check-go check-vuln check-spec check-render test ## Everything CI runs
+check: check-go check-vuln check-spec check-render check-docs test ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: check-go check-vuln check-spec check-render test-short ## Same gates as check, browser suite left to the browser job
+check-fast: check-go check-vuln check-spec check-render check-docs test-short ## Same gates as check, browser suite left to the browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -2304,12 +2309,11 @@ endif
 # field that came back empty and not the first, because a message that says 'a field' sends the
 # reader to check all four.
 #
-# What this costs the gate, written here so it is not discovered inside a red: on the day check-docs
-# joins `check` -- it exists and is deliberately outside it today, for the reason in the group's own
-# comment -- a refusal here fails the whole `make check` and not just a documentation command. That is
-# the intent and not a side effect. The stamp is the contract with whoever reads the site, and the
-# only thing that lets this tree notice the site has fallen behind; a stamp that cannot be computed is
-# a gate failure and never a footer ornament.
+# What this costs the gate, written here so it is not discovered inside a red: a refusal here fails
+# the whole `make check` and not just a documentation command, because check-docs is one of the five
+# groups `check` is made of. That is the intent and not a side effect. The stamp is the contract with
+# whoever reads the site, and the only thing that lets this tree notice the site has fallen behind; a
+# stamp that cannot be computed is a gate failure and never a footer ornament.
 .PHONY: docs
 docs: $(DOCS_STAMP) ## Build the handbook (--strict), stamped from git with the state it documents
 	@set -e; \

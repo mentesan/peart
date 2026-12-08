@@ -65,7 +65,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      # make docs, not a hand-written pip+mkdocs pair. CLAUDE.md's parity rule: CI invokes the
+      # make check-docs, not a hand-written pip+mkdocs pair. CLAUDE.md's parity rule: CI invokes the
       # Makefile target and never restates its logic in shell, so green here and green locally
       # cannot drift apart -- which they already did once, with line-length living only in ci.yml.
-      - run: make docs
+      #
+      # The group and not the `docs` target it wraps, which is the other half of the same rule: `check`
+      # is a concatenation of groups, ci-parity-guard refuses a group no workflow invokes, and the four
+      # other workflows already name their group. This file naming the bare target was the exception,
+      # and it is what kept check-docs out of the gate for one commit.
+      - run: make check-docs
