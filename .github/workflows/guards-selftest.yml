@@ -20,13 +20,10 @@ name: guards-selftest
 # Makefile and this file. A path list would be a list that falls behind, and the two breakages above
 # are what falling behind looks like even when the list of files is right.
 #
-# Every push and pull request rather than a schedule, and the number comes first because the task
-# asked for the number and not the preference. Measured: 475s for all 88 cases, 0 skipped, on the
-# author's machine with an idle tree. Scaled by 1.50 -- the runner/local ratio of `make check-go` on
-# this same tree, 126s on run 45189771749 against 84s here, which is the nearest same-workload pair
-# that exists -- that predicts about 12 minutes of target plus 3 of setup. On a public repository's
-# standard runner a job that size costs no money, and it runs beside the other jobs instead of after
-# them. A schedule would cost two things instead. The first is the window between a needle breaking
+# Every push and pull request rather than a schedule, and the number is the runner's own: the job
+# measures 5m06s, 228s of that the target itself, proving 88 of 88 cases with 0 skipped (run #1,
+# 48115953049, on 4db4e2b). On a public repository's standard runner a job that size costs no money,
+# and it runs beside the other jobs instead of after them. A schedule would cost two things instead. The first is the window between a needle breaking
 # and anybody finding out, which is the interval itself, landing on whoever is publishing. The second
 # is a case: a scheduled trigger carries no commit range, so WINDOW_BASE arrives empty, `make
 # secrets` refuses rather than sweep nothing (measured: `make secrets WINDOW_BASE=` refuses here,
@@ -58,28 +55,41 @@ jobs:
   selftest:
     name: Every guard still fails when its defect is planted
     runs-on: ubuntu-latest
-    # Ceiling, 25 minutes, and this number is derived and not measured. That is said here because
-    # nothing else in this file can say it: job-ceiling-guard's own sum for this job is 0s, since it
-    # adds up the -timeout every `go test` in a job's steps and in the Makefile targets they reach can
-    # burn, and no line this job reaches runs `go test` at all. Its green bounds nothing about the wall
-    # clock here, so this comment is the only bound there is.
+    # Ceiling, 15 minutes, and it comes from the runner's own reading rather than from a derivation.
+    # job-ceiling-guard's own sum for this job is 0s: it adds up the -timeout every `go test` in a
+    # job's steps and in the Makefile targets they reach can burn, and no line this job reaches runs
+    # `go test` at all. Its green bounds nothing about the wall clock here, so this comment is the
+    # only bound there is.
     #
-    #     the 88 cases, measured at 475s on the author's machine, idle, 88 of 88 run,
-    #       scaled by 1.50, the runner/local ratio of `make check-go` on this tree
-    #       (126s on run 45189771749 against 84s here)                                    12m
-    #     every other step, itemised from that same run's `go` job: set up job 1s,
-    #       checkout at depth 0 3s, setup-go 28s, golangci-lint 105s, gitleaks 21s,
-    #       the two post-run steps 14s                                                     3m
-    #     slack, wider than the `go` job's 5m because the 12m above is derived: at 25m
-    #       the target may take 2.8 times its local wall before the job is killed         10m
-    #                                                                                    ---
-    #                                                                                     25m
+    #     the job, measured: run #1 (48115953049) on 4db4e2b, green                    5m06s
+    #       the target itself 228s, 88 of 88 cases, 0 skipped
+    #       the five setup steps 78s: set up job 3s, checkout at depth 0 7s,
+    #       setup-go 13s, Install golangci-lint 41s, Install gitleaks 9s
+    #     growth, at 228s over 88 cases, or 2.6s a case: twenty more cases,
+    #       which is at least twenty new guards                                          +52s
+    #     a cold Go cache, which re-pays the setup this run had warm: the 78s again       +78s
+    #     slack, the same 5m the `go` job takes and for the reason it gives, that the
+    #       next task to add a guard should not meet this number                          +5m
+    #                                                                                 --------
+    #                                                                                   12m16s
     #
-    # The first real run is what replaces the derivation: paste its wall time here and bring the
-    # ceiling down to measured plus slack, the way the `go` job's own comment does. A ceiling this far
-    # above the measurement hides growth, and the instrument for growth is this job's wall in each
-    # run's log rather than this number.
-    timeout-minutes: 25
+    # Rounded up to the next five-minute mark the other jobs in this repository use. A ceiling is not
+    # a prediction, and the rounding is slack under another name.
+    #
+    # The number this replaced is kept because the error is the lesson, not because 25m was ever
+    # right: it came from 475s measured locally, scaled by 1.50, the runner/local ratio of `make
+    # check-go` (126s on run 45189771749 against 84s locally), and it predicted about 15 minutes for
+    # a job that measures 5m06s. The local reading was not the mistake, having come back twice at
+    # 475s and 463s. The ratio was, and in the opposite direction: the two sides of it were measured
+    # a fortnight apart against different versions of check-go, so the pair was never comparable, and
+    # this target's dominant cost is eighteen golangci-lint invocations (six `lint` cases, each
+    # running the target three times), which is the part that differs most between a macOS laptop and
+    # a Linux runner. A runner/local ratio borrowed from another target does not transfer. The only
+    # number that bounds a job is a measurement of that job.
+    #
+    # Growth is still not what this number measures, and it hides more of it the higher it goes. The
+    # instrument for growth is this job's own wall in each run's log, with 5m06s as the first point.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # fetch-depth: 0 for the reason the `go` job asks for it: the `secrets` case runs `make

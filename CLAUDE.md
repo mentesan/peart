@@ -973,8 +973,9 @@ distingue as duas leituras é o texto da recusa, e é por isso que ele diz qual 
 Workflow próprio e não job na `ci.yml` porque aquele arquivo declara `paths-ignore: '**/*.md'`, que
 salta o workflow inteiro quando todo arquivo mudado é markdown. Onze dos 88 casos plantam o defeito
 em markdown, e o único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de
-markdown movendo a linha que a agulha nomeia. A frequência saiu da medição e não de preferência, 475s
-para os 88 casos com a árvore limpa e a máquina livre; a alternativa de agendamento provaria 87 de
+markdown movendo a linha que a agulha nomeia. A frequência saiu da medição e não de preferência: 475s
+para os 88 casos na máquina local, e, na primeira execução, 5m06s de job medidos no runner, 228s
+deles de alvo, com 88 de 88 e 0 pulados; a alternativa de agendamento provaria 87 de
 88, porque gatilho agendado não carrega range de commit, o `WINDOW_BASE` chega vazio e o `make
 secrets` recusa em vez de varrer nada.
 
