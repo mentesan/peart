@@ -3062,6 +3062,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red site-address-guard "different addresses are declared"; restore $$f; green site-address-guard; \
 	fi; \
 	verdict site-address-guard "one declarant moved to another address alone"; \
+	if ready site-address-guard; then \
+	f=README.md; save $$f; \
+	mutate $$f '/installation/s|](https://peart|](https://handbook.peart|'; \
+	red site-address-guard "an address nobody declared"; restore $$f; green site-address-guard; \
+	fi; \
+	verdict site-address-guard "a link in prose left behind by a move"; \
 	if ready subcommand-reach-guard; then \
 	f=cmd/peart/main.go; save $$f; \
 	mutate $$f 's|^var commands = \[\]command{|var commands = []command{\n\t{"zz-orphan-check", "Planted by guards-selftest", kindChecking, cmdConfig},|'; \

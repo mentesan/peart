@@ -73,6 +73,12 @@ var (
 	// markdownLink is any inline link. Which of them is a declaration is decided after the match,
 	// by comparing the visible text with the host it points at.
 	markdownLink = regexp.MustCompile(`\[([^\]\n]+)\]\([ \t]*(https?://[^)\s]+)[ \t]*\)`)
+	// anyLink matches an absolute http or https URL anywhere in any file, which is what the second
+	// assertion reads. It is deliberately looser than the three declaration recognisers above: a
+	// reference to the site is a reference wherever it is written, in Markdown prose, in a YAML
+	// value, in a shell comment or in a Go string, and this assertion is about where a link points
+	// and never about how it was written.
+	anyLink = regexp.MustCompile("https?://[^\\s\"'<>)\\]}`,;|\\\\]+")
 )
 
 // siteAddressForms are the three forms, in the order a refusal lists them.
@@ -238,12 +244,17 @@ func judgeSiteAddress(paths []string, forms []siteAddressForm, out io.Writer) er
 			" and change the other: a move that was not finished is followed by whoever reads the half"+
 			" that stayed behind", len(origins), strings.Join(lines, "\n"))
 	}
+	linkCensus, err := judgeSiteLinks(paths, origins[0])
+	if err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintf(out, "site-address-check: %d declaration(s) in %d file(s) agree on %s\n",
 		len(declared), len(files), origins[0])
 	for _, d := range declared {
 		_, _ = fmt.Fprintf(out, "  %s:%d (%s): %s\n", d.file, d.line, d.form, d.raw)
 	}
 	_, _ = fmt.Fprintf(out, "  scanned: %s\n", strings.Join(census, "; "))
+	_, _ = fmt.Fprint(out, linkCensus)
 	return nil
 }
 
@@ -330,4 +341,145 @@ func readSiteAddressPaths(r io.Reader, zeroTerminated bool) ([]string, error) {
 			" report agreement over any tree at all, so an empty list is a broken sweep")
 	}
 	return paths, nil
+}
+
+// siteLink is one reference to the published site: where it is written and the origin it names.
+type siteLink struct {
+	file   string
+	line   int
+	raw    string
+	origin string
+}
+
+// judgeSiteLinks is the second assertion: nobody points at the site with an address that was not
+// declared. It returns the census to print when it holds.
+//
+// It is the same subcommand as the first assertion and not a second one, because its input is the
+// first's output. The address it compares against is the origin the declarants agreed on, and a
+// separate check would have to work that out again, which means a second copy of "which address is
+// declared" living somewhere else. Two copies of that is the divergence this whole family of guards
+// exists to prevent, and it would be a strange thing to introduce inside it.
+//
+// The two assertions stay distinct in what they claim. The first says the declarants agree and
+// cannot know which value is right. This one says every link agrees with them, and it does know
+// which value is right, because the first established it. Prose still declares nothing; what
+// changes is that prose is now checked.
+//
+// What this cannot see, and the census measured both of them. A link to a SIBLING host under the
+// same parent domain, handbook.minima.net.br say, is another host by this rule and passes; so does
+// every stale link once the site moves to an unrelated domain, because from that moment the old
+// links are textually indistinguishable from links to somebody else's site. Covering the sibling
+// case means deriving the parent domain from the declared host, and only a public suffix list knows
+// where to cut: one label off `peart.minima.net.br` gives `minima.net.br`, and one label off
+// `peart.example.com` gives `example.com`, and a rule that cannot tell those apart would either
+// miss the sibling or claim every link under a public suffix. Measured over the tree this was
+// written against: 939 URLs in 1129 files, 64 distinct scheme and host pairs, and exactly one host
+// at or under the site's own, which is the site. There is no sibling to protect today, and the day
+// one is born is the day to decide this with a measurement instead of a guess.
+//
+// A tracked file that has to write a non-declared address for the site -- the selftest's own
+// mutation expressions are the only ones in this tree -- writes it so that no contiguous URL under
+// the site's host appears anywhere: those cases carry a sed line address rather than the whole URL
+// twice, which keeps the Makefile free of the thing this assertion refuses. The first attempt did
+// carry it, and this assertion refused the clean tree over the Makefile, naming the case's own
+// replacement text. One line of sed is not worth a file of exceptions.
+func judgeSiteLinks(paths []string, declaredOrigin string) (string, error) {
+	declaredHost, err := hostOfOrigin(declaredOrigin)
+	if err != nil {
+		return "", err
+	}
+	read, links, err := collectSiteLinks(paths, declaredHost)
+	if err != nil {
+		return "", err
+	}
+	if len(links) == 0 {
+		return "", fmt.Errorf("not one of the %d file(s) read carries a link to %s, when the"+
+			" declarations themselves are links to it: finding none means this recogniser is broken"+
+			" rather than the tree being in order", read, declaredHost)
+	}
+	var stale []siteLink
+	for _, l := range links {
+		if l.origin != declaredOrigin {
+			stale = append(stale, l)
+		}
+	}
+	if len(stale) > 0 {
+		var b strings.Builder
+		fmt.Fprintf(&b, "%d link(s) point at the documentation site with an address nobody"+
+			" declared:\n", len(stale))
+		for _, l := range stale {
+			fmt.Fprintf(&b, "    %s:%d: %q\n", l.file, l.line, l.raw)
+			fmt.Fprintf(&b, "      names %s, and the declared address is %s\n", l.origin, declaredOrigin)
+		}
+		b.WriteString("  The declarations agree with each other, so this is prose that stayed" +
+			" behind. A link to the site is the one kind of link this tree can keep in step" +
+			" mechanically, and the repair is to write the declared address")
+		return "", errors.New(b.String())
+	}
+	files := map[string]bool{}
+	for _, l := range links {
+		files[l.file] = true
+	}
+	return fmt.Sprintf("  %d link(s) to the site in %d file(s), every one on %s\n"+
+		"  scanned: %d file(s) for a link to %s or a subdomain of it\n",
+		len(links), len(files), declaredOrigin, read, declaredHost), nil
+}
+
+// hostOfOrigin reads the host back out of an origin this check produced, port included.
+func hostOfOrigin(origin string) (string, error) {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Hostname() == "" {
+		return "", fmt.Errorf("the declared address %q carries no host to compare links against,"+
+			" which cannot happen once the declarants agree and is a defect here if it does", origin)
+	}
+	return parsed.Hostname(), nil
+}
+
+// collectSiteLinks reads every path and returns the links that point at host or a subdomain of it,
+// along with how many files were read, so the census reports what was read and not what somebody
+// expected to be there.
+//
+// Membership is decided on the hostname, with the port left out, while agreement is decided on the
+// origin, with the port left in. That asymmetry is deliberate: a link to the site on another port
+// is a link to the site, and it has to be reachable by the comparison rather than fall out of the
+// domain before it is made.
+func collectSiteLinks(paths []string, host string) (int, []siteLink, error) {
+	read := 0
+	var found []siteLink
+	for _, p := range paths {
+		contents, err := os.ReadFile(p) //nolint:gosec // paths come from `git ls-files` on this repository
+		if err != nil {
+			// Staged for deletion, or a broken symlink: it carries no link. Anything else is a file
+			// this assertion could not read, and reading nothing from it is indistinguishable from
+			// it holding no link at all.
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return 0, nil, fmt.Errorf("read %s: %w", p, err)
+		}
+		read++
+		text := string(contents)
+		for _, m := range anyLink.FindAllStringIndex(text, -1) {
+			// A URL at the end of a sentence carries the full stop, and the trailing dot would put
+			// the host one label away from the declared one, out of the domain of this assertion.
+			raw := strings.TrimRight(text[m[0]:m[1]], ".")
+			parsed, err := url.Parse(raw)
+			if err != nil {
+				continue
+			}
+			h := strings.ToLower(parsed.Hostname())
+			if h != host && !strings.HasSuffix(h, "."+host) {
+				continue
+			}
+			origin, err := originOf(raw)
+			if err != nil {
+				return 0, nil, fmt.Errorf("%s:%d links to the site as %q, and it %v",
+					p, 1+strings.Count(text[:m[0]], "\n"), raw, err)
+			}
+			found = append(found, siteLink{
+				file: p, line: 1 + strings.Count(text[:m[0]], "\n"), raw: raw, origin: origin,
+			})
+		}
+	}
+	return read, found, nil
 }

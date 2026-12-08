@@ -570,6 +570,22 @@ extraível mecanicamente de qualquer forma.
   comentário do reconhecedor de prosa: um link que intitula outro domínio com o nome dele é lido como
   declaração e reprova, e o conserto é escrever aquele link com texto em prosa, que custa menos que
   um reconhecedor tentando distinguir host de host.
+  Desde EVERY-LINK-TO-THE-SITE-USES-THE-DECLARED-ADDRESS ela carrega uma segunda asserção, no mesmo
+  subcomando: ninguém aponta para o site com endereço que não foi declarado. O domínio é todo link de
+  todo arquivo versionado cujo host seja o declarado ou um subdomínio dele, e link para outro host
+  não é assunto dela. As duas convivem e afirmam coisas diferentes: a primeira diz que os
+  declarantes concordam e não sabe qual valor é o certo; a segunda sabe, porque a primeira o
+  estabeleceu, e é por isso que mora no mesmo subcomando em vez de recalcular por conta própria qual
+  endereço é o declarado. Prosa continua não declarando nada; o que muda é que prosa passa a ser
+  conferida. Pertinência se decide pelo hostname sem a porta e concordância pela origem com a porta,
+  de modo que link para o site em outra porta é alcançado pela comparação em vez de cair fora do
+  domínio antes dela. O limite medido está no comentário: host irmão sob o mesmo domínio pai passa, e
+  todo link velho passa a partir do dia em que o site muda de domínio, porque aí ele é
+  indistinguível de link para o site de outra pessoa; cobrir o irmão exigiria lista de sufixos
+  públicos para saber onde cortar. E caso que precisa escrever um endereço não declarado, como as
+  expressões de mutação do próprio `guards-selftest`, escreve de modo que nenhuma URL contígua sob o
+  host do site apareça em arquivo versionado: os casos dela usam endereço de linha no `sed` por essa
+  razão, e não por estilo. Uma linha de `sed` não vale um arquivo de exceções.
 - `image-platform-guard`: o `Dockerfile` da raiz compila na plataforma de build e escolhe o alvo por
   variável, em quatro asserções: o `FROM` do estágio de build carrega `--platform=$BUILDPLATFORM`;
   aquele estágio declara `TARGETOS` e `TARGETARCH` como `ARG` e sem valor; todo `go build` dele tira

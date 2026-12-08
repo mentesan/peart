@@ -4,7 +4,9 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -257,5 +259,149 @@ func TestSelfTitledLinkRecogniserReadsOnlyDeclarations(t *testing.T) {
 				t.Fatalf("findSelfTitledLinks(%q) = %v, want %v", tc.text, got, tc.found)
 			}
 		})
+	}
+}
+
+// proseLinkTree is the three agreeing declarations plus one line of prose carrying the link under
+// test, which is how this tree writes a link to a page of the site.
+func proseLinkTree(t *testing.T, prose string) []string {
+	t.Helper()
+	return writeSiteAddressTree(t, [][2]string{
+		{"mkdocs.yml", agreeingMkdocs},
+		{"Makefile", agreeingMakefile},
+		{"README.md", agreeingMarkdown + prose},
+	})
+}
+
+// TestSiteLinkAssertionRefusesALinkNobodyDeclared is the second assertion, and the table is built
+// around its two boundaries. One is what counts as the site: the declared host, a subdomain of it
+// and another port are in, while a host that merely ends in the declared one without the dot is
+// out, which is the suffix bug this rule is written to avoid. The other is what counts as agreement:
+// the origin, so a scheme downgrade on the right host is a refusal and not a pass.
+func TestSiteLinkAssertionRefusesALinkNobodyDeclared(t *testing.T) {
+	cases := []struct {
+		name    string
+		prose   string
+		refuses bool
+		wants   []string
+	}{
+		{
+			name:    "the declared host, downgraded to http",
+			prose:   "Read [Direct install](http://docs.example.org/installation/direct/) first.\n",
+			refuses: true,
+			wants: []string{"an address nobody declared", "README.md:",
+				"http://docs.example.org", "https://docs.example.org"},
+		},
+		{
+			name:    "a subdomain of the declared host",
+			prose:   "Read [Direct install](https://handbook.docs.example.org/install/) first.\n",
+			refuses: true,
+			wants:   []string{"an address nobody declared", "https://handbook.docs.example.org"},
+		},
+		{
+			name:    "the declared host on another port",
+			prose:   "Read [Direct install](https://docs.example.org:8443/install/) first.\n",
+			refuses: true,
+			wants:   []string{"an address nobody declared", "https://docs.example.org:8443"},
+		},
+		{
+			name:    "a host that ends in the declared one without the dot",
+			prose:   "Read [somewhere else](https://notdocs.example.org/install/) first.\n",
+			refuses: false,
+		},
+		{
+			name:    "another host entirely",
+			prose:   "Read the [releases page](https://github.com/x/y/releases) first.\n",
+			refuses: false,
+		},
+		{
+			name:    "the declared address, written in prose",
+			prose:   "Read [Direct install](https://docs.example.org/installation/direct/) first.\n",
+			refuses: false,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var out strings.Builder
+			err := judgeSiteAddress(proseLinkTree(t, c.prose), siteAddressForms, &out)
+			if !c.refuses {
+				if err != nil {
+					t.Fatalf("this link is not this assertion's business, and it spoke: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("a link nobody declared passed:\n%s", out.String())
+			}
+			for _, want := range c.wants {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not say %q:\n%v", want, err)
+				}
+			}
+			if !regexp.MustCompile(`README\.md:\d+`).MatchString(err.Error()) {
+				t.Errorf("the refusal names no line, so nobody can find the link:\n%v", err)
+			}
+		})
+	}
+}
+
+// TestSiteLinkAssertionRefusesWhatItCouldNotMeasure covers the two ways this assertion can read
+// nothing and call that agreement. Both go through judgeSiteLinks directly, because neither is
+// reachable through a tree that satisfies the first assertion: the declarations are themselves
+// links to the site, so a tree that passes the first always carries at least one.
+func TestSiteLinkAssertionRefusesWhatItCouldNotMeasure(t *testing.T) {
+	t.Run("not one file carries a link to the site", func(t *testing.T) {
+		paths := writeSiteAddressTree(t, [][2]string{
+			{"a.txt", "this file names no address at all\n"},
+			{"b.txt", "and neither does this one\n"},
+		})
+		_, err := judgeSiteLinks(paths, "https://docs.example.org")
+		if err == nil {
+			t.Fatal("a sweep that found no link reported agreement it never measured")
+		}
+		if !strings.Contains(err.Error(), "recogniser is broken") {
+			t.Errorf("the refusal does not say the recogniser is what broke:\n%v", err)
+		}
+	})
+	t.Run("the declared address carries no host", func(t *testing.T) {
+		paths := writeSiteAddressTree(t, [][2]string{{"a.md", agreeingMarkdown}})
+		_, err := judgeSiteLinks(paths, "not-an-origin")
+		if err == nil {
+			t.Fatal("an address with no host left this assertion with nothing to compare against")
+		}
+		if !strings.Contains(err.Error(), "no host to compare links against") {
+			t.Errorf("the refusal does not name what is missing:\n%v", err)
+		}
+	})
+}
+
+// TestSiteAddressCheckReadsThisTree runs both assertions over the repository itself, through the
+// same domain the Makefile target gives them: `git ls-files`, and never a directory walk, because a
+// walk would read the untracked files this check is not responsible for, including the gate's own
+// logs, which quote both a declared and a mutated address by the time anybody runs this.
+func TestSiteAddressCheckReadsThisTree(t *testing.T) {
+	const root = "../.."
+	// Every argument a literal, so this needs no gosec exemption to say what it obviously is.
+	listed, err := exec.Command("git", "-C", root, "ls-files", "-z").Output()
+	if err != nil {
+		t.Fatalf("list this tree's files: %v", err)
+	}
+	var paths []string
+	for _, p := range strings.Split(string(listed), "\x00") {
+		if p != "" {
+			paths = append(paths, filepath.Join(root, p))
+		}
+	}
+	if len(paths) == 0 {
+		t.Fatal("git listed no file, so this case would judge nothing")
+	}
+	var out strings.Builder
+	if err := judgeSiteAddress(paths, siteAddressForms, &out); err != nil {
+		t.Fatalf("this tree does not satisfy both assertions: %v", err)
+	}
+	for _, want := range []string{"declaration(s) in", "link(s) to the site in"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the green output is missing %q, so one assertion did not report:\n%s", want, out.String())
+		}
 	}
 }
