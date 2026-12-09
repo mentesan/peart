@@ -28,19 +28,26 @@ rather than one of them extracting the value from the other: a different version
 disable whole linters that CI does not run, or the reverse, leaving a green local `make lint` saying
 nothing about agreement with CI. Each of those targets asks only for the tool it uses: `lint` depends
 on `lint-tool-check`, `vuln` depends on `vuln-tool-check`, and both depend on `toolchain-pin-check`,
-which is the common half. They fail loudly, with instructions, if the pinned toolchain does not
-resolve, if `golangci-lint` is at the wrong version, or if the target's tool is missing, rather than
-letting the gate simply not run, or run against the wrong target, in silence. On a development
-machine both are installed, and then `make toolchain-check` runs the two preflights at once: that is
-what is worth running before you start.
+which is the common half. `vuln-python` asks for the third tool, `pip-audit`
+(`pipx install pip-audit`), through `vuln-python-tool-check`, which needs no toolchain pin: it is a
+Python program reading `render/requirements.txt`, and it analyses no GOROOT. It is deliberately
+unpinned, for the reason `govulncheck` is, and the reason is written in the preflight itself. They
+fail loudly, with instructions, if the pinned toolchain does not resolve, if `golangci-lint` is at the
+wrong version, or if the target's tool is missing, rather than letting the gate simply not run, or run
+against the wrong target, in silence. On a development machine all three are installed, and then
+`make toolchain-check` runs the three preflights at once: that is what is worth running before you
+start. It counted two until `vuln-python` joined `check-vuln`, which meant the gate needed three tools
+and this target vouched for two, so the answer it gave a newcomer was a green followed by a red from
+the next command.
 
-The gate asks for two other tools, which have nothing to do with the toolchain pin and so are not in
-that preflight: `gitleaks`, which the `secrets` target uses inside `check-go`, and
-`openapi-spec-validator` (`pip install openapi-spec-validator`), which the `spec` target uses inside
-`check-spec`. Each has its own preflight, `secrets-tool-check` and `spec-tool-check`, which refuses
-and names the install command. Neither depends on `toolchain-pin-check`: `gitleaks` reads files and
-the validator is Python, and neither analyses a GOROOT, which is the only reason the toolchain pin
-exists.
+The gate asks for two tools that `toolchain-check` leaves out: `gitleaks`, which the `secrets` target
+uses inside `check-go`, and `openapi-spec-validator` (`pip install openapi-spec-validator`), which the
+`spec` target uses inside `check-spec`. Each has its own preflight, `secrets-tool-check` and
+`spec-tool-check`, which refuses and names the install command. Neither depends on
+`toolchain-pin-check`, and neither does `vuln-python-tool-check`: `gitleaks` reads files, the validator
+and `pip-audit` are Python, and none of the three analyses a GOROOT, which is the only reason the
+toolchain pin exists. So what `toolchain-check` groups is a convenience rather than a shared
+dependency on that pin, and these two are the ones it leaves to their own targets.
 
 `gitleaks` has a pin of its own, which is a different thing: it has to be exactly the version in
 `.gitleaks-version` (8.30.1 today), installed with `go install

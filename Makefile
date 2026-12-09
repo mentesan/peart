@@ -814,10 +814,17 @@ vuln-python-tool-check: ## Preflight for vuln-python: pip-audit on PATH
 	}
 
 .PHONY: toolchain-check
-# Both tool preflights at once, which is what a dev machine wants to ask and what CONTRIBUTING.md
-# tells a newcomer to run. No CI job depends on it, deliberately: a job that asked for both would be
-# back to the defect the split above repairs.
-toolchain-check: lint-tool-check vuln-tool-check ## Preflight for lint and vuln together, for a dev machine
+# Every tool preflight at once, which is what a dev machine wants to ask and what CONTRIBUTING.md
+# tells a newcomer to run. No CI job depends on it, deliberately: a job that asked for all three
+# would be back to the defect the split above repairs.
+#
+# It counts three since vuln-python joined check-vuln, and it had to: the gate needed three tools
+# while this target asked for two, so a newcomer got a green here and a red from the next command,
+# which is the one failure mode a preflight exists to prevent. What it groups is convenience and no
+# longer a shared dependency on the toolchain pin -- vuln-python-tool-check does not depend on it,
+# for the same reason secrets-tool-check and spec-tool-check do not, and those two stay with their
+# own targets. CONTRIBUTING.md says which two this leaves out.
+toolchain-check: lint-tool-check vuln-tool-check vuln-python-tool-check ## Preflight for lint, vuln and vuln-python together, for a dev machine
 
 .PHONY: lint
 lint: lint-tool-check ## golangci-lint
