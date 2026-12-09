@@ -120,7 +120,14 @@ WINDOW_BASE ?= refs/remotes/origin/main
 check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
-check-vuln: vuln ## The gate's share that needs govulncheck
+# Two scanners, one group, because what decides a group here is the tool the runner has to install
+# beyond the repository, and these two are the vulnerability tools: govulncheck for the Go side and
+# pip-audit for the sidecar's pinned Python tree. The sidecar had no scanner at all until
+# THE-PYTHON-SIDECAR-GETS-ITS-OWN-VULNERABILITY-GATE, and the cost of that was measured rather than
+# imagined: five advisories, three of them critical, sat pinned in render/requirements.txt with no
+# run of `make check` able to notice, and what reported them was a setting in a vendor's web
+# interface that runs on nobody's machine.
+check-vuln: vuln vuln-python ## The gate's share that needs govulncheck and pip-audit
 
 .PHONY: check-spec
 check-spec: spec ## The gate's share that needs Python's openapi-spec-validator
@@ -788,6 +795,24 @@ vuln-tool-check: toolchain-pin-check ## Preflight for vuln: govulncheck on PATH
 		exit 1; \
 	}
 
+.PHONY: vuln-python-tool-check
+# pip-audit is not pinned, and that is the same classification that keeps govulncheck at @latest
+# rather than an oversight to repair: this is a check moved to the world, whose result changes when
+# the world changes instead of when the code does. A vulnerability scanner older than its own
+# database is the one kind of tool in this gate whose newest version is always the right one, and a
+# pinned one would report a quiet, stale green. Presence is therefore the whole check, and it is not
+# a formality: without it `make vuln-python` would be a target that cannot run, and a gate which
+# cannot run must say so instead of passing.
+vuln-python-tool-check: ## Preflight for vuln-python: pip-audit on PATH
+	@command -v pip-audit >/dev/null 2>&1 || { \
+		echo "pip-audit not found in PATH; run: pipx install pip-audit (or pip install pip-audit)"; \
+		echo; \
+		echo "It audits render/requirements.txt, the sidecar's pinned Python tree, against the"; \
+		echo "advisory databases. It is deliberately unpinned: a scanner older than its own data"; \
+		echo "reports a stale green, which is the one answer a vulnerability gate must not give."; \
+		exit 1; \
+	}
+
 .PHONY: toolchain-check
 # Both tool preflights at once, which is what a dev machine wants to ask and what CONTRIBUTING.md
 # tells a newcomer to run. No CI job depends on it, deliberately: a job that asked for both would be
@@ -1018,6 +1043,49 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 		exit 1; \
 	fi; \
 	$(GO) run ./cmd/peart vuln-exception-check -json "$$out" -exceptions .govulncheck-exceptions; \
+	verdict=$$?; \
+	rm -f "$$out" "$$err"; \
+	exit $$verdict
+
+.PHONY: vuln-python
+# The sidecar's half, in the shape the vuln target above established: JSON to a file, the scanner's
+# status captured before any decision, no pipe, and the verdict belonging to a subcommand rather
+# than to the scanner.
+#
+# The input is render/requirements.txt and only that file. render/requirements-test.txt is left out
+# deliberately, and the absence is documented rather than silent: the .txt is the only Python
+# content that reaches production, installed by --require-hashes inside an image pinned by digest,
+# while the test dependency (pytest, and nothing else) never leaves the runner. An advisory in a
+# test runner is worth knowing and is not worth blocking a merge, which is a different decision from
+# the one this gate makes.
+#
+# --require-hashes is what production uses, so it is what gets audited; it also implies no dependency
+# resolution, which is correct for a fully pinned file and keeps the audit off the network for
+# anything but the advisory database itself.
+#
+# pip-audit's status cannot be the verdict, and that is not a style choice: it exits 1 both when it
+# finds advisories and when it fails to run, measured on 2026-12-09 against this file (findings: 1,
+# missing input: 1, bad flag: 2). What separates the two is whether a readable document arrived, so
+# an empty stdout is its own red with the scanner's stderr transcribed, a status outside its two
+# documented outcomes is likewise red, and everything else is handed to the checker, whose fourth
+# refusal covers a document that is present but not the shape this gate reads.
+vuln-python: vuln-python-tool-check ## Known advisories in the sidecar's pinned Python tree, minus the dated exceptions. Blocks the merge.
+	@out=$$(mktemp); err=$$(mktemp); \
+	pip-audit --require-hashes -r render/requirements.txt -f json > "$$out" 2> "$$err"; \
+	scan=$$?; \
+	if [ $$scan -gt 1 ]; then \
+		echo "vuln-python: pip-audit exited $$scan, so there is no scan to judge:"; \
+		sed 's/^/  /' "$$err"; \
+		rm -f "$$out" "$$err"; \
+		exit 1; \
+	fi; \
+	if [ ! -s "$$out" ]; then \
+		echo "vuln-python: pip-audit exited $$scan and wrote no output, so there is no scan to judge:"; \
+		sed 's/^/  /' "$$err"; \
+		rm -f "$$out" "$$err"; \
+		exit 1; \
+	fi; \
+	$(GO) run ./cmd/peart vuln-python-exception-check -json "$$out" -exceptions .pip-audit-exceptions; \
 	verdict=$$?; \
 	rm -f "$$out" "$$err"; \
 	exit $$verdict

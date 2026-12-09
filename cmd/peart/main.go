@@ -154,6 +154,10 @@ var commands = []command{
 		kindChecking, cmdVulnExceptionCheck,
 	},
 	{
+		"vuln-python-exception-check", "Judge pip-audit's findings against the dated exceptions file",
+		kindChecking, cmdVulnPythonExceptionCheck,
+	},
+	{
 		"js-syntax", "Parse every application JS module, catching a syntax error before the browser suite",
 		kindChecking, cmdJSSyntax,
 	},

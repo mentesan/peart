@@ -1,0 +1,25 @@
+# Dated exceptions for the 'vuln-python' gate target, which audits the sidecar's pinned Python tree
+# (render/requirements.txt). The Go half has its own file, .govulncheck-exceptions, and the two are
+# deliberately not merged: pip-audit and govulncheck report different things in different shapes.
+# One per line:
+#
+#   <id>  <expiry YYYY-MM-DD>  <reason, one sentence>
+#
+# The id is the one pip-audit prints, not an alias. Matching on the printed id and never on the
+# alias list is deliberate: an alias set changes between scanner versions, and a line that silently
+# starts excusing a different advisory is worse than a line that goes red asking to be rewritten.
+#
+# An exception only silences an advisory until its date. On the day after, the gate goes red naming
+# the id and the date, and that red is a request for a new decision, never a prompt to push the date
+# forward by reflex. A line whose id pip-audit no longer reports is also red, from the other side,
+# so the list cannot outlive what it excuses -- and that same refusal is what catches a mistyped id.
+#
+# The reason is the whole point, and it has to be anchored in what makes the defect unreachable
+# here, not in a general statement about the product. "The sidecar has no network" would keep
+# reading as true on the day somebody adds a route, and the risk would return with nothing to refuse
+# it. Name the parameter no call passes, the format that never arrives, the interpreter the image
+# does not install.
+#
+# Moving the pin is the first answer and an exception is the second. An advisory with a published
+# fixed version is a dependency bump; an exception is for the one with no fix, or with a fix whose
+# cost is a decision somebody has to write down.

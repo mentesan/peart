@@ -688,15 +688,24 @@ jobs:
           # govulncheck is markedly faster than a cold compile every run.
           cache: true
       - name: Install govulncheck
-        # @latest is deliberate here, and this is the one install in this tree that is right to be
-        # unpinned. The reason is declared and not left to a comment: the Makefile's vuln-tool-check
+        # @latest is deliberate here, and this is the one `go install` in this tree that is right to
+        # be unpinned. The reason is declared and not left to a comment: the Makefile's vuln-tool-check
         # writes it, and .go-install-pin-exceptions carries it on the line that exempts this install
         # from go-install-pin-guard. This comment used to recommend pinning, which contradicted both.
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
-      - name: Gate checks that need govulncheck
-        # `make check-vuln`: the group, which runs the Makefile's own vuln target under the pinned
-        # toolchain its vuln-tool-check preflight resolves. The bare `govulncheck ./...` that stood here
-        # ran under whatever Go the runner had, which is not the same check.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install pip-audit
+        # Unpinned for the same reason as the install above, and declared the same way: the
+        # Makefile's vuln-python-tool-check writes the reason, and a scanner older than its own
+        # advisory database is the one tool here whose newest version is always the right one.
+        # go-install-pin-guard does not reach a pip install, so there is no exceptions line to add.
+        run: pip install pip-audit
+      - name: Gate checks that need govulncheck and pip-audit
+        # `make check-vuln`: the group, which runs the Makefile's own vuln and vuln-python targets
+        # under the pinned toolchain its preflights resolve. The bare `govulncheck ./...` that stood
+        # here ran under whatever Go the runner had, which is not the same check.
         run: make check-vuln
 
   spec:
