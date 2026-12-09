@@ -30,8 +30,17 @@ WORKDIR /app
 # compromised index or a silently swapped wheel is rejected instead of installed. It also demands
 # every dependency be hash-pinned, not only the one this file names directly, which is why
 # requirements.txt carries the full resolved tree, not only weasyprint itself.
+#
+# --only-binary :all: is what makes that refusal reach the wheel, and the reason is measured, not
+# inferred. requirements.txt lists the sdist's hash alongside every wheel's, because pip-compile
+# resolves one entry per distribution. With a wheel hash rejected, pip does not stop: it falls back
+# to the sdist, whose own hash in the same list is intact, and builds from source. Measured on
+# 2026-12-09 against this very file with one character of the pillow wheel hash flipped: without the
+# option the install exits 0 having downloaded pillow-13.0.0.tar.gz and compiled it; with the option
+# it exits 1 naming the hash it got against the hashes it expected. So the control docs/security.md
+# section 12 describes is the pair, and --require-hashes alone states a property it does not hold.
 COPY requirements.txt .
-RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
 COPY app.py .
 

@@ -58,6 +58,28 @@ não só do Python.
 Consequência para quem escreve ticket: a frase de protocolo que acompanha cada tarefa ganha a cauda
 quando a mutação for em Python, porque uma regra que não chega a quem executa não é regra.
 
+A mesma forma aparece uma camada acima, e lá o que executa não é nem o fonte nem o `.pyc`: é outro
+artefato da mesma distribuição. Mutar um caractere de um hash de wheel em `render/requirements.txt` e
+instalar com `--require-hashes` sai **0**, com tudo instalado. O arquivo lista, para cada
+distribuição, o hash de cada wheel publicado **e** o do sdist, porque o `pip-compile` resolve uma
+entrada por distribuição e não uma por artefato; com o wheel recusado, o pip não para, promove o sdist,
+cujo hash na mesma lista continua íntegro, e compila do fonte. O que roda é um wheel construído na
+hora, com outro hash, que ninguém pediu e que nada confere.
+
+Medido em 09/12/2026, na tarefa THE-PRODUCTION-INSTALL-REFUSES-A-SOURCE-BUILD, com o hash do wheel do
+Pillow mutado no último caractere. Sem a opção, `Downloading pillow-13.0.0.tar.gz`, `Building wheel
+for pillow`, `Successfully installed`, status 0. Com `--only-binary :all:`, `Downloading
+pillow-13.0.0-cp312-cp312-macosx_11_0_arm64.whl` e então a recusa, status 1, nomeando o hash recebido
+contra os esperados.
+
+Consequência para quem muta hash de dependência Python: **o procedimento exige `--only-binary :all:`
+na invocação que julga a mutação**, senão o verde convida a leitura errada, a de que o controle por
+hash não morde, quando o que houve é o que esta seção descreve, o artefato que rodou não ser o que foi
+mutado. E, antes disso, exige escolher o hash do artefato que **esta** plataforma seleciona: o pip só
+confere o que ele baixou, então mutar a linha do wheel de outra arquitetura não mede nada e sai verde
+pelo mesmo motivo. Qual linha é essa sai de um `pip download` transcrito, nunca de dedução sobre o
+nome do arquivo.
+
 ## Uma mutação por vez, conferida por hash antes da seguinte
 
 Restaurar não é o fim do passo; conferir que restaurou é. Entre uma mutação e a próxima, o arquivo
