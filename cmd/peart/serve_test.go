@@ -71,7 +71,7 @@ func fakeRenderSidecar(t *testing.T) string {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "weasyprint": "68.0"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "weasyprint": "70.0"})
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

@@ -2,7 +2,7 @@
 
 Respostas às quatro perguntas, medidas contra `web/theme/report.css` e `web/theme/fixture.html`,
 renderizados pelo código de `render/app.py` (a mesma função `render()` que o sidecar expõe por
-HTTP), WeasyPrint 68.0, a versão fixada em `render/requirements.txt`.
+HTTP), WeasyPrint 68.0, a versão fixada em `render/requirements.txt` quando esta medição foi feita.
 
 **Sobre o ambiente**: as respostas abaixo foram medidas duas vezes. Primeiro localmente, sem
 Docker — Pango, gdk-pixbuf, DejaVu e WeasyPrint 68.0 instalados direto no host, chamando a mesma

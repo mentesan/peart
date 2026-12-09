@@ -393,8 +393,12 @@ manualmente.
 
 ### 6.3 Demais requisitos do renderizador
 
-Versão mínima do WeasyPrint é **68.0**, verificada na inicialização do sidecar, que se recusa a
-subir com versão inferior. As dependências Python são fixadas por versão e hash.
+Versão mínima do WeasyPrint é **70.0**, verificada na inicialização do sidecar, que se recusa a
+subir com versão inferior. O piso nasceu em 68.0, por causa da CVE-2025-68616 citada em 6.1, e subiu
+na emenda de 09/12/2026 da ADR 0005: a PYSEC-2026-3940 contorna o `url_fetcher` do documento por dois
+canais do próprio `write_pdf()`, o `xmp_metadata` e o `stylesheets`, e a PYSEC-2026-4311 entrega os
+bytes de imagem obtidos ao despachante genérico de formatos do Pillow. As duas estão corrigidas em
+70.0. As dependências Python são fixadas por versão e hash.
 
 O WeasyPrint entra como sidecar com API mínima, não como invocação da CLI, porque a CLI não oferece
 ponto de injeção para o `url_fetcher` customizado e portanto não permite a camada 2.

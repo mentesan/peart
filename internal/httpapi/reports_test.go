@@ -79,7 +79,7 @@ func fakeRenderSidecar(t *testing.T) *report.Client {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "weasyprint": "68.0"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "weasyprint": "70.0"})
 	})
 	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

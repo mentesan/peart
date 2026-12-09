@@ -1,13 +1,15 @@
 # Source for render/requirements.txt. Edit this file, never requirements.txt directly.
 #
-# ADR 0005 and docs/security.md section 12 require WeasyPrint 68.0 or newer, because of
-# CVE-2025-68616; render/app.py checks the installed version at startup as well, so a downgrade
-# here is caught twice, not trusted to this file alone.
+# ADR 0005, amended on 2026-12-09, and docs/security.md section 6.3 require WeasyPrint 70.0 or
+# newer: PYSEC-2026-3940 bypasses the document's url_fetcher through write_pdf's xmp_metadata and
+# stylesheets channels, and PYSEC-2026-4311 hands fetched image bytes to Pillow's generic format
+# dispatcher. Both are fixed in 70.0. render/app.py checks the installed version at startup as
+# well, so a downgrade here is caught twice, not trusted to this file alone.
 #
 # Regenerate requirements.txt after changing a pin here: `make render-requirements`. That target is
 # the only thing that writes the generated file, hashes and preamble included.
 
-weasyprint==68.0
+weasyprint==70.0
 
 # Pillow is named here, rather than left to WeasyPrint's own dependency, because five open
 # advisories against Pillow 12.3.0 are fixed in 13.0.0, and all five arrived transitively:
@@ -18,7 +20,7 @@ weasyprint==68.0
 #   PDF append accepts a malformed shared page-tree DAG, causing resource exhaustion (high)
 #   the P;2L and P;4L decoders may read 1 to 3 bytes past the passed buffer size (moderate)
 #
-# The floor is here and not in a WeasyPrint bump because WeasyPrint 68.0 declares
+# The floor is here and not in a WeasyPrint bump because WeasyPrint declares
 # `Requires-Dist: Pillow >=9.1.0`, with no ceiling, and therefore accepts 13.0.0 unchanged: the
 # image decoder is fixed without moving the renderer floor that ADR 0005 sets. Lowering this line
 # reopens all five, and there is no startup check for it, unlike the WeasyPrint floor above.

@@ -146,13 +146,13 @@ func TestCompareVersions(t *testing.T) {
 		a, b []int
 		want int
 	}{
-		{[]int{68, 0}, []int{68, 0}, 0},
-		{[]int{68, 1}, []int{68, 0}, 1},
-		{[]int{67, 9}, []int{68, 0}, -1},
-		{[]int{68}, []int{68, 0}, -1}, // Python: (68,) < (68, 0)
-		{[]int{68, 0, 1}, []int{68, 0}, 1},
-		{[]int{}, []int{68, 0}, -1},
-		{[]int{69}, []int{68, 0}, 1},
+		{[]int{70, 0}, []int{70, 0}, 0},
+		{[]int{70, 1}, []int{70, 0}, 1},
+		{[]int{69, 9}, []int{70, 0}, -1},
+		{[]int{70}, []int{70, 0}, -1}, // Python: (70,) < (70, 0)
+		{[]int{70, 0, 1}, []int{70, 0}, 1},
+		{[]int{}, []int{70, 0}, -1},
+		{[]int{71}, []int{70, 0}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%v_vs_%v", tt.a, tt.b), func(t *testing.T) {
@@ -168,15 +168,15 @@ func TestMeetsMinVersion(t *testing.T) {
 		raw  string
 		want bool
 	}{
-		{"68.0", true},
-		{"68.1", true},
-		{"69.0", true},
-		{"70", true},
-		{"68.0.1", true},
-		{"68.0rc1", true},
-		{"67.9", false},
-		{"67.99.99", false},
-		{"68", false}, // a bare major with no minor is still older than "68.0"
+		{"70.0", true},
+		{"70.1", true},
+		{"71.0", true},
+		{"72", true},
+		{"70.0.1", true},
+		{"70.0rc1", true},
+		{"69.9", false},
+		{"69.99.99", false},
+		{"70", false}, // a bare major with no minor is still older than "70.0"
 		{"not-a-version", false},
 		{"", false},
 	}
@@ -337,7 +337,7 @@ func TestClient_CheckVersion(t *testing.T) {
 	}{
 		{
 			name:         "exact minimum version",
-			handler:      healthResponder("68.0"),
+			handler:      healthResponder("70.0"),
 			wantErr:      false,
 			wantVerified: true,
 		},
@@ -349,7 +349,7 @@ func TestClient_CheckVersion(t *testing.T) {
 		},
 		{
 			name:         "older version",
-			handler:      healthResponder("67.9"),
+			handler:      healthResponder("69.9"),
 			wantErr:      true,
 			wantVerified: false,
 		},
@@ -402,7 +402,7 @@ func TestClient_CheckVersion(t *testing.T) {
 	})
 
 	t.Run("downgrade after a prior successful check locks the client again", func(t *testing.T) {
-		version := "68.0"
+		version := "70.0"
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			healthResponder(version)(w, r)
 		}))
@@ -454,7 +454,7 @@ func TestClient_Render_RecoversFromNeverVerified(t *testing.T) {
 	workRoot := t.TempDir()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/healthz", healthResponder("70.0"))
 	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
 		var req renderRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -479,7 +479,7 @@ func TestClient_Render_Success(t *testing.T) {
 	var renderCalled bool
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/healthz", healthResponder("70.0"))
 	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("X-Peart-Token"); got != "test-token" {
 			t.Errorf("sidecar received token %q, want %q", got, "test-token")
@@ -563,7 +563,7 @@ func TestClient_Render_SidecarErrorDestroysJobDir(t *testing.T) {
 	workRoot := t.TempDir()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/healthz", healthResponder("70.0"))
 	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	})
@@ -596,7 +596,7 @@ func TestClient_Render_TimeoutDestroysJobDir(t *testing.T) {
 	release := make(chan struct{})
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/healthz", healthResponder("70.0"))
 	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
 		<-release
 		w.WriteHeader(http.StatusOK)

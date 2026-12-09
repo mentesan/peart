@@ -34,7 +34,7 @@ import pytest
 def _load_app():
     """Import render/app.py with a stand-in weasyprint, returning the module."""
     stub = types.ModuleType("weasyprint")
-    stub.__version__ = "68.0"
+    stub.__version__ = "70.0"
     sys.modules["weasyprint"] = stub
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import app  # noqa: PLC0415 - imported late, after the stub is in place
@@ -228,17 +228,17 @@ def test_a_percent_encoded_name_is_decoded(fetch, job):
 # --------------------------------------------------------------- the version floor
 
 
-@pytest.mark.parametrize("version", ["67.9", "67.0", "0", "1.2.3"])
+@pytest.mark.parametrize("version", ["69.9", "69.0", "0", "1.2.3"])
 def test_check_version_exits_below_the_floor(monkeypatch, version):
-    """ADR 0005's floor is 68.0, and a fix that never reaches the installation does not exist."""
+    """ADR 0005's floor is 70.0, and a fix that never reaches the installation does not exist."""
     monkeypatch.setattr(app.weasyprint, "__version__", version, raising=False)
     with pytest.raises(SystemExit) as caught:
         app.check_version()
-    assert "68.0 or newer is required" in str(caught.value)
+    assert "70.0 or newer is required" in str(caught.value)
     assert version in str(caught.value)
 
 
-@pytest.mark.parametrize("version", ["68.0", "68.1", "69.0", "100.0", "68.0b1"])
+@pytest.mark.parametrize("version", ["70.0", "70.1", "71.0", "100.0", "70.0b1"])
 def test_check_version_accepts_the_floor_and_above(monkeypatch, version):
     """Equal passes, newer passes, and a trailing suffix does not drag it below."""
     monkeypatch.setattr(app.weasyprint, "__version__", version, raising=False)

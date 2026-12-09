@@ -26,13 +26,15 @@ import (
 )
 
 // sidecarMinVersion is the WeasyPrint version floor ADR 0005 sets, identical to render/app.py's own
-// MIN_VERSION: the fix for CVE-2025-68616, a url_fetcher SSRF bypass via HTTP redirect, landed in
-// 68.0. The two copies cannot share a source, since one is Python and one is Go, and what keeps them
+// MIN_VERSION. The ADR's 2026-12-09 amendment moved it to 70.0, where PYSEC-2026-3940, a url_fetcher
+// bypass through two of write_pdf's own channels, and PYSEC-2026-4311, image bytes handed to Pillow's
+// generic format dispatcher, are both fixed; the original floor and the CVE that set it stay in the
+// ADR. The two copies cannot share a source, since one is Python and one is Go, and what keeps them
 // equal is measurement and not intent: weasyprint-floor-guard reads this declaration, app.py's
 // assignment and render/requirements.txt's pin, and fails when the three disagree. Both comments
 // still name the ADR, because the ADR is where the number is decided and the guard deliberately does
 // not read prose.
-const sidecarMinVersion = "68.0"
+const sidecarMinVersion = "70.0"
 
 // Asset is one evidence image a render job stages into its own job directory before invoking the
 // sidecar. ID is the id an "evidence:<id>" Markdown image reference names, exactly as
@@ -176,14 +178,14 @@ func (c *Client) CheckVersion(ctx context.Context) error {
 	return nil
 }
 
-// meetsMinVersion reports whether raw, a dotted version string such as "68.0" or "68.1.2", is at
+// meetsMinVersion reports whether raw, a dotted version string such as "70.0" or "70.1.2", is at
 // least sidecarMinVersion. Comparison is component-wise on the leading digits of each dot-separated
-// part, the same rule render/app.py's own parse_version applies, so a suffix like "68.0rc1" still
-// compares as 68.0 instead of failing to parse.
+// part, the same rule render/app.py's own parse_version applies, so a suffix like "70.0rc1" still
+// compares as 70.0 instead of failing to parse.
 //
 // The comparison itself has to match Python's tuple ordering exactly, not just its digits: app.py
 // compares two tuples of that shape with Python's own "<", where a tuple that runs out of elements
-// while otherwise equal to a longer one counts as the smaller of the two -- (68,) < (68, 0) is true
+// while otherwise equal to a longer one counts as the smaller of the two -- (70,) < (70, 0) is true
 // in Python. A naive "pad the shorter one with zeros" comparison in Go would treat those as equal
 // instead, which would make this function accept a sidecar version string app.py's own check would
 // have refused to start on. compareVersions reproduces the Python rule so the two independent

@@ -30,7 +30,7 @@ import pytest
 def _load_app():
     """Import render/app.py with a stand-in weasyprint, returning the module."""
     stub = types.ModuleType("weasyprint")
-    stub.__version__ = "68.0"
+    stub.__version__ = "70.0"
     sys.modules["weasyprint"] = stub
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import app  # noqa: PLC0415 - imported late, after the stub is in place

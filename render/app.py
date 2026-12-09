@@ -38,7 +38,7 @@ from urllib.parse import unquote, urlparse
 
 import weasyprint
 
-MIN_VERSION = (68, 0)
+MIN_VERSION = (70, 0)
 
 WORK_ROOT = Path(os.environ.get("PEART_RENDER_WORK", "/work")).resolve()
 LISTEN_HOST = os.environ.get("PEART_RENDER_HOST", "0.0.0.0")

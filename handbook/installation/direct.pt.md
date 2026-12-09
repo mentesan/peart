@@ -127,8 +127,8 @@ dos pacotes da sua distribuição, listados em [Pré-requisitos](prerequisites.m
 
 O sidecar lê seu token de `/etc/peart/render.env`, como `PEART_RENDER_TOKEN`, e esse valor precisa ser
 igual ao `render.token` do `config.yaml`; a unit fornece o diretório de trabalho, host e porta
-(`/var/lib/peart/work`, `127.0.0.1:8090`). A ADR 0005 exige WeasyPrint 68.0 ou mais novo por causa da
-CVE-2025-68616, e o `app.py` confere a versão em tempo de execução, então rebaixar só o arquivo de
+(`/var/lib/peart/work`, `127.0.0.1:8090`). A ADR 0005 exige WeasyPrint 70.0 ou mais novo, piso que a emenda
+de 09/12/2026 dela subiu, e o `app.py` confere a versão em tempo de execução, então rebaixar só o arquivo de
 requisitos não basta para rodar uma versão velha: o sidecar recusa subir.
 
 Ao atualizar o PEART, refaça este diretório a partir da mesma tag e reinstale os requisitos, para o

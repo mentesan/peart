@@ -3026,41 +3026,41 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	verdict group-contract-guard "a unit drops the shared group"; \
 	if ready weasyprint-floor-guard; then \
 	f=internal/report/render.go; save $$f; g=internal/report/doc.go; save $$g; \
-	mutate $$f 's|^const sidecarMinVersion = "68.0"$$|// const sidecarMinVersion = "68.0"|'; \
-	printf '\nconst sidecarMinVersion = "68.0"\n' >> $$g; \
+	mutate $$f 's|^const sidecarMinVersion = "70.0"$$|// const sidecarMinVersion = "70.0"|'; \
+	printf '\nconst sidecarMinVersion = "70.0"\n' >> $$g; \
 	red weasyprint-floor-guard "declares no const sidecarMinVersion"; \
 	restore $$f; restore $$g; green weasyprint-floor-guard; \
 	fi; \
 	verdict weasyprint-floor-guard "the Go declaration commented out, its text left in place"; \
 	if ready weasyprint-floor-guard; then \
 	rm -rf render/__pycache__; f=render/app.py; save $$f; \
-	mutate $$f 's|^MIN_VERSION = (68, 0)$$|# MIN_VERSION = (68, 0)|'; \
+	mutate $$f 's|^MIN_VERSION = (70, 0)$$|# MIN_VERSION = (70, 0)|'; \
 	red weasyprint-floor-guard "no module-level assignment of MIN_VERSION"; \
 	restore $$f; rm -rf render/__pycache__; green weasyprint-floor-guard; \
 	fi; \
 	verdict weasyprint-floor-guard "the sidecar's own assignment commented out"; \
 	if ready weasyprint-floor-guard; then \
 	rm -rf render/__pycache__; f=render/app.py; save $$f; \
-	mutate $$f 's|^MIN_VERSION = (68, 0)$$|MIN_VERSION = (67, 0)|'; \
+	mutate $$f 's|^MIN_VERSION = (70, 0)$$|MIN_VERSION = (69, 0)|'; \
 	red weasyprint-floor-guard "declarations disagree"; \
 	restore $$f; rm -rf render/__pycache__; green weasyprint-floor-guard; \
 	fi; \
 	verdict weasyprint-floor-guard "the sidecar's floor moving under the Go one"; \
 	if ready weasyprint-floor-guard; then \
 	f=render/requirements.txt; save $$f; \
-	mutate $$f 's|^weasyprint==68.0 |weasyprint==67.9 |'; \
+	mutate $$f 's|^weasyprint==70.0 |weasyprint==69.9 |'; \
 	red weasyprint-floor-guard "declarations disagree"; restore $$f; green weasyprint-floor-guard; \
 	fi; \
 	verdict weasyprint-floor-guard "the resolved pin moving under both floors"; \
 	if ready weasyprint-floor-guard; then \
 	f=render/requirements.in; save $$f; \
-	mutate $$f 's|^weasyprint==68.0$$|weasyprint==67.9|'; \
+	mutate $$f 's|^weasyprint==70.0$$|weasyprint==69.9|'; \
 	red weasyprint-floor-guard "render/requirements.in"; restore $$f; green weasyprint-floor-guard; \
 	fi; \
 	verdict weasyprint-floor-guard "the pip source moving under the file it generates"; \
 	if ready weasyprint-floor-guard; then \
 	f=.github/workflows/ci.yml; save $$f; \
-	mutate $$f 's|^      - run: python -m py_compile render/app.py$$|      - run: echo weasyprint 68.0 or newer|'; \
+	mutate $$f 's|^      - run: python -m py_compile render/app.py$$|      - run: echo weasyprint 70.0 or newer|'; \
 	red weasyprint-floor-guard "names WeasyPrint next to a number"; restore $$f; green weasyprint-floor-guard; \
 	fi; \
 	verdict weasyprint-floor-guard "a workflow naming a floor of its own again"; \

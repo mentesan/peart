@@ -153,7 +153,7 @@ func fakeSidecar(t *testing.T) *Client {
 	workRoot := t.TempDir()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/healthz", healthResponder("70.0"))
 	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
 		var req renderRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -487,7 +487,7 @@ func blockingSidecar(t *testing.T, release <-chan struct{}) *Client {
 	workRoot := t.TempDir()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/healthz", healthResponder("70.0"))
 	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
 		<-release
 		var req renderRequest

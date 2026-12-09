@@ -172,9 +172,12 @@ administrativo. Remover sequências de controle antes de imprimir qualquer conte
 **Tarja removível.** Redação é achatada de forma destrutiva na rendition. Sobreposição em camada
 entrega a credencial sob o retângulo preto.
 
-**Versão do WeasyPrint.** Mínimo 68.0, verificado na inicialização do sidecar. A CVE-2025-68616 é
-um bypass de proteção SSRF via redirecionamento, e o `url_fetcher` customizado não pode ser a
-defesa principal.
+**Versão do WeasyPrint.** Mínimo 70.0, verificado na inicialização do sidecar. O piso nasceu em
+68.0, pela CVE-2025-68616, um bypass de proteção SSRF via redirecionamento, e subiu na emenda de
+09/12/2026 da ADR 0005, pela PYSEC-2026-3940, que contorna o `url_fetcher` do documento por dois
+canais do próprio `write_pdf()`, o `xmp_metadata` e o `stylesheets`. As duas são a mesma falha duas
+vezes, e é por isso que o piso é a defesa: o `url_fetcher` customizado não pode ser a defesa
+principal.
 
 **Excluir o reteste mais recente** precisa recalcular o estado a partir do anterior. É o caso que
 se esquece.
