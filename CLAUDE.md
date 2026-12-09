@@ -324,7 +324,8 @@ reimplementando seis em shell e deixando doze sem rodar em lugar nenhum.
 O mecanismo tem duas metades. **`check` é a concatenação de alvos de grupo**, não uma lista plana:
 `check: check-go check-vuln check-spec check-render check-docs test`. A divisão é pelo que o runner
 precisa ter instalado além do repositório: `check-go` o toolchain Go mais `golangci-lint` e
-`gitleaks`, `check-vuln` o `govulncheck`, `check-spec` o `openapi-spec-validator`, `check-render` o
+`gitleaks`, `check-vuln` o `govulncheck` e o `pip-audit`, `check-spec` o `openapi-spec-validator`,
+`check-render` o
 `pytest` do sidecar, `check-docs` o mkdocs fixado em `.venv-docs`. Um alvo não consegue estar no
 portão e fora de um grupo porque não existe outro lugar onde ele caiba. **E a `ci-parity-guard` reprova** quando um grupo de que o `check` depende não é invocado
 como `make <grupo>` por nenhum arquivo sob `.github/workflows/`, então apagar um job não encolhe o
@@ -921,6 +922,26 @@ Fail-closed no que não conseguir ler: stream vazio, truncado, ou sem o objeto `
 rodada emite, tudo isso é erro e não resultado vazio, porque "nenhum achado" é exatamente o que um
 portão de vulnerabilidade não pode concluir por acidente. Arquivo de exceções ausente é zero
 exceções, que só torna o portão mais rígido.
+
+O sidecar Python tem a sua metade desde THE-PYTHON-SIDECAR-GETS-ITS-OWN-VULNERABILITY-GATE, e ela é
+alvo irmão e não reuso: `vuln-python` roda o `pip-audit` sobre o `render/requirements.txt`, o veredito
+é do `vuln-python-exception-check`, e as exceções datadas moram em `.pip-audit-exceptions`. Os dois
+checadores ficam separados de propósito, porque o `govulncheck` reporta caminho de chamada e alcança
+profundidade de símbolo, enquanto o `pip-audit` lê arquivo de pinos e reporta todo aviso contra uma
+versão, sem noção de quem chama o quê: um checador para os dois carregaria a união de dois formatos
+que se movem em ciclos próprios, sem nada comparando as duas metades.
+
+Duas diferenças mecânicas valem saber antes de mexer. O `pip-audit` sai 1 tanto ao achar aviso quanto
+ao falhar em rodar, de modo que o status não separa os dois casos como separa no `govulncheck`; o que
+separa é ter chegado documento legível, e por isso o alvo trata stdout vazio como vermelho próprio,
+com o stderr transcrito. E o quarto modo de reprovação do checador, entrada que não casa com o
+esquema, existe porque o scanner não é fixado: uma mudança de formato dele precisa chegar como
+vermelho e nunca como lista vazia de achados, que é exatamente o que se leria como árvore limpa.
+
+A entrada é o `render/requirements.txt` e só ele. O `render/requirements-test.txt` fica fora, e a
+ausência é documentada no comentário do alvo em vez de silenciosa: o `.txt` é o único conteúdo Python
+que chega à produção, instalado por `--require-hashes` dentro de imagem presa por digest, enquanto a
+dependência de teste nunca sai do runner.
 
 A razão escrita na linha é a parte que envelhece mal, e por isso ela é ancorada no valor que nunca
 chega, nunca numa afirmação geral sobre o produto. "O PEART não lê planilha" continuaria lendo como
