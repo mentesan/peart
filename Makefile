@@ -815,16 +815,27 @@ vuln-python-tool-check: ## Preflight for vuln-python: pip-audit on PATH
 
 .PHONY: toolchain-check
 # Every tool preflight at once, which is what a dev machine wants to ask and what CONTRIBUTING.md
-# tells a newcomer to run. No CI job depends on it, deliberately: a job that asked for all three
-# would be back to the defect the split above repairs.
+# tells a newcomer to run. No CI job depends on it, deliberately: a job that asked for all five would
+# be back to the defect the split above repairs, a target refused for a requirement that is not its
+# own.
 #
-# It counts three since vuln-python joined check-vuln, and it had to: the gate needed three tools
-# while this target asked for two, so a newcomer got a green here and a red from the next command,
-# which is the one failure mode a preflight exists to prevent. What it groups is convenience and no
-# longer a shared dependency on the toolchain pin -- vuln-python-tool-check does not depend on it,
-# for the same reason secrets-tool-check and spec-tool-check do not, and those two stay with their
-# own targets. CONTRIBUTING.md says which two this leaves out.
-toolchain-check: lint-tool-check vuln-tool-check vuln-python-tool-check ## Preflight for lint, vuln and vuln-python together, for a dev machine
+# The principle, which is what decides the sixth tool without anybody having to ask: this target asks
+# for every tool the gate needs installed. Adherence is NOT the shared dependency on
+# toolchain-pin-check any more. That used to be the rule, and it stopped being one the day
+# vuln-python-tool-check joined by convenience, with the rule left behind: three of these five need
+# no pin at all, because gitleaks reads files while the validator and pip-audit are Python, and none
+# of the three analyses a GOROOT, which is the only thing the pin exists for.
+#
+# What survives is the argument that put vuln-python here, and it never was about pins: this target
+# exists to be the thing worth running before starting, so a gate needing more tools than it vouches
+# for answers a newcomer with a green followed by a red from the next command. It was two against
+# three, then three against five, and the same sentence was true both times. The list being the
+# gate's own is what makes it false for good.
+#
+# So a sixth tool the gate needs goes here, with its own preflight, and whether it shares the pin
+# decides nothing. Each target still asks only for the tool it uses; this one is the union, and the
+# union is not a shortcut any of them may take.
+toolchain-check: lint-tool-check vuln-tool-check vuln-python-tool-check secrets-tool-check spec-tool-check ## Preflight for every tool the gate needs installed, for a dev machine
 
 .PHONY: lint
 lint: lint-tool-check ## golangci-lint
