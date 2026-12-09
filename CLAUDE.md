@@ -825,6 +825,26 @@ extraível mecanicamente de qualquer forma.
   porque é onde esta guarda é descrita, com o termo fundido citado de propósito e dentro de uma
   negação; estender o conjunto para todo markdown da árvore faz a guarda condenar a própria
   descrição, e o autoteste tem o caso que prova isso.
+- `support-promise-guard`: a promessa de janela de suporte mora no `SECURITY.md` e em lugar nenhum
+  mais. Duas asserções: nenhuma das três redações conhecidas aparece sob `handbook/` ou `docs/`, e o
+  declarante continua afirmando a inglesa exatamente uma vez. A segunda é o que faz "um declarante"
+  querer dizer um: sem ela a guarda se satisfaz com uma árvore onde a promessa foi apagada, que é a
+  outra forma de ficar sem política, e guarda sobre um declarante que nunca lê o declarante é
+  satisfeita pela coisa que julga. Ela julga redação e nunca sentido, e isso está dito na própria
+  recusa: é uma guarda sobre as redações conhecidas desta promessa, não sobre qualquer promessa de
+  suporte que alguém venha a escrever com outras palavras. Nasceu de uma reversão de decisão no
+  adendo a THE-SUPPORT-PROMISE-HAS-ONE-DECLARANT, cujo argumento original era que um declarante só
+  não tem concordância a manter: o argumento cobria concordância e não cobria detecção, e detecção
+  foi o que falhou. O censo que contou os declarantes procurou quatro frases inventadas, e a página
+  em português não usa nenhuma das quatro, de modo que ela atravessou inteira a tarefa que existia
+  para removê-la; o `tools/handbook_check.py` também não a viu, porque compara contagem de seções do
+  par de páginas e nunca as palavras delas. O `docs/` entra inteiro, `docs/adr/` incluído, e ali um
+  achado é o único sem conserto ordinário, porque ADR é registro histórico que não se edita: hoje
+  nenhum ADR escreve qualquer das três formas, e no dia em que escrever a decisão é uma exclusão
+  nomeada, como a ADR 0026 na `documented-procedure-guard`, nunca reescrever história para calar uma
+  guarda. Negação está fora do alcance dela, como na `handbook-methodology-guard`, e página que
+  precise de uma destas frases por outra razão é divergência a reportar com o caso concreto, não
+  exceção declarada de antemão.
 
 **Suíte de navegador.**
 

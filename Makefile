@@ -117,7 +117,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard support-promise-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 # Two scanners, one group, because what decides a group here is the tool the runner has to install
@@ -1398,6 +1398,17 @@ handbook-modes-guard: ## Fail on a handbook command setting a governed directory
 .PHONY: handbook-methodology-guard
 handbook-methodology-guard: ## Fail on a handbook page adopting several methodologies, or fusing methodology with framework
 	@$(GO) run ./cmd/peart handbook-methodology-check
+
+.PHONY: support-promise-guard
+# Policy restated in a second place comes to say two things, and here it did: the handbook's release
+# page carried a pre-1.0 support window in both languages, long after SECURITY.md carried the current
+# one, and the census that was supposed to find both pages searched four phrases none of which the
+# Portuguese page uses. tools/handbook_check.py could not see it either -- it compares the section
+# counts of a page pair, never their words. So this sweeps the known wordings, in both languages, and
+# also asserts the declarant still states it once: a guard over one declarant that never reads the
+# declarant is satisfied by the thing it judges.
+support-promise-guard: ## The support window promise lives in SECURITY.md and nowhere else
+	@$(GO) run ./cmd/peart support-promise-check
 
 .PHONY: documented-procedure-guard
 # The procedure a reader outside this repository copies into a script, written in twelve places. The
@@ -3181,6 +3192,27 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		steady handbook-methodology-guard; restore $$f; green handbook-methodology-guard; \
 	fi; \
 	verdict_scope handbook-methodology-guard "the page that documents this guard, which names the term"; \
+	if ready support-promise-guard; then \
+		f=handbook/releases/index.pt.md; save $$f; \
+		mutate $$f 's|^## Versões suportadas$$|## Versões suportadas: só a última versão lançada recebe correção de segurança|'; \
+		red support-promise-guard "states which versions receive a security fix" \
+			"(wording: recebe correção de segurança)"; \
+		restore $$f; green support-promise-guard; \
+	fi; \
+	verdict support-promise-guard "the handbook promising a support window again"; \
+	if ready support-promise-guard; then \
+		f=SECURITY.md; save $$f; \
+		mutate $$f '/^Only the latest released version receives security fixes\.$$/d'; \
+		red support-promise-guard "states the support window 0 time(s)"; \
+		restore $$f; green support-promise-guard; \
+	fi; \
+	verdict support-promise-guard "the declarant that stopped declaring"; \
+	if ready support-promise-guard; then \
+		f=handbook/releases/index.md; save $$f; \
+		mutate $$f 's|^## Supported versions$$|## Supported versions: a security fix reaches the latest release only|'; \
+		steady support-promise-guard; restore $$f; green support-promise-guard; \
+	fi; \
+	verdict_scope support-promise-guard "a page naming the subject without making the promise"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-portal$$/d'; \

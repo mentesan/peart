@@ -174,6 +174,10 @@ var commands = []command{
 		"subcommand-reach-check", "Check every checking subcommand is invoked by a target the gate reaches",
 		kindChecking, cmdSubcommandReachCheck,
 	},
+	{
+		"support-promise-check", "Check the support window promise lives in SECURITY.md and nowhere else",
+		kindChecking, cmdSupportPromiseCheck,
+	},
 }
 
 func main() {

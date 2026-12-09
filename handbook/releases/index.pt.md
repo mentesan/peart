@@ -29,9 +29,14 @@ nova puxa.
 
 ## Versões suportadas
 
-Enquanto o projeto está antes do 1.0, só a última versão lançada recebe correção de segurança. Uma
-vulnerabilidade numa dependência que afeta o PEART é tratada como vulnerabilidade do PEART: uma versão
-corrigida é lançada com a dependência atualizada. Ver [Reportar uma vulnerabilidade](../security/disclosure.md).
+Mantenha a instalação na última versão lançada. É esta a instrução operacional que esta página lhe
+deve, e é tudo que esta página diz sobre o assunto.
+
+Quais versões uma correção de segurança alcança, e como a vulnerabilidade de uma dependência é
+tratada, são política, e a política tem uma casa só: a
+[política de segurança](https://github.com/mentesan/peart/security/policy) do repositório. Ela não é
+reafirmada aqui, para que não possa passar a dizer duas coisas. Para reportar uma vulnerabilidade, veja
+[Reportar uma vulnerabilidade](../security/disclosure.md).
 
 ## Changelog
 

@@ -28,9 +28,13 @@ pulls.
 
 ## Supported versions
 
-While the project is before 1.0, only the latest released version receives security fixes. A vulnerability
-in a dependency that affects PEART is treated as a vulnerability in PEART: a fixed version is released with
-the dependency updated. See [Reporting a vulnerability](../security/disclosure.md).
+Keep your installation on the latest released version. That is the operational instruction this page
+owes you, and it is the whole of what this page says on the subject.
+
+Which versions a security fix reaches, and how a dependency's vulnerability is handled, are policy, and
+the policy has one home: the repository's [security policy](https://github.com/mentesan/peart/security/policy).
+It is not restated here, so that it cannot come to say two things. To report a vulnerability, see
+[Reporting a vulnerability](../security/disclosure.md).
 
 ## Changelog
 

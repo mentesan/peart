@@ -99,7 +99,7 @@ type methodologyFinding struct {
 // runHandbookMethodologyCheck fails when a handbook page fuses methodology with framework, or says
 // an engagement adopts more than one methodology.
 func runHandbookMethodologyCheck(pages string) error {
-	files, err := methodologyPages(pages)
+	files, err := markdownPageSet(pages)
 	if err != nil {
 		return err
 	}
@@ -135,13 +135,17 @@ func runHandbookMethodologyCheck(pages string) error {
 	return nil
 }
 
-// methodologyPages resolves every pattern in the set, in order, without duplicates.
+// markdownPageSet resolves every pattern in the set, in order, without duplicates.
 //
 // One git ls-files call per pattern and never one call for all of them, because a pattern matching
 // nothing has to be a failure naming that pattern. A set that quietly lost README.md would leave
 // the front page unjudged and still report a clean tree, which is exactly the reach defect the set
 // was widened to fix, and it would report it in the same silence.
-func methodologyPages(set string) ([]string, error) {
+//
+// Shared with support-promise-check, which resolves a page set the same way and needs the same
+// refusal: a second copy of a fail-closed resolver is how two copies come to fail closed on
+// different things. The name says markdown and not methodology for that reason.
+func markdownPageSet(set string) ([]string, error) {
 	patterns := strings.Fields(set)
 	if len(patterns) == 0 {
 		return nil, errors.New("the page set is empty, so this guard would judge nothing and pass" +
