@@ -11,3 +11,18 @@
 #       --output-file=render/requirements.txt render/requirements.in
 
 weasyprint==68.0
+
+# Pillow is named here, rather than left to WeasyPrint's own dependency, because five open
+# advisories against Pillow 12.3.0 are fixed in 13.0.0, and all five arrived transitively:
+#
+#   heap buffer overflow in ImagingJpegDecode (critical)
+#   argument injection in the Ghostscript call, potentially leading into RCE (critical)
+#   heap buffer overflow in FlashPix (FPX) JPEG decoding, leads to code execution (critical)
+#   PDF append accepts a malformed shared page-tree DAG, causing resource exhaustion (high)
+#   the P;2L and P;4L decoders may read 1 to 3 bytes past the passed buffer size (moderate)
+#
+# The floor is here and not in a WeasyPrint bump because WeasyPrint 68.0 declares
+# `Requires-Dist: Pillow >=9.1.0`, with no ceiling, and therefore accepts 13.0.0 unchanged: the
+# image decoder is fixed without moving the renderer floor that ADR 0005 sets. Lowering this line
+# reopens all five, and there is no startup check for it, unlike the WeasyPrint floor above.
+pillow>=13.0.0
