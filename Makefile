@@ -2165,6 +2165,17 @@ RENDER_VENV := .venv-render
 RENDER_STAMP := $(RENDER_VENV)/.requirements-stamp
 RENDER_VENV_DRIFT := $(call venv-drift,$(RENDER_VENV),$(RENDER_PYTHON_ID))
 
+# The environment the real-renderer proofs need: the production pin set, installed by hash, plus the
+# pinned pytest. Deliberately NOT .venv-render, and that separation is the point of both. .venv-render
+# exists to prove that `make check-render` costs one wheel and no native libraries, which is what lets
+# the sidecar's own refusals be checked on any machine; installing WeasyPrint into it would take that
+# property away and make the cheap half of the gate depend on pango. So there are two venvs because
+# there are two questions: can app.py's decisions be read without a renderer, and does the renderer
+# this tree pins behave the way those decisions assume.
+SIDECAR_VENV := .venv-sidecar
+SIDECAR_STAMP := $(SIDECAR_VENV)/.requirements-stamp
+SIDECAR_VENV_DRIFT := $(call venv-drift,$(SIDECAR_VENV),$(RENDER_PYTHON_ID))
+
 # The pip-compile environment, pinned on the two axes that decide the bytes of the generated file.
 # pip-tools is the obvious one; pip is the less obvious one and is pinned for the same reason, since
 # pip-tools resolves through pip's own internals, so the resolver that picks a version and a set of
@@ -2238,6 +2249,38 @@ render-python-check:
 .PHONY: render-tests
 render-tests: render-python-check $(RENDER_STAMP) ## The sidecar's url fetcher and version floor, under pytest
 	@$(RENDER_VENV)/bin/pytest render -q
+
+
+$(SIDECAR_STAMP): render/requirements.txt render/requirements-test.txt
+ifneq ($(SIDECAR_VENV_DRIFT),)
+	@echo "sidecar-proofs: rebuilding $(SIDECAR_VENV): $(SIDECAR_VENV_DRIFT)"
+endif
+	@echo "sidecar-proofs: creating $(SIDECAR_VENV) from render/requirements.txt with $(RENDER_PYTHON) (by hash; this runs once)"
+	@$(RENDER_PYTHON) -m venv --clear $(SIDECAR_VENV)
+	@$(SIDECAR_VENV)/bin/pip install --quiet --disable-pip-version-check --require-hashes -r render/requirements.txt
+	@$(SIDECAR_VENV)/bin/pip install --quiet --disable-pip-version-check -r render/requirements-test.txt
+	@touch $@
+
+.PHONY: sidecar-proofs
+# The two proofs this tree has about the renderer it actually ships, run where the renderer exists.
+# Outside `check` on purpose, for the reason that keeps check-render cheap: these need pango and the
+# native libraries under it, and a gate that demanded them on every machine would be a gate most
+# contributors cannot read. The guarantee is the CI job's, which sets PEART_REQUIRE_SIDECAR so that a
+# runner without the renderer fails instead of skipping; here the variable is NOT set, so running
+# this target on a machine that cannot import weasyprint still skips, with the message it had.
+#
+# The Go half is the whole package and not a -run filter naming the sidecar tests. A filter is a
+# second list of what the proofs are called, kept by hand, and its failure mode is that it stops
+# matching and the target goes green having run nothing, which is the same shape as the skip this
+# target exists to close, one level up.
+#
+# PATH carries the venv's bin so that sidecarPython's second candidate, `python3`, resolves to the
+# interpreter this target built. Its first candidate stays render/.venv, the deployment's own, which
+# is what a developer who has one wants used; on a runner that directory does not exist.
+sidecar-proofs: render-python-check $(SIDECAR_STAMP) ## The two proofs against the real renderer: Go end to end, and the fetcher under pytest
+	@echo "sidecar-proofs: $(RENDER_PYTHON), weasyprint $$($(SIDECAR_VENV)/bin/python -c 'import weasyprint; print(weasyprint.__version__)')"
+	@PATH="$(CURDIR)/$(SIDECAR_VENV)/bin:$$PATH" go test -race -timeout 10m -count=1 ./internal/report/
+	@$(SIDECAR_VENV)/bin/pytest render -q
 
 .PHONY: render-requirements
 # The regeneration of render/requirements.txt, which was prose in two comments and is now one place.

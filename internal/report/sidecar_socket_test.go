@@ -15,11 +15,18 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mentesan/peart/internal/sidecargate"
 )
 
 // sidecarPython finds an interpreter that can import weasyprint, preferring the deployment's own
 // virtualenv. The sidecar is a Python process, and a Go test that pretends otherwise would only be
 // testing itself.
+//
+// Finding none is a skip on a machine without the renderer and a failure where PEART_REQUIRE_SIDECAR
+// says the renderer is supposed to be there. The decision and both wordings live in
+// internal/sidecargate, with the reason, because render/test_fetcher.py takes the same one for the
+// same cause and two places deciding it would be two answers.
 func sidecarPython(t *testing.T) string {
 	t.Helper()
 	root := repoRoot(t)
@@ -35,8 +42,11 @@ func sidecarPython(t *testing.T) string {
 			return path
 		}
 	}
-	t.Skip("no Python with weasyprint importable: this proves the sidecar's own side of socket " +
-		"activation, and there is nothing to run it with")
+	message, fatal := sidecargate.Verdict(candidates, sidecargate.Required())
+	if fatal {
+		t.Fatal(message)
+	}
+	t.Skip(message)
 	return ""
 }
 

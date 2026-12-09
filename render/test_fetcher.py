@@ -14,6 +14,7 @@ internal/report's own end-to-end runs too.
 """
 
 import importlib.util
+import os
 import sys
 from pathlib import Path
 from urllib import request
@@ -46,6 +47,19 @@ def _import_real_weasyprint():
 
 weasyprint = _import_real_weasyprint()
 if weasyprint is None:
+    # Absent renderer is a skip on a contributor's machine and a failure where the switch says the
+    # renderer is supposed to be there. Same decision, same variable and the same reason as the Go
+    # half in internal/sidecargate, whose package comment carries it; the name is repeated as a
+    # literal here because Python cannot import that constant, and nothing verifies the repetition.
+    if os.environ.get("PEART_REQUIRE_SIDECAR", ""):
+        pytest.fail(
+            "the real weasyprint is not importable here and PEART_REQUIRE_SIDECAR is set, so this "
+            "run requires it: these are the only assertions this tree has about defence layer 2 "
+            "against the real renderer, and a module that skips itself reports success without "
+            "having tested anything. `make sidecar-proofs` builds the environment they need, and "
+            "pango has to be on the machine for the import to succeed at all",
+            pytrace=False,
+        )
     pytest.skip("the real weasyprint is not importable here", allow_module_level=True)
 
 

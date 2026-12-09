@@ -766,7 +766,23 @@ jobs:
   render:
     name: Rendering sidecar
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Ceiling, 20 minutes, up from 5, because this job gained the proofs that run against the real
+    # renderer (task THE-SIDECAR-PROOFS-REFUSE-TO-BE-SKIPPED) and with them a second toolchain and a
+    # native-library install.
+    #
+    # The only term job-ceiling-guard sums here is the 10m of `go test -race -timeout 10m` in
+    # sidecar-proofs' recipe; every other step passes no deadline, so the guard reads 10m against
+    # this 20m. The 10m is itself the property that matters more than the ceiling: it fires first, so
+    # a sidecar proof that hangs panics and names the test in flight instead of this job dying with a
+    # summary that names nothing.
+    #
+    # What the remaining ten minutes are for is NOT measured and is written as an estimate on
+    # purpose, because this job has never run with these steps: apt-get for the pango stack, setup-go,
+    # a venv built from thirteen hashed wheels, and two Go builds, one of them under -race. Locally
+    # the whole of `make sidecar-proofs` takes 35.6s with a warm Go cache and a built venv, which
+    # bounds nothing about a cold runner. The first green run's own step timings replace this
+    # paragraph; until then the slack is deliberate and the number is not a measurement.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -774,6 +790,26 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        # The Go half of this job exists for sidecar-proofs, whose end-to-end proof is a Go test that
+        # starts the Python sidecar. go-version-file rather than a literal, the same way the `go` job
+        # reads it: a second Go version written in YAML is a second declarant nothing compares.
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Native libraries the real renderer needs
+        # WeasyPrint is a wheel, and the libraries under it are not. Without pango the import itself
+        # raises, which is exactly the absence PEART_REQUIRE_SIDECAR turns into a failure, so this
+        # step is what makes the switch below mean "the renderer is broken" rather than "the runner
+        # never had one". fonts-dejavu-core because the proof renders text into a PDF and the theme
+        # names DejaVu; with no font installed the renderer substitutes silently and the proof still
+        # passes, which is a weaker thing to have proved.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
+
       - run: python -m py_compile render/app.py
       - name: The sidecar's own refusals
         # `make check-render`: the group, not a list of tests copied here. It is the only check of
@@ -785,6 +821,24 @@ jobs:
         # py_compile above is kept rather than subsumed: it says the file parses even when the venv
         # cannot be built, and it is the one thing that still runs if pip is unreachable.
         run: make check-render
+
+      - name: The proofs against the real renderer
+        # PEART_REQUIRE_SIDECAR is set on this step and NOT on the job, and the difference is not
+        # tidiness. The step above runs `make check-render` against .venv-render, which is built from
+        # render/requirements-test.txt and deliberately has no WeasyPrint in it: that is the property
+        # that lets the sidecar's own refusals be checked on a machine with no native libraries. A
+        # job-level variable would turn render/test_fetcher.py's skip into a failure inside that step
+        # too, and the red would be reporting a decision this tree made on purpose rather than a
+        # defect.
+        #
+        # This is the one job that runs the two families with the switch on, which is what the
+        # requirement asks for. It is this job and not `go` because this job already owns the pinned
+        # interpreter and the sidecar is its subject, while the `go` job measured 1471s against a
+        # 1500s ceiling on 2026-11-23 and is the worst place in this file to add a second toolchain
+        # and an apt-get.
+        env:
+          PEART_REQUIRE_SIDECAR: "1"
+        run: make sidecar-proofs
 
   deploy-artifacts:
     name: Deploy artifacts keep their controls

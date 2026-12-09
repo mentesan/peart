@@ -1133,6 +1133,36 @@ Argon2. Parâmetros de produção no setup de teste levam os pacotes pesados (`h
 `portal`) ao teto de 600s do `go test` sob `-race`. Parâmetros de teste nunca vazam para binário de
 produção (`cmd/`).
 
+# O pulo que o portão aplaude
+
+Prova que decide se pode rodar pela própria tentativa de rodar tem um modo em que ela desaparece e o
+verde final não diz isso. São dois mecanismos iguais, um por assunto, e eles são iguais de propósito:
+assimetria entre dois mecanismos que respondem à mesma pergunta custa mais que a ausência de um.
+
+O do navegador é o `internal/browsergate`, com `PEART_REQUIRE_BROWSER`. O do renderizador é o
+`internal/sidecargate`, com `PEART_REQUIRE_SIDECAR`, e nasceu em
+THE-SIDECAR-PROOFS-REFUSE-TO-BE-SKIPPED porque havia duas ocorrências da mesma forma: o
+`sidecarPython` de `internal/report`, de que depende a única prova de ponta a ponta do caminho real, e
+o pulo de módulo do `render/test_fetcher.py`, que leva junto as onze asserções sobre a camada 2 contra
+o WeasyPrint real. Em qualquer valor não vazio a ausência vira falha; sem a variável continua pulo,
+com a mesma mensagem.
+
+As duas provas do renderizador rodam pelo `make sidecar-proofs`, que fica **fora** do `check` pela
+razão que mantém o `check-render` barato: elas precisam do pango e das bibliotecas nativas sob ele, e
+portão que exigisse isso de toda máquina seria portão que a maioria não consegue ler. Há dois venvs
+porque há duas perguntas: o `.venv-render` responde se as decisões do `app.py` podem ser lidas sem
+renderizador, e o `.venv-sidecar` responde se o renderizador que esta árvore fixa se comporta como
+aquelas decisões supõem. A garantia é do job `render` do `ci.yml`, único que roda as duas famílias com
+a variável ligada, e ela está declarada no **passo** e não no job: o passo anterior roda o
+`check-render` contra o `.venv-render`, que não tem WeasyPrint de propósito, e variável de job
+reprovaria ali por uma decisão deliberada em vez de por um defeito.
+
+O que isto muda no que "pronto" significa: relatório de quem executa na mão passa a ter de dizer se
+pulou. Contagem de testes distingue rodar de pular; cor não.
+
+Nenhuma das duas variáveis tem guarda que impeça o nome de sair do workflow, e isso é decisão
+pendente para as duas juntas, nunca para a mais recente sozinha.
+
 O loop rápido local é `make test-short` (só unidade e integração, `-short -race`, browser pulado); o
 `make test` completo, com a suíte de browser, roda nas janelas da rotina `make check-log` descrita
 acima. Os dois jobs de browser do `ci.yml`, `browser-webtest` e `browser-portal` (isolados, com

@@ -64,6 +64,9 @@ site/
 # The pip-compile environment render-requirements rebuilds, pinned inside that target.
 .venv-pip-compile/
 
+# The real-renderer proof environment sidecar-proofs rebuilds: the production pins plus pytest.
+.venv-sidecar/
+
 # Wrangler's local cache and temp dirs, written wherever the Pages deploy runs from.
 .wrangler/
 
