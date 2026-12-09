@@ -4,11 +4,8 @@
 # CVE-2025-68616; render/app.py checks the installed version at startup as well, so a downgrade
 # here is caught twice, not trusted to this file alone.
 #
-# Regenerate requirements.txt after bumping the version below:
-#
-#   python3 -m venv /tmp/peart-pip-compile && /tmp/peart-pip-compile/bin/pip install pip-tools
-#   /tmp/peart-pip-compile/bin/pip-compile --generate-hashes \
-#       --output-file=render/requirements.txt render/requirements.in
+# Regenerate requirements.txt after changing a pin here: `make render-requirements`. That target is
+# the only thing that writes the generated file, hashes and preamble included.
 
 weasyprint==68.0
 

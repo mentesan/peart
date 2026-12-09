@@ -1,0 +1,13 @@
+# Pinned exactly, never a range, and every distribution hash-locked: docs/security.md section 12,
+# "as dependências Python do sidecar são fixadas por versão e hash." render/Dockerfile installs
+# this with `pip install --require-hashes`, which refuses to install anything not listed here byte
+# for byte, so a compromised index or a silently swapped wheel is rejected instead of installed.
+#
+# ADR 0005 requires WeasyPrint 68.0 or newer because of CVE-2025-68616; the version is also
+# verified at runtime in app.py, so a downgrade of this file alone is not enough to run an old one.
+#
+# Every line of requirements.txt is generated, this preamble included: `make render-requirements`
+# writes it from this file and from requirements.in, in that order. Nothing in the generated file is
+# hand edited, and that is checkable instead of asked for -- running the target on a clean tree
+# leaves no diff, so a hand edit of requirements.txt shows up as one.
+

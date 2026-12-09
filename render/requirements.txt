@@ -6,11 +6,10 @@
 # ADR 0005 requires WeasyPrint 68.0 or newer because of CVE-2025-68616; the version is also
 # verified at runtime in app.py, so a downgrade of this file alone is not enough to run an old one.
 #
-# Generated from render/requirements.in. Do not hand edit; regenerate with:
-#
-#   python3 -m venv /tmp/peart-pip-compile && /tmp/peart-pip-compile/bin/pip install pip-tools
-#   /tmp/peart-pip-compile/bin/pip-compile --generate-hashes \
-#       --output-file=render/requirements.txt render/requirements.in
+# Every line of requirements.txt is generated, this preamble included: `make render-requirements`
+# writes it from this file and from requirements.in, in that order. Nothing in the generated file is
+# hand edited, and that is checkable instead of asked for -- running the target on a clean tree
+# leaves no diff, so a hand edit of requirements.txt shows up as one.
 
 brotli==1.2.0 \
     --hash=sha256:022426c9e99fd65d9475dce5c195526f04bb8be8907607e27e747893f6ee3e24 \

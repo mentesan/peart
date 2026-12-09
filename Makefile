@@ -2158,6 +2158,28 @@ RENDER_VENV := .venv-render
 RENDER_STAMP := $(RENDER_VENV)/.requirements-stamp
 RENDER_VENV_DRIFT := $(call venv-drift,$(RENDER_VENV),$(RENDER_PYTHON_ID))
 
+# The pip-compile environment, pinned on the two axes that decide the bytes of the generated file.
+# pip-tools is the obvious one; pip is the less obvious one and is pinned for the same reason, since
+# pip-tools resolves through pip's own internals, so the resolver that picks a version and a set of
+# hashes is pip's. Both pins make this, in the classification .golangci.yml already uses, a check
+# moved to the code: render-requirements can only write a different file when its own input changes.
+# Unpinned, the first machine with another version produces a diff that means nothing, in the one
+# file whose diff is read as a decision about what the sidecar installs.
+#
+# The interpreter is RENDER_PYTHON, the series render/Dockerfile declares, because the resolution is
+# for the interpreter production runs. Measured on 2026-12-09: 3.12.16 and 3.15.2 resolved this tree
+# byte for byte identically, so the choice is principled rather than load bearing today -- which is
+# why it is written down instead of left to whatever the PATH offers.
+PIP_VERSION := 26.2.2
+PIP_TOOLS_VERSION := 7.7.0
+PIP_COMPILE_VENV := .venv-pip-compile
+
+# The preamble of render/requirements.txt, versioned on its own so that no line of the generated
+# file is hand written. It used to live inside the generated file, where the documented regeneration
+# command overwrote it on every run and nothing noticed, because the recipe was prose and prose does
+# not run.
+RENDER_PREAMBLE := render/requirements.txt.preamble
+
 $(RENDER_STAMP): render/requirements-test.txt
 	@command -v python3 >/dev/null 2>&1 || { \
 		echo "make check-render needs python3, and this machine has none on PATH."; \
@@ -2190,7 +2212,8 @@ endif
 # a tool a target merely runs stays invisible to that guard.
 render-python-check:
 	@$(RENDER_PYTHON) -c 'import sys' >/dev/null 2>&1 || { \
-		echo "make check-render needs $(RENDER_PYTHON), and this machine has none on PATH."; \
+		echo "make check-render and make render-requirements need $(RENDER_PYTHON), and this"; \
+		echo "machine has none on PATH."; \
 		echo; \
 		echo "The series $(RENDER_PYTHON_SERIES) is not a choice made here: it is read from"; \
 		echo "render/Dockerfile's own FROM line, which is what production runs, digest and all."; \
@@ -2208,6 +2231,49 @@ render-python-check:
 .PHONY: render-tests
 render-tests: render-python-check $(RENDER_STAMP) ## The sidecar's url fetcher and version floor, under pytest
 	@$(RENDER_VENV)/bin/pytest render -q
+
+.PHONY: render-requirements
+# The regeneration of render/requirements.txt, which was prose in two comments and is now one place.
+# The prose was wrong in two ways that only a target stops being wrong: run from the repository root,
+# as it was written, pip-compile records `# via -r render/requirements.in` while the committed file
+# says `-r requirements.in`, and it replaces the hand-written preamble with its own header. The fix
+# for the first is the working directory, and the fix for the second is that the preamble is a file
+# this target concatenates, instead of something that survived by not being overwritten.
+#
+# What keeps the recipe honest is mechanical and is not in this comment: on a clean tree, running the
+# target changes nothing, so a hand edit of the generated file, or a tool at another version, shows
+# up as a diff. Prose cannot be checked that way, which is why it was wrong for two commits.
+#
+# In place and never into a fresh file: pip-compile honours the pins already in its output file, and
+# only there. Measured in the task before this one -- generating into a scratch path moved brotli
+# from 1.2.0 to 1.2.1 with nothing in the input asking for it, because the output path, and not the
+# new requirement, is what decides whether a transitive pin holds.
+#
+# The environment is rebuilt with --clear on every run, which is why nothing here checks it for
+# drift: the two pins are reinstalled into an emptied venv, so the environment cannot be stale
+# without being rebuilt. It needs the network anyway, to resolve and to fetch the hashes, so the
+# seconds a persistent venv would save are worth less than the class of bug where a stale
+# environment answers a question nobody asked it. UPGRADE_PACKAGE is the one way to move a pin;
+# without it the target is idempotent, which is the property the no-diff check above depends on.
+render-requirements: render-python-check ## Regenerate render/requirements.txt from requirements.in and the versioned preamble
+	@case '$(UPGRADE_PACKAGE)' in \
+		'') ;; \
+		*[!A-Za-z0-9._-]*) \
+			echo "render-requirements: UPGRADE_PACKAGE='$(UPGRADE_PACKAGE)' is not a distribution name."; \
+			echo "It reaches pip-compile as --upgrade-package, which takes one name and nothing else."; \
+			exit 1 ;; \
+	esac
+	@echo "render-requirements: $(RENDER_PYTHON), pip $(PIP_VERSION), pip-tools $(PIP_TOOLS_VERSION)"
+	@$(RENDER_PYTHON) -m venv --clear $(PIP_COMPILE_VENV)
+	@$(PIP_COMPILE_VENV)/bin/pip install --quiet --disable-pip-version-check \
+		pip==$(PIP_VERSION) pip-tools==$(PIP_TOOLS_VERSION)
+	@cd render && ../$(PIP_COMPILE_VENV)/bin/pip-compile --quiet --generate-hashes --no-header \
+		$(if $(UPGRADE_PACKAGE),--upgrade-package $(UPGRADE_PACKAGE),) \
+		--output-file=requirements.txt requirements.in
+	@new=render/requirements.txt.new; \
+	cat $(RENDER_PREAMBLE) render/requirements.txt > "$$new" || { rm -f "$$new"; exit 1; }; \
+	mv "$$new" render/requirements.txt
+	@echo "render-requirements: wrote render/requirements.txt from $(RENDER_PREAMBLE) and render/requirements.in"
 
 .PHONY: route-assembly-guard
 # Every exported Register...Routes of internal/httpapi is in RegisterAllRoutes (task

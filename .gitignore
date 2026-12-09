@@ -61,6 +61,9 @@ site/
 .venv-docs/
 .venv-render/
 
+# The pip-compile environment render-requirements rebuilds, pinned inside that target.
+.venv-pip-compile/
+
 # Wrangler's local cache and temp dirs, written wherever the Pages deploy runs from.
 .wrangler/
 
