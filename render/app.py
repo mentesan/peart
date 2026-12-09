@@ -13,9 +13,10 @@ Three layers, none of them sufficient alone:
   1. The HTML handed to this process cannot contain an external reference at all, because the
      content is restricted Markdown with raw HTML disabled and images limited to internal
      references. This is the primary defence.
-  2. The url_fetcher below rejects everything outside the job directory. It is NOT the primary
-     defence: CVE-2025-68616 showed this layer failing silently once already, through an HTTP
-     redirect that the custom fetcher never revalidated.
+  2. The url_fetcher below rejects everything outside the job directory, and a refusal stops the
+     render instead of dropping the resource. It is NOT the primary defence: CVE-2025-68616 showed
+     this layer failing silently once already, through an HTTP redirect that the custom fetcher
+     never revalidated.
   3. The process has no network route, enforced by compose.yaml and by the systemd unit.
 
 PDF metadata normalisation is deliberately not done here. It happens once on the Go side after the
@@ -76,34 +77,81 @@ def check_version() -> None:
         sys.exit(f"weasyprint {want} or newer is required, found {raw}")
 
 
-def make_url_fetcher(job_root: Path):
-    """Build a fetcher that can only read files inside the current job directory.
+class BlockedResource(Exception):
+    """Raised when defence layer 2 refused a resource and the render stopped because of it."""
 
-    Every network scheme is refused. file:// outside the job root is refused. No redirect can be
-    followed because no request ever leaves this function.
+
+def resolve_job_asset(url: str, job_root: Path):
+    """Decide whether url names a readable regular file inside job_root, and with which media type.
+
+    This is the whole policy of defence layer 2, and it lives outside the fetcher class on purpose:
+    it depends on nothing but the standard library, so every refusal below is judged by the sidecar's
+    own test suite with no renderer present. That is what lets render/requirements-test.txt stay free
+    of WeasyPrint and of the native libraries underneath it.
+
+    Every refusal raises ValueError, and the caller turns that into whatever the renderer expects.
+    Returns the resolved path and the media type, the fallback included.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme != "file":
+        raise ValueError(f"blocked non-file url scheme: {parsed.scheme!r}")
+    if parsed.netloc not in ("", "localhost"):
+        raise ValueError("blocked file url with a host component")
+
+    target = Path(unquote(parsed.path))
+    try:
+        resolved = target.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("asset not found") from exc
+    if not resolved.is_relative_to(job_root):
+        raise ValueError("blocked asset outside the job root")
+    if not resolved.is_file():
+        raise ValueError("asset is not a regular file")
+
+    mime, _ = mimetypes.guess_type(resolved.name)
+    return resolved, mime or "application/octet-stream"
+
+
+def make_url_fetcher(job_root: Path):
+    """Build defence layer 2 as the extension point WeasyPrint documents.
+
+    A class, and no longer a closure returning a dict. WeasyPrint 70.0 removed the dict form and,
+    with it, the tolerant getattr on _fail_on_errors, so a plain function breaks on both paths: the
+    success path on an assertion about the return type, and the refusal path inside the renderer's own
+    handler block, which raises AttributeError and replaces the exception layer 2 meant to produce.
+    Inheriting is what the upstream docstring points at, and it is also what makes the fatal-error
+    flag a documented constructor parameter instead of a private attribute set by hand here, which is
+    the thing that broke.
+
+    The base class is a urllib OpenerDirector and installs proxy, HTTP, HTTPS, FTP, file and data
+    handlers on itself. The route to any of them is super().open, reached only from inside the base
+    class's own fetch, and nothing here calls either, so both public doors of the object, __call__ and
+    open, land in the fetch below. allowed_protocols and allow_redirects narrow what the base class
+    would open if that ever stopped being true, and layer 3 stays the one that guarantees there is no
+    route at all.
+
+    fail_on_errors=True makes a refusal stop the render instead of dropping the resource. ADR 0005
+    makes layer 1 the primary defence and forbids any external reference in the HTML handed over, so
+    a refusal here means layer 1 failed, and a client report missing an image after a security
+    control fired is worse than a report that does not arrive.
+
+    The class is declared inside this function and not at module level because that is what keeps
+    every mention of weasyprint inside a function body: render/test_app.py imports this module with a
+    stand-in, and a base class resolved at import time would demand the real renderer, and the native
+    libraries under it, from the gate. Caching it in a module variable would be the other way to get
+    there and is not worth a mutable global for one class object per render.
     """
 
-    def fetcher(url, timeout=10, ssl_context=None):  # noqa: ARG001 - WeasyPrint's signature
-        parsed = urlparse(url)
-        if parsed.scheme != "file":
-            raise ValueError(f"blocked non-file url scheme: {parsed.scheme!r}")
-        if parsed.netloc not in ("", "localhost"):
-            raise ValueError("blocked file url with a host component")
+    class JobURLFetcher(weasyprint.urls.URLFetcher):
+        """Reads only regular files inside one job directory."""
 
-        target = Path(unquote(parsed.path))
-        try:
-            resolved = target.resolve(strict=True)
-        except OSError as exc:
-            raise ValueError("asset not found") from exc
-        if not resolved.is_relative_to(job_root):
-            raise ValueError("blocked asset outside the job root")
-        if not resolved.is_file():
-            raise ValueError("asset is not a regular file")
+        def fetch(self, url, headers=None):  # noqa: ARG002 - headers is the parent's signature
+            resolved, mime = resolve_job_asset(url, job_root)
+            return weasyprint.urls.URLFetcherResponse(
+                url, body=resolved.open("rb"), headers={"Content-Type": mime}
+            )
 
-        mime, _ = mimetypes.guess_type(resolved.name)
-        return {"file_obj": resolved.open("rb"), "mime_type": mime or "application/octet-stream"}
-
-    return fetcher
+    return JobURLFetcher(allowed_protocols=["file"], allow_redirects=False, fail_on_errors=True)
 
 
 def render(job_id: str) -> bytes:
@@ -140,7 +188,16 @@ def render(job_id: str) -> bytes:
         url_fetcher=make_url_fetcher(job_root),
     )
     buf = io.BytesIO()
-    document.write_pdf(target=buf)
+    try:
+        document.write_pdf(target=buf)
+    except weasyprint.urls.FatalURLFetchingError as exc:
+        # FatalURLFetchingError derives from BaseException, so do_POST's own `except Exception` never
+        # sees it: the refusal would escape the handler, skip log_render_failure, and leave the caller
+        # with a closed connection instead of the 500 it knows how to read. Converted here, and
+        # deliberately without the renderer's message, which carries the refused URL and so carries
+        # caller-influenced content this process writes nowhere (see log_message). The job id on the
+        # log line is what an operator needs to find the staged HTML.
+        raise BlockedResource("a resource was refused by the fetcher allowlist") from exc
     return buf.getvalue()
 
 

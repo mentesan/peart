@@ -61,8 +61,19 @@ def job(tmp_path):
 
 @pytest.fixture
 def fetch(job):
-    """The fetcher under test, built for that job directory."""
-    return app.make_url_fetcher(job)
+    """Defence layer 2's policy, bound to that job directory.
+
+    resolve_job_asset and not the fetcher object: the fetcher inherits from weasyprint.urls, which
+    this module cannot import, because it loads app.py with a stand-in so that the gate needs neither
+    WeasyPrint nor the native libraries under it. The seven refusals and the media-type decision live
+    in the policy function for exactly that reason, and render/test_fetcher.py judges the response
+    the fetcher builds from them, where the real renderer is available.
+    """
+
+    def resolve(url):
+        return app.resolve_job_asset(url, job)
+
+    return resolve
 
 
 def file_url(path):
@@ -106,9 +117,8 @@ def test_file_url_with_a_host_is_refused(fetch, job):
 @pytest.mark.parametrize("prefix", ["file://", "file://localhost"])
 def test_an_empty_host_and_localhost_are_both_local(fetch, job, prefix):
     """Both spellings of "no host" are accepted, because the code treats them as local on purpose."""
-    result = fetch(prefix + str(job / "index.html"))
-    with result["file_obj"] as handle:
-        assert handle.read() == b"<!doctype html><p>ok</p>"
+    resolved, _ = fetch(prefix + str(job / "index.html"))
+    assert resolved.read_bytes() == b"<!doctype html><p>ok</p>"
 
 
 # --------------------------------------------------------------- the path
@@ -165,9 +175,8 @@ def test_a_symlink_inside_the_job_pointing_inside_is_allowed(fetch, job):
     """The other side of the same check: a link that stays inside is not the thing being refused."""
     link = job / "alias.html"
     link.symlink_to(job / "index.html")
-    result = fetch(file_url(link))
-    with result["file_obj"] as handle:
-        assert handle.read() == b"<!doctype html><p>ok</p>"
+    resolved, _ = fetch(file_url(link))
+    assert resolved.read_bytes() == b"<!doctype html><p>ok</p>"
 
 
 def test_a_directory_is_refused(fetch, job):
@@ -191,10 +200,9 @@ def test_the_job_root_itself_is_refused(fetch, job):
 
 def test_a_contained_file_is_returned_with_its_mime_type(fetch, job):
     """The success path: a readable handle on the right bytes, and the type guessed from the name."""
-    result = fetch(file_url(job / "logo.png"))
-    assert result["mime_type"] == "image/png"
-    with result["file_obj"] as handle:
-        assert handle.read() == b"\x89PNG\r\n\x1a\n"
+    resolved, mime = fetch(file_url(job / "logo.png"))
+    assert mime == "image/png"
+    assert resolved.read_bytes() == b"\x89PNG\r\n\x1a\n"
 
 
 def test_an_unknown_extension_falls_back_to_octet_stream(fetch, job):
@@ -204,24 +212,17 @@ def test_an_unknown_extension_falls_back_to_octet_stream(fetch, job):
     and not about the fallback. See the fixture's own comment for how that was caught.
     """
     assert mimetypes.guess_type("x.peart")[0] is None, "the fixture's extension became known; pick another"
-    result = fetch(file_url(job / "blob.peart"))
-    assert result["mime_type"] == "application/octet-stream"
-    with result["file_obj"] as handle:
-        assert handle.read() == b"\x00\x01\x02"
+    resolved, mime = fetch(file_url(job / "blob.peart"))
+    assert mime == "application/octet-stream"
+    assert resolved.read_bytes() == b"\x00\x01\x02"
 
 
 def test_a_percent_encoded_name_is_decoded(fetch, job):
     """unquote is in the code, so a name WeasyPrint escaped has to come back to the real one."""
     (job / "a b.png").write_bytes(b"\x89PNG\r\n\x1a\n")
-    result = fetch(file_url(job / "a%20b.png"))
-    assert result["mime_type"] == "image/png"
-    result["file_obj"].close()
-
-
-def test_the_extra_parameters_are_ignored(fetch, job):
-    """WeasyPrint's signature carries timeout and ssl_context; this fetcher never leaves the machine."""
-    result = fetch(file_url(job / "index.html"), timeout=0, ssl_context=object())
-    result["file_obj"].close()
+    resolved, mime = fetch(file_url(job / "a%20b.png"))
+    assert mime == "image/png"
+    assert resolved.name == "a b.png"
 
 
 # --------------------------------------------------------------- the version floor
