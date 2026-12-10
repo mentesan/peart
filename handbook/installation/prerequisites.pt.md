@@ -32,12 +32,12 @@ os torna o conjunto testado, e não um palpite:
 ```
 sudo apt-get install --no-install-recommends \
     python3 python3-venv \
-    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core
+    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0 fonts-dejavu-core
 ```
 
 O `fonts-dejavu-core` não é opcional na prática: um PDF renderizado num host sem nenhuma fonte sai em
-branco onde deveria haver texto. Em outra distribuição os nomes mudam (o Pango, o HarfBuzz e um pacote de
-fonte base); o conjunto é o mesmo.
+branco onde deveria haver texto. Em outra distribuição os nomes mudam (o Pango, os dois pacotes do HarfBuzz
+e um pacote de fonte base); o conjunto é o mesmo.
 
 O caminho por container não precisa de nada disso no host, porque a imagem já carrega.
 

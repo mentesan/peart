@@ -32,12 +32,12 @@ makes them the tested set rather than a guess:
 ```
 sudo apt-get install --no-install-recommends \
     python3 python3-venv \
-    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core
+    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0 fonts-dejavu-core
 ```
 
 `fonts-dejavu-core` is not optional in practice: a PDF rendered on a host with no font at all comes out
-blank where the text should be. On another distribution the names differ (the Pango, HarfBuzz and a base
-font package); the set is the same.
+blank where the text should be. On another distribution the names differ (the Pango, the two HarfBuzz
+packages and a base font package); the set is the same.
 
 The container path needs none of this on the host, because the image carries it.
 
