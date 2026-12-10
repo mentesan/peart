@@ -27,18 +27,63 @@ from pathlib import Path
 import pytest
 
 
+# What sys.modules and sys.path hold before the import below, so that the two tests further down
+# can say the stand-in and the path entry did not outlive it. Captured at module level and not
+# inside the loader because the subject is the state this module leaves behind for whatever pytest
+# collects next, which is not something the loader can see.
+_MISSING = object()
+_WEASYPRINT_BEFORE = sys.modules.get("weasyprint", _MISSING)
+_SYS_PATH_BEFORE = list(sys.path)
+
+
 def _load_app():
-    """Import render/app.py with a stand-in weasyprint, returning the module."""
+    """Import render/app.py with a stand-in weasyprint, returning the module.
+
+    The stand-in exists for the duration of that import and no longer, and the sys.path entry that
+    makes the import resolve goes the same way. app.py binds `weasyprint` once, at its own import
+    time, so the module this returns keeps the stand-in in its globals after the restore: that is
+    why `app.weasyprint` is still the stand-in for every assertion below while sys.modules is not.
+
+    Residency was the defect. The install was unconditional and nothing undid it, so every test
+    module pytest collected afterwards in the same process inherited the stand-in, and
+    render/test_fetcher.py had to displace and reimport modules to see the real renderer at all. An
+    effect installed by a module body and never withdrawn makes the rest of the suite defend itself,
+    and that defence is worth only as much as the collection order it was written against.
+    """
+    here = str(Path(__file__).resolve().parent)
     stub = types.ModuleType("weasyprint")
     stub.__version__ = "70.0"
+    displaced = sys.modules.get("weasyprint", _MISSING)
     sys.modules["weasyprint"] = stub
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import app  # noqa: PLC0415 - imported late, after the stub is in place
+    # pytest's prepend import mode already has this directory on sys.path, so the insert is normally
+    # a no-op. It stays so that the function does not depend on who ran it, and it is withdrawn only
+    # when it was this call that added it.
+    added = here not in sys.path
+    if added:
+        sys.path.insert(0, here)
+    try:
+        import app  # noqa: PLC0415 - imported late, after the stand-in is in place
 
-    return app
+        return app
+    finally:
+        if displaced is _MISSING:
+            del sys.modules["weasyprint"]
+        else:
+            sys.modules["weasyprint"] = displaced
+        if added:
+            sys.path.remove(here)
 
 
 app = _load_app()
+
+# The same two readings, taken the instant the import above returns. They are snapshots and not a
+# live read inside the test for a reason the first version of this test measured: by the time pytest
+# runs it, render/test_fetcher.py has been collected and has imported the real renderer, so a live
+# `sys.modules.get("weasyprint")` answers the real module and the assertion fails against a state
+# this module did not leave. What is being measured is the trace of this import, not the state of
+# the process at some later moment.
+_WEASYPRINT_AFTER = sys.modules.get("weasyprint", _MISSING)
+_SYS_PATH_AFTER = list(sys.path)
 
 # How many submissions to fire: comfortably more than the ceiling, so that what settles inside is the
 # ceiling and not the number asked for.
@@ -209,6 +254,26 @@ def serving(gate):
             f"resetting them. This is about this test's own shutdown, not about the ceiling: the "
             f"statuses were {run.statuses}"
         )
+
+
+def test_the_stand_in_did_not_outlive_the_import():
+    """sys.modules comes back to what it was, so nothing collected next inherits the stand-in.
+
+    Identity and not equality: the question is whether the entry is the object that was there
+    before. Both readings of "no trace" pass -- absent before and absent after, or the real renderer
+    before and the same real renderer after -- because this module is not supposed to decide which
+    of the two the process is in. It is also what render/test_fetcher.py now relies on: that module
+    imports weasyprint plainly, so a stand-in left here would be the thing it imports.
+    """
+    assert _WEASYPRINT_AFTER is _WEASYPRINT_BEFORE, (
+        f"the import left {_WEASYPRINT_AFTER!r} in sys.modules['weasyprint'], "
+        f"where {_WEASYPRINT_BEFORE!r} was")
+
+
+def test_the_path_entry_did_not_outlive_the_import():
+    """The other half of the same rule, for the sys.path entry the import needed."""
+    assert _SYS_PATH_AFTER == _SYS_PATH_BEFORE, (
+        f"the import left sys.path as {_SYS_PATH_AFTER}, where it was {_SYS_PATH_BEFORE}")
 
 
 def test_the_ceiling_is_two(gate):

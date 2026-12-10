@@ -26,10 +26,12 @@ import pytest
 def _import_real_weasyprint():
     """Return the real weasyprint module, or the exception that stopped it from being imported.
 
-    sys.modules is cleared of any weasyprint first and restored afterwards, because test_app.py
-    installs a stand-in there at import time and collection order decides who runs first. The module
-    objects this returns keep working after the restore: urls.py binds __version__ and LOGGER at
-    import, so it does not read sys.modules again.
+    A plain import, since task THE-TEST-DOUBLE-DOES-NOT-OUTLIVE-ITS-IMPORT. render/test_app.py and
+    render/test_concurrency.py install their stand-in only for as long as their own import of app.py
+    lasts and withdraw it afterwards, each with a test of its own saying so, which is what makes
+    sys.modules trustworthy here. What stood in this place was a displace-and-reimport whose
+    correctness depended on collection order, and that defence is what a leaked effect forces on
+    everything downstream of it.
 
     The exception is returned instead of discarded, and the reason is a measurement rather than a
     preference. This function used to end in `except Exception: return None`, so every failure
@@ -39,19 +41,12 @@ def _import_real_weasyprint():
     was that something raised; what it said was that nothing was installed, and those two ask
     different things of whoever reads the red.
     """
-    displaced = {name: mod for name, mod in sys.modules.items()
-                 if name == "weasyprint" or name.startswith("weasyprint.")}
-    for name in displaced:
-        del sys.modules[name]
     try:
         import weasyprint
         import weasyprint.urls  # noqa: F401 - imported for the attribute access below
         return weasyprint, None
     except Exception as exc:  # noqa: BLE001 - the exception is the subject; see the docstring
         return None, exc
-    finally:
-        for name, mod in displaced.items():
-            sys.modules[name] = mod
 
 
 def _describe_import_failure(exc):
@@ -112,7 +107,15 @@ if weasyprint is None:
 
 
 def _load_app_with_real_weasyprint():
-    """Import render/app.py against the real renderer, under a name test_app.py does not use."""
+    """Import render/app.py against the real renderer, under a name test_app.py does not use.
+
+    The install and the restore here are not the displacement that came out of the function above,
+    and the difference is what each was for. This one states which weasyprint app.py binds at its
+    own import time, which is the entire point of loading it a second time; the other defended
+    against a stand-in some other module had left behind. It is a no-op on a tree where nothing
+    leaks, and the day it stops being one the failure is this module's own rather than a question of
+    who pytest collected first.
+    """
     saved = {name: mod for name, mod in sys.modules.items()
              if name == "weasyprint" or name.startswith("weasyprint.")}
     sys.modules["weasyprint"] = weasyprint
