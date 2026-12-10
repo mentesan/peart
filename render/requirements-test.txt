@@ -17,4 +17,4 @@
 #   python3 -m venv .venv-render && .venv-render/bin/pip install -r render/requirements-test.txt
 #   .venv-render/bin/pytest render -q
 
-pytest==8.4.2
+pytest==9.0.3
