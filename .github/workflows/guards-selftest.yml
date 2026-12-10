@@ -7,9 +7,12 @@ name: guards-selftest
 # stopped biting answers exactly like a guard that bites. The 88 cases plant the defect, expect the
 # refusal to name it, put the file back by copy, and expect green again.
 #
-# A file of its own, and not a job in ci.yml. That workflow declares paths-ignore: '**/*.md' on both
-# of its triggers, and paths-ignore skips the WHOLE workflow when every changed file matches, so a
-# job added there inherits the skip. Eleven of the 88 cases plant their defect in a Markdown file,
+# A file of its own, and not a job in ci.yml. That workflow declares paths-ignore: '**/*.md' on its
+# push trigger, and paths-ignore skips the WHOLE workflow when every changed file matches, so a job
+# added there inherits the skip on exactly the commits this target exists for. Its pull_request
+# trigger lost its filter in task EVERY-PULL-REQUEST-REACHES-THE-GATE, which does not change this
+# decision: this tree pushes to main directly, so the push trigger is where nearly all of its
+# traffic is judged. Eleven of the 88 cases plant their defect in a Markdown file,
 # and the only case that has ever broken in this tree broke twice, both times by a Markdown-only
 # commit moving the line its needle names: README.md:31 to :36 (35b0f45), then :36 to :37 after
 # 710bec4 turned the front pages into English (4335496). A job in ci.yml would have run on neither

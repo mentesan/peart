@@ -783,6 +783,27 @@ extraível mecanicamente de qualquer forma.
   certo: scanner de vulnerabilidade mais velho que o próprio banco é a única ferramenta deste portão
   cuja versão mais nova é sempre a correta.
 
+- `pull-request-reach-guard`: nenhum workflow filtra o gatilho `pull_request` por caminho, nem com
+  `paths` nem com `paths-ignore`. O GitHub não roda nem relata workflow que o filtro exclui, de modo
+  que checagem obrigatória fica pendente enquanto o pull request estiver aberto e o merge espera uma
+  resposta que não pode chegar. As duas metades desta árvore tinham o defeito, em formas opostas: a
+  `ci.yml` filtrava por `paths-ignore` e a `docs.yml` por `paths`, uma lista de exclusão e uma de
+  inclusão, instruções contrárias com a mesma consequência, e é por isso que a guarda lê a chave e
+  nunca o sentido dela. O gatilho `push` fica com o filtro dele, e a assimetria é o desenho: no push
+  ninguém espera resposta, então pular uma rodada num commit de licença não custa nada. Domínio é
+  todo arquivo sob `.github/workflows` e nunca uma lista de nomes, porque quem carrega o próximo
+  filtro é o próximo arquivo. Lê por parse de YAML, pela mesma razão da família de teto, e com um
+  detalhe que separa parse de varredura aqui: em YAML 1.1 a chave `on` é o booleano verdadeiro, de
+  modo que decodificar o documento num mapa de Go guarda o gatilho numa chave que não é a string
+  "on", e busca por "on" não acha nada num arquivo que a tem. A chave é alcançada caminhando o
+  `Content` do mapa e comparando o valor escrito do nó. Não existe arquivo de exceção, de propósito:
+  filtro que alguém precise de verdade ali é divergência a reportar com o caso concreto. O
+  `pull_request_target` fica fora, por ausência nesta árvore e porque ele roda com os segredos do
+  repositório base, pergunta maior que filtro de caminho e que não se decide em silêncio dentro de
+  uma guarda. Reprova por não ter lido arquivo nenhum e por nenhum workflow declarar `pull_request`,
+  a segunda sendo o próprio assunto da guarda na forma mais forte: aí nenhum pull request alcança
+  portão nenhum.
+
 **Front-end e documentação.**
 
 - `undeclared-guard`: nome referenciado em JS e declarado em lugar nenhum reprova. Não é verificador
@@ -1030,8 +1051,11 @@ uma rodada local em voo, e o caso da capa relatou `BROKEN` por não ter consegui
 guarda correta e verde: o anchor português do `sed` deixou de existir num README inglês. O que
 distingue as duas leituras é o texto da recusa, e é por isso que ele diz qual metade falhou.
 
-Workflow próprio e não job na `ci.yml` porque aquele arquivo declara `paths-ignore: '**/*.md'`, que
-salta o workflow inteiro quando todo arquivo mudado é markdown. Doze dos 89 casos plantam o defeito
+Workflow próprio e não job na `ci.yml` porque aquele arquivo declara `paths-ignore: '**/*.md'` no
+gatilho `push`, que salta o workflow inteiro quando todo arquivo mudado é markdown. O gatilho
+`pull_request` dela perdeu o filtro em EVERY-PULL-REQUEST-REACHES-THE-GATE, e isso não muda a
+decisão: esta árvore empurra para a `main` direto, então é no `push` que quase todo o tráfego dela é
+julgado. Doze dos 89 casos plantam o defeito
 em markdown, e o único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de
 markdown movendo a linha que a agulha nomeava. A frequência saiu da medição e não de preferência:
 475s para os 88 casos que existiam na máquina local, e, na primeira execução, 5m06s de job medidos no

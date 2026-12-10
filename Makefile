@@ -117,7 +117,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard support-promise-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard support-promise-guard pull-request-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 # Two scanners, one group, because what decides a group here is the tool the runner has to install
@@ -1398,6 +1398,17 @@ handbook-modes-guard: ## Fail on a handbook command setting a governed directory
 .PHONY: handbook-methodology-guard
 handbook-methodology-guard: ## Fail on a handbook page adopting several methodologies, or fusing methodology with framework
 	@$(GO) run ./cmd/peart handbook-methodology-check
+
+.PHONY: pull-request-reach-guard
+# A required check that never reports blocks the merge forever, and a path filter on pull_request is
+# how a check comes to never report: GitHub neither runs nor reports a workflow the filter excludes,
+# so the check stays pending for as long as the pull request is open. Both halves of this tree had
+# it, in opposite forms -- ci.yml filtered with paths-ignore, docs.yml with a paths allowlist -- and
+# the key is what this reads, never the sense of it. The push trigger keeps its filter, where nobody
+# is waiting on the answer. There is no exception file: a filter somebody genuinely needs here is a
+# divergence to report with the case.
+pull-request-reach-guard: ## No workflow filters its pull_request trigger by path
+	@$(GO) run ./cmd/peart pull-request-reach-check
 
 .PHONY: support-promise-guard
 # Policy restated in a second place comes to say two things, and here it did: the handbook's release
@@ -3213,6 +3224,27 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		steady support-promise-guard; restore $$f; green support-promise-guard; \
 	fi; \
 	verdict_scope support-promise-guard "a page naming the subject without making the promise"; \
+	if ready pull-request-reach-guard; then \
+		f=.github/workflows/ci.yml; save $$f; \
+		mutate $$f 's|^  pull_request:$$|  pull_request: {paths-ignore: ["**/*.md"]}|'; \
+		red pull-request-reach-guard "filters its pull_request trigger by path" \
+			"pull_request declares paths-ignore"; \
+		restore $$f; green pull-request-reach-guard; \
+	fi; \
+	verdict pull-request-reach-guard "a pull request trigger filtered by a denylist"; \
+	if ready pull-request-reach-guard; then \
+		f=.github/workflows/ci.yml; save $$f; \
+		mutate $$f 's|^  pull_request:$$|  pull_request: {paths: ["**/*.go"]}|'; \
+		red pull-request-reach-guard "pull_request declares paths"; \
+		restore $$f; green pull-request-reach-guard; \
+	fi; \
+	verdict pull-request-reach-guard "a pull request trigger filtered by an allowlist"; \
+	if ready pull-request-reach-guard; then \
+		f=.github/workflows/guards-selftest.yml; save $$f; \
+		mutate $$f 's|^  push:$$|  push: {branches: [main], paths-ignore: ["**/*.md"]}|; /^    branches: \[main\]$$/d'; \
+		steady pull-request-reach-guard; restore $$f; green pull-request-reach-guard; \
+	fi; \
+	verdict_scope pull-request-reach-guard "a path filter on the push trigger, which this allows"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-portal$$/d'; \

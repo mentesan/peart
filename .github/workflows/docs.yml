@@ -2,10 +2,10 @@ name: docs
 
 # The handbook's own workflow, and it is a separate file on purpose.
 #
-# ci.yml declares paths-ignore: '**/*.md', which skips the WHOLE workflow when every changed file
-# is Markdown. A job added to ci.yml would inherit that skip, so the one kind of commit this gate
-# exists for -- a documentation-only commit -- is precisely the kind it would never run on. Hence a
-# file of its own, with triggers that fire where the other one stops.
+# ci.yml declares paths-ignore: '**/*.md' on its push trigger, which skips the WHOLE workflow when
+# every changed file is Markdown. A job added to ci.yml would inherit that skip, so the one kind of
+# commit this gate exists for -- a documentation-only commit -- is precisely the kind it would never
+# run on. Hence a file of its own, with triggers that fire where the other one stops.
 #
 # It exists because the current silence is indistinguishable from approval. A docs-only commit runs
 # nothing today and reports nothing, so a broken link, a page missing from the nav, a page that
@@ -14,10 +14,14 @@ name: docs
 # commits that until now bought no verification at all.
 #
 # The paths below are the inputs of `make docs`: the pages, the site configuration, the pinned
-# toolchain, the checker, the Makefile that wires them, and this file. ci.yml still runs for
-# everything here except the Markdown, because its paths-ignore does not name any of them -- so a
-# change to mkdocs.yml or to this workflow runs both, which is correct: both have something to say
-# about it.
+# toolchain, the checker, the Makefile that wires them, and this file. They filter the push trigger
+# and nothing else, since task EVERY-PULL-REQUEST-REACHES-THE-GATE: this file's `paths` was an
+# allowlist, so a code-only pull request skipped this gate and, had this job ever been required
+# under branch protection, would have waited forever on a check that cannot report. ci.yml's
+# `paths-ignore` was the same defect in the denylist form. The reasoning is at the foot of ci.yml and
+# pull-request-reach-guard holds both halves. ci.yml still runs on a push for everything here except
+# the Markdown, because its paths-ignore does not name any of them -- so a change to mkdocs.yml or
+# to this workflow runs both, which is correct: both have something to say about it.
 #
 # Two of them are the whole directory and not an extension, and that is the point: mkdocs reads
 # handbook/ as docs_dir and handbook_theme/ as the theme's custom_dir, so every file under either one
@@ -39,16 +43,9 @@ on:
       - 'tools/handbook_check.py'
       - 'Makefile'
       - '.github/workflows/docs.yml'
+  # No filter, deliberately: a pull request that does not touch the handbook runs this job and it
+  # reports, which is the only form a required check can take. The cost is one short job.
   pull_request:
-    paths:
-      - '**/*.md'
-      - 'handbook/**'
-      - 'handbook_theme/**'
-      - 'mkdocs.yml'
-      - 'requirements-docs.txt'
-      - 'tools/handbook_check.py'
-      - 'Makefile'
-      - '.github/workflows/docs.yml'
 
 permissions:
   contents: read

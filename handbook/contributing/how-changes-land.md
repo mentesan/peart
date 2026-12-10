@@ -14,9 +14,15 @@ this repository, and a page that recorded them would go stale without anyone not
 `.github/workflows/ci.yml` runs on a push to `main` and on a pull request, both of them. It is the
 same workflow and the same jobs either way: nothing is checked on one path and skipped on the other.
 
-Both triggers carry `paths-ignore` for commits whose every changed file is documentation or a licence
-text. A commit touching any `.go`, `.yaml`, `.sql`, `web/`, `api/` or `Makefile` file still runs
-everything, because `paths-ignore` only skips when every changed path matches the list.
+The `push` trigger carries `paths-ignore` for commits whose every changed file is documentation or a
+licence text. A commit touching any `.go`, `.yaml`, `.sql`, `web/`, `api/` or `Makefile` file still
+runs everything, because `paths-ignore` only skips when every changed path matches the list.
+
+The `pull_request` trigger carries no filter at all, and the difference is deliberate. On a push
+nobody is waiting on an answer, so skipping a run on a licence commit costs nothing. On a pull
+request somebody is: GitHub neither runs nor reports a workflow a filter excludes, so a check that is
+required would stay pending for as long as the pull request is open. Every pull request reaches every
+job, and `make pull-request-reach-guard` refuses a filter that would change that.
 
 Locally, `make check` is the filter before opening a pull request and not a substitute for the CI.
 `CONTRIBUTING.md` names the three jobs it does not cover and what each of them does.
@@ -61,12 +67,13 @@ shortcut around the checks.
 This section is the one to edit if branch protection with required checks is ever switched on. Until
 then it describes a consequence, not a setting.
 
-`paths-ignore` skips the whole workflow for a documentation-only commit, which is what makes a licence
-commit stop spinning up runners. But a required check that never ran is not a passed check: it stays
-pending forever on a documentation-only pull request, and the merge is blocked by a job that was
-correctly skipped. The comment at the foot of `ci.yml` records this, and the fix it names is a small
-always-running job that the protection requires instead of the real ones.
+A required check that never ran is not a passed check: it stays pending, and the merge waits on an
+answer that cannot arrive. That is why neither `ci.yml` nor `docs.yml` filters its `pull_request`
+trigger by path, and why `make pull-request-reach-guard` refuses such a filter in any workflow.
+Turning the protection on therefore needs nothing added here: the checks that exist report on every
+pull request, which is what a required check has to do.
 
-That job does not exist yet, deliberately: it only makes sense on the day the protection is turned on,
-and adding it earlier would be a job whose whole purpose is to satisfy a rule nobody has written.
-Turning the protection on means adding it and editing this section, in that order.
+It used to need something. Both workflows filtered their pull request trigger, in opposite forms, and
+the fix on record was a small always-running job for the protection to require instead of the real
+ones. Removing the filters was the cheaper answer, and what it costs is the runners of a
+documentation-only pull request. The reasoning is at the foot of `ci.yml`.

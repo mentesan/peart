@@ -24,15 +24,22 @@ name: ci
 #      deploy-artifacts.yml's own job, and release.yml's `binaries` and `image`, the two that build
 #      and publish. Task THE-WORKFLOWS-ALL-DECLARE-A-CEILING gave them one. Nothing checks it: a job
 #      born without a ceiling is still nobody's red, and the guard for that is its own task.
-#   3. `paths-ignore` skips the whole workflow for pure docs/licence commits. A commit that touches
-#      any .go/.yaml/.sql/web/api/Makefile file still runs everything; only a commit whose every
-#      changed file is docs or a licence text is skipped. See the caveat at the bottom of this file
-#      before adding branch protection.
+#   3. `paths-ignore` skips the whole workflow for pure docs/licence commits, on the `push`
+#      trigger and only there. A commit that touches any .go/.yaml/.sql/web/api/Makefile file still
+#      runs everything; only a commit whose every changed file is docs or a licence text is skipped.
+#      `pull_request` carries no filter at all, and that asymmetry is task
+#      EVERY-PULL-REQUEST-REACHES-THE-GATE: the note at the foot of this file says why, and
+#      pull-request-reach-guard holds it for every workflow in this directory.
 #
 # The fast `go` job now runs `make test-short` (unit + integration under -race, browser skipped) for
 # quick signal, and keeps the hostile-corpus and backup-roundtrip runs as named security gates. No
 # security check from the previous file was removed.
 
+# The two triggers are filtered differently on purpose, and pull-request-reach-guard keeps them
+# that way. On a push nobody is waiting on an answer, so a commit that buys no verification can skip
+# the workflow and spare seven runners. On a pull request somebody is waiting: GitHub neither runs
+# nor reports a workflow a filter excludes, so a required check would stay pending for as long as
+# the pull request is open, and the merge would wait on an answer that cannot arrive.
 on:
   push:
     branches: [main]
@@ -47,15 +54,10 @@ on:
       - 'catalogs/LICENSE-CATALOGS'
       - '.gitignore'
       - '.claude/**'
+  # No filter, and the empty value is the whole of the decision: every pull request reaches every job
+  # in this file. It costs the runners of a documentation-only pull request, which is a cost this
+  # tree almost never pays, since it pushes to main directly.
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - 'LICENSE'
-      - 'NOTICE'
-      - 'licenses/**'
-      - 'catalogs/LICENSE-CATALOGS'
-      - '.gitignore'
-      - '.claude/**'
 
 permissions:
   contents: read
@@ -845,12 +847,28 @@ jobs:
     uses: ./.github/workflows/deploy-artifacts.yml
 
 # ---------------------------------------------------------------------------------------------
-# Caveat on paths-ignore and branch protection
+# Why `push` is filtered and `pull_request` is not
 #
-# `paths-ignore` skips the whole workflow for a pure docs/licence commit, which is what you want:
-# the licence commit no longer spins up seven runners. But if you ever make the `go` (or any) check
-# REQUIRED under branch protection, a skipped workflow leaves that required check stuck "pending"
-# forever on a docs-only PR, blocking the merge. The standard fix is a tiny always-running gate job
-# that the branch protection requires instead of the real jobs. Add that only when you turn on
-# required checks; until then this is simpler and correct.
+# On push the filter is what you want: a pure docs/licence commit no longer spins up seven runners,
+# and nothing is waiting on the answer it would have given.
+#
+# On pull_request it was the opposite, and this file carried the defect for as long as it carried the
+# warning about it. The note that used to sit here said that making the `go` (or any) check REQUIRED
+# under branch protection would leave it stuck "pending" forever on a docs-only PR, blocking the
+# merge, and named the standard fix: a tiny always-running gate job for the protection to require
+# instead of the real ones, to be added "only when you turn on required checks". That treated a
+# wrong trigger as a cost to be paid later, by a second job whose whole purpose is to answer for a
+# job that was skipped.
+#
+# Task EVERY-PULL-REQUEST-REACHES-THE-GATE removed the filter instead. Every pull request now
+# reaches every job here, which costs the runners of a documentation-only pull request and buys a
+# gate that always reports. docs.yml had the same defect in the mirror form, an allowlist on
+# `paths`, and lost its pull_request filter in the same task: an allowlist and a denylist are
+# opposite instructions with the same consequence for a check that has to report.
+#
+# pull-request-reach-guard refuses `paths` and `paths-ignore` on the pull_request trigger of every
+# file in this directory, so the next workflow cannot be born with one. Turning on branch protection
+# is the maintainer's step in the GitHub interface, taken after a merge, and it now needs no gate job
+# of any kind: the checks that exist report on every pull request, which is what a required check
+# has to do.
 # ---------------------------------------------------------------------------------------------

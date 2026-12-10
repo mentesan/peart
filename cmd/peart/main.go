@@ -178,6 +178,10 @@ var commands = []command{
 		"support-promise-check", "Check the support window promise lives in SECURITY.md and nowhere else",
 		kindChecking, cmdSupportPromiseCheck,
 	},
+	{
+		"pull-request-reach-check", "Check no workflow filters its pull_request trigger by path",
+		kindChecking, cmdPullRequestReachCheck,
+	},
 }
 
 func main() {
