@@ -1,0 +1,40 @@
+# Documentation toolchain for the PEART handbook (mkdocs.yml, docs_dir: handbook), resolved to its
+# whole tree and hash-locked. That is the decision this file records, and the reason is below.
+#
+# Until 2026-12-10 this manifest pinned three packages and nothing else. The twenty-seven others
+# that mkdocs actually installs were resolved afresh on every build, from whatever the index offered
+# that day, with nothing comparing the result against anything: it was the third pip manifest in the
+# tree and the only one about which no decision was written. The choice was to resolve and lock, in
+# the mould render/requirements.txt already uses, and the manifest is now a second input of
+# `make vuln-python` so that an advisory against this tree reaches the gate.
+#
+# The argument is not the published site, though the site is part of it: a compromised mkdocs plugin
+# rewrites the pages that teach the release verification commands. The argument is the machine that
+# builds the site. `pip install` runs the code of every distribution's own metadata, and of an
+# sdist's build backend, on the maintainer's workstation and on the CI runner; an unresolved
+# manifest is a decision to let a third party choose that code after the review, which is the one
+# thing a review cannot cover.
+#
+# What the lock does not cover, said here instead of discovered later. The pip that
+# `python3 -m venv` bootstraps into .venv-docs comes from ensurepip and is not listed here. And the
+# install happens on an interpreter the resolution does not choose: pip-compile resolves for the
+# interpreter that runs it, .venv-docs is built with whatever `python3` is on PATH, and the CI job
+# pins 3.12. Measured on 2026-12-10, resolving requirements-docs.in under 3.12 and under 3.15
+# produced the same thirty distributions, at the same versions, with the same hashes. A future
+# dependency gated on the interpreter version would end that, and the break is loud rather than
+# silent, because `pip install --require-hashes` refuses a package the file does not list.
+#
+# Every line below is generated, this preamble included: `make docs-requirements` writes the file
+# from this preamble and from requirements-docs.in, in that order. Nothing in the generated part is
+# hand edited, and that is checkable instead of asked for -- running the target on a clean tree
+# leaves no diff, so a hand edit shows up as one.
+#
+# Install, which `make docs` does for you:
+#
+#   python3 -m venv .venv-docs
+#   .venv-docs/bin/pip install --require-hashes -r requirements-docs.txt
+#   .venv-docs/bin/mkdocs build --strict   # static site into ./site
+#   .venv-docs/bin/mkdocs serve            # live preview
+#
+# Deploy is separate (wrangler, Node/npm, not pip): after a strict build,
+#   wrangler pages deploy site/ --project-name <your-pages-project>

@@ -1,5 +1,10 @@
-# Dated exceptions for the 'vuln-python' gate target, which audits the sidecar's pinned Python tree
-# (render/requirements.txt). The Go half has its own file, .govulncheck-exceptions, and the two are
+# Dated exceptions for the 'vuln-python' gate target, which audits the two pinned Python trees of
+# this repository: the sidecar's (render/requirements.txt) and the handbook toolchain's
+# (requirements-docs.txt). One list for both, because the target reads both in one invocation, and
+# the reason is written at that target: the refusal of an exception whose id the scanner no longer
+# reports is only correct over the union of what was scanned.
+#
+# The Go half has its own file, .govulncheck-exceptions, and the two are
 # deliberately not merged: pip-audit and govulncheck report different things in different shapes.
 # One per line:
 #

@@ -982,10 +982,37 @@ com o stderr transcrito. E o quarto modo de reprovação do checador, entrada qu
 esquema, existe porque o scanner não é fixado: uma mudança de formato dele precisa chegar como
 vermelho e nunca como lista vazia de achados, que é exatamente o que se leria como árvore limpa.
 
-A entrada é o `render/requirements.txt` e só ele. O `render/requirements-test.txt` fica fora, e a
-ausência é documentada no comentário do alvo em vez de silenciosa: o `.txt` é o único conteúdo Python
-que chega à produção, instalado por `--require-hashes` dentro de imagem presa por digest, enquanto a
-dependência de teste nunca sai do runner.
+A entrada são dois arquivos desde THE-DOCS-TOOLCHAIN-IS-RESOLVED-OR-DECLARED-OUT, o
+`render/requirements.txt`, que é o que a imagem do sidecar instala, e o `requirements-docs.txt`, que
+é o que constrói o handbook publicado. Os dois são resolvidos e travados por hash, e os conjuntos são
+disjuntos, treze distribuições e trinta. Uma invocação só com dois `-r`, e não duas invocações: a
+terceira direção de recusa do checador, exceção cujo identificador o scanner não acusa mais, só está
+certa sobre a união, e por arquivo uma exceção escrita para o aviso de uma das árvores leria como
+órfã enquanto a outra fosse julgada, de modo que a lista que só encolhe passaria a recusar as
+próprias linhas.
+
+O `render/requirements-test.txt` continua fora, e a ausência é documentada no comentário do alvo em
+vez de silenciosa: o `.txt` do sidecar é o único conteúdo Python que chega à produção, instalado por
+`--require-hashes` dentro de imagem presa por digest, enquanto a dependência de teste nunca sai da
+máquina que lê o portão. A linha ficou mais difícil de sustentar agora que o manifesto do handbook
+entrou, porque aquele também não chega à produção; o que separa os dois é que a árvore de documentação
+constrói um artefato que é publicado, e o runner de teste não constrói nada. O que a exclusão custa
+está medido e não suposto: o PYSEC-2026-1845 contra o pytest 8.4.2 foi achado à mão, em
+THE-TEST-TOOLING-ADVISORY-CLOSES, e nunca por este portão.
+
+O que o portão não lê está escrito no comentário do alvo, porque portão de vulnerabilidade que passa
+em silêncio é a única falha que ele não pode ter: o `pip-audit` 2.10.1 descarta, sem relatar pulo,
+todo requisito que o ambiente de bootstrap dele já satisfaz. Ele audita construindo um venv isolado,
+subindo `pip`, `wheel` e `setuptools` lá dentro, e então rodando `pip install --dry-run --report`
+sobre os arquivos de requisito e lendo o array `install` daquele relatório, de que o `pip` omite o
+que o ambiente já tem. O `setuptools` puxa o `packaging`, de modo que o `packaging` nunca é
+auditado: arquivo que contém só `packaging==26.4` e os dois hashes dele audita como
+`{"dependencies": [], "fixes": []}` e imprime "No known vulnerabilities found", inclusive sob
+`--strict`. Medido em 10/12/2026, até o relatório do próprio `pip`, e é por isso que o censo do
+checador diz quarenta e duas distribuições onde os dois arquivos pinam quarenta e três. A regra é a
+geral e não aquele pacote: o que o `pip`, o `wheel` ou o `setuptools` arrastam fica fora deste
+portão. O documento chega bem formado, então nenhuma das três recusas o vê, e a defesa, um censo
+comparando requisito pinado com dependência auditada, ainda não existe.
 
 A razão escrita na linha é a parte que envelhece mal, e por isso ela é ancorada no valor que nunca
 chega, nunca numa afirmação geral sobre o produto. "O PEART não lê planilha" continuaria lendo como

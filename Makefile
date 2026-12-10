@@ -1070,12 +1070,40 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 # status captured before any decision, no pipe, and the verdict belonging to a subcommand rather
 # than to the scanner.
 #
-# The input is render/requirements.txt and only that file. render/requirements-test.txt is left out
-# deliberately, and the absence is documented rather than silent: the .txt is the only Python
-# content that reaches production, installed by --require-hashes inside an image pinned by digest,
-# while the test dependency (pytest, and nothing else) never leaves the runner. An advisory in a
-# test runner is worth knowing and is not worth blocking a merge, which is a different decision from
-# the one this gate makes.
+# Two inputs since task THE-DOCS-TOOLCHAIN-IS-RESOLVED-OR-DECLARED-OUT: render/requirements.txt,
+# which is what the sidecar image installs by --require-hashes inside an image pinned by digest,
+# and requirements-docs.txt, which is what builds the published handbook. Both are fully pinned and
+# hash-locked, and the two sets are disjoint -- 13 distributions and 30, measured 2026-12-10 -- so a
+# finding names a package that belongs to one of the files and not to both.
+#
+# One invocation with two -r rather than two invocations, and the reason is the shared exceptions
+# file and not brevity. .pip-audit-exceptions is judged in three directions, and the third of them,
+# an exception whose id the scanner no longer reports, is only correct over the union: judged per
+# file, an exception written for an advisory in the docs tree would read as orphaned while the
+# sidecar's file was the input, and the list that may only shrink would start refusing its own lines.
+#
+# render/requirements-test.txt is still left out, and the absence stays documented rather than
+# silent: the sidecar's .txt is the only Python content that reaches production, while the test
+# dependency (pytest, and nothing else) never leaves the machine that reads the gate. The line is
+# harder to hold now that the handbook's toolchain is in, since that one does not reach production
+# either; what separates them is that the docs tree builds an artefact which is published, and the
+# test runner builds nothing. What the exclusion costs is measured and not guessed: PYSEC-2026-1845
+# against pytest 8.4.2 was found by hand, in task THE-TEST-TOOLING-ADVISORY-CLOSES, and never by
+# this gate.
+#
+# What this gate does not read, named here because a vulnerability gate that passes in silence is
+# the one failure it cannot afford: pip-audit 2.10.1 drops a requirement that its own bootstrap
+# environment already satisfies, and does not report it as skipped. It audits by building an
+# isolated venv, upgrading pip, wheel and setuptools inside it, then running
+# `pip install --dry-run --report` for the requirement files and reading that report's `install`
+# array -- and pip omits from that array whatever the environment already has. setuptools pulls in
+# packaging, so `packaging` is never audited: a file holding nothing but `packaging==26.4` and its
+# two hashes audits as `{"dependencies": [], "fixes": []}` and prints "No known vulnerabilities
+# found", under --strict too. Measured on 2026-12-10, down to pip's own report, which is also why
+# the census below reads 42 distributions where the two files pin 43. The rule is the general one
+# and not that package: anything pip, wheel or setuptools drag in is outside this gate. The
+# document arrives well-formed, so none of the three refusals below can see it, and the defence --
+# a census comparing pinned requirements against audited dependencies -- is not written yet.
 #
 # --require-hashes is what production uses, so it is what gets audited; it also implies no dependency
 # resolution, which is correct for a fully pinned file and keeps the audit off the network for
@@ -1087,9 +1115,10 @@ vuln: vuln-tool-check ## Known vulnerabilities in dependencies, minus the dated 
 # an empty stdout is its own red with the scanner's stderr transcribed, a status outside its two
 # documented outcomes is likewise red, and everything else is handed to the checker, whose fourth
 # refusal covers a document that is present but not the shape this gate reads.
-vuln-python: vuln-python-tool-check ## Known advisories in the sidecar's pinned Python tree, minus the dated exceptions. Blocks the merge.
+vuln-python: vuln-python-tool-check ## Known advisories in the pinned Python trees, minus the dated exceptions. Blocks the merge.
 	@out=$$(mktemp); err=$$(mktemp); \
-	pip-audit --require-hashes -r render/requirements.txt -f json > "$$out" 2> "$$err"; \
+	pip-audit --require-hashes -r render/requirements.txt -r requirements-docs.txt -f json \
+		> "$$out" 2> "$$err"; \
 	scan=$$?; \
 	if [ $$scan -gt 1 ]; then \
 		echo "vuln-python: pip-audit exited $$scan, so there is no scan to judge:"; \
@@ -2462,6 +2491,7 @@ python-series-guard: ## The sidecar interpreter series agrees between the Docker
 
 DOCS_VENV := .venv-docs
 DOCS_STAMP := $(DOCS_VENV)/.requirements-stamp
+DOCS_PREAMBLE := requirements-docs.txt.preamble
 DOCS_VENV_DRIFT := $(call venv-drift,$(DOCS_VENV),$(PYTHON_ID))
 
 $(DOCS_STAMP): requirements-docs.txt
@@ -2480,8 +2510,50 @@ ifneq ($(DOCS_VENV_DRIFT),)
 endif
 	@echo "docs: creating $(DOCS_VENV) from requirements-docs.txt (pinned; this runs once)"
 	@python3 -m venv --clear $(DOCS_VENV)
-	@$(DOCS_VENV)/bin/pip install --quiet --disable-pip-version-check -r requirements-docs.txt
+	# --only-binary :all: and not --require-hashes alone, for the reason render/Dockerfile measured
+	# against its own install: requirements-docs.txt lists the sdist's hash beside every wheel's,
+	# because pip-compile resolves one entry per distribution, so a rejected wheel hash does not stop
+	# pip -- it falls back to the sdist, whose own hash in the same list is intact, and builds from
+	# source. The option is what makes the refusal reach the wheel. Measured on 2026-12-10 that the
+	# whole tree installs under it on 3.12 and on 3.15, which is what makes it affordable here.
+	@$(DOCS_VENV)/bin/pip install --quiet --disable-pip-version-check --require-hashes \
+		--only-binary :all: -r requirements-docs.txt
 	@touch $@
+
+.PHONY: docs-requirements
+# The regeneration of requirements-docs.txt, in the mould render-requirements established: the
+# generated file is the versioned preamble concatenated with pip-compile's output, so no line of it
+# is hand written, and a hand edit shows up as a diff from running this target on a clean tree.
+#
+# python3 and not $(RENDER_PYTHON). pip-compile resolves for the interpreter that runs it, and the
+# interpreter that installs the result is the one .venv-docs is built with, which is this one; the
+# sidecar's series is declared by render/Dockerfile because that is production, and the handbook's
+# toolchain has no production interpreter to match. The two were measured to resolve the same tree,
+# and the measurement is written in $(DOCS_PREAMBLE) rather than here, because it belongs to the
+# file it describes.
+#
+# The venv is rebuilt with --clear on every run, which is why nothing here checks it for drift, and
+# UPGRADE_PACKAGE is the one way to move a pin without editing requirements-docs.in. Without it the
+# target is idempotent, which is the property the no-diff check above depends on.
+docs-requirements: ## Regenerate requirements-docs.txt from requirements-docs.in and the versioned preamble
+	@case '$(UPGRADE_PACKAGE)' in \
+		'') ;; \
+		*[!A-Za-z0-9._-]*) \
+			echo "docs-requirements: UPGRADE_PACKAGE='$(UPGRADE_PACKAGE)' is not a distribution name."; \
+			echo "It reaches pip-compile as --upgrade-package, which takes one name and nothing else."; \
+			exit 1 ;; \
+	esac
+	@echo "docs-requirements: $$(python3 -V 2>&1), pip $(PIP_VERSION), pip-tools $(PIP_TOOLS_VERSION)"
+	@python3 -m venv --clear $(PIP_COMPILE_VENV)
+	@$(PIP_COMPILE_VENV)/bin/pip install --quiet --disable-pip-version-check \
+		pip==$(PIP_VERSION) pip-tools==$(PIP_TOOLS_VERSION)
+	@$(PIP_COMPILE_VENV)/bin/pip-compile --quiet --generate-hashes --no-header \
+		$(if $(UPGRADE_PACKAGE),--upgrade-package $(UPGRADE_PACKAGE),) \
+		--output-file=requirements-docs.txt requirements-docs.in
+	@new=requirements-docs.txt.new; \
+	cat $(DOCS_PREAMBLE) requirements-docs.txt > "$$new" || { rm -f "$$new"; exit 1; }; \
+	mv "$$new" requirements-docs.txt
+	@echo "docs-requirements: wrote requirements-docs.txt from $(DOCS_PREAMBLE) and requirements-docs.in"
 
 # Three steps, and the split is where the work belongs rather than where it started. The build is
 # what checks links and anchors: mkdocs.yml raises validation.links and --strict turns each into a

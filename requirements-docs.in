@@ -1,0 +1,15 @@
+# Source for requirements-docs.txt. Edit this file, never requirements-docs.txt directly.
+#
+# Three direct dependencies, and the other twenty-seven of the tree are resolved from them. Pinned
+# exactly rather than by range, so a future mkdocs 2.0 cannot silently change what
+# `mkdocs build --strict` means for this handbook: the strict build is what judges links, anchors
+# and the navigation, so a toolchain that moves under it moves the verdict with it. These are the
+# versions a strict build was verified green on, with mkdocs-static-i18n translating the pt
+# navigation.
+#
+# Regenerate requirements-docs.txt after changing a pin here: `make docs-requirements`. That target
+# is the only thing that writes the generated file, hashes and preamble included.
+
+mkdocs==1.6.1
+mkdocs-material==9.7.7
+mkdocs-static-i18n==1.3.1
