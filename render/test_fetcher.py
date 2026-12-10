@@ -16,6 +16,7 @@ internal/report's own end-to-end runs too.
 import importlib.util
 import os
 import sys
+import traceback
 from pathlib import Path
 from urllib import request
 
@@ -23,12 +24,20 @@ import pytest
 
 
 def _import_real_weasyprint():
-    """Return the real weasyprint module, or None.
+    """Return the real weasyprint module, or the exception that stopped it from being imported.
 
     sys.modules is cleared of any weasyprint first and restored afterwards, because test_app.py
     installs a stand-in there at import time and collection order decides who runs first. The module
     objects this returns keep working after the restore: urls.py binds __version__ and LOGGER at
     import, so it does not read sys.modules again.
+
+    The exception is returned instead of discarded, and the reason is a measurement rather than a
+    preference. This function used to end in `except Exception: return None`, so every failure
+    reached the reader as absence, and the CI run of 2026-12-10 failed with "the real weasyprint is
+    not importable here" on a runner whose own banner line above it read `weasyprint 70.0` and whose
+    Go end-to-end proof had just rendered a PDF against that same renderer. What the function knew
+    was that something raised; what it said was that nothing was installed, and those two ask
+    different things of whoever reads the red.
     """
     displaced = {name: mod for name, mod in sys.modules.items()
                  if name == "weasyprint" or name.startswith("weasyprint.")}
@@ -37,30 +46,69 @@ def _import_real_weasyprint():
     try:
         import weasyprint
         import weasyprint.urls  # noqa: F401 - imported for the attribute access below
-        return weasyprint
-    except Exception:
-        return None
+        return weasyprint, None
+    except Exception as exc:  # noqa: BLE001 - the exception is the subject; see the docstring
+        return None, exc
     finally:
         for name, mod in displaced.items():
             sys.modules[name] = mod
 
 
-weasyprint = _import_real_weasyprint()
+def _describe_import_failure(exc):
+    """Return the type, the text and the innermost frame of an exception, on one line.
+
+    The frame is the part that reaches further than type and text alone: a warning that
+    render/pytest.ini's `filterwarnings = error` turns into an exception carries the warn() call
+    site, not the import statement, so this is what names the library whose absence provoked it.
+    Runner paths in CI output are accepted for that; they are paths of a machine that is thrown
+    away, and the alternative is another red run that does not say what raised.
+    """
+    frames = traceback.extract_tb(exc.__traceback__)
+    where = f", raised at {frames[-1].filename}:{frames[-1].lineno}" if frames else ""
+    return f"{type(exc).__name__}: {exc}{where}"
+
+
+def _renderer_is_absent(exc):
+    """Report whether the exception means no weasyprint is installed, as opposed to a broken one.
+
+    Absence has one shape and only one: the import system could not find the package. Anything else
+    -- a native library that will not load, a warning this suite turns into an error, a package
+    version that raises on import -- means the renderer is here and unusable, and those two want
+    different things done about them.
+    """
+    if not isinstance(exc, ModuleNotFoundError):
+        return False
+    name = exc.name or ""
+    return name == "weasyprint" or name.startswith("weasyprint.")
+
+
+weasyprint, _import_failure = _import_real_weasyprint()
 if weasyprint is None:
+    _detail = _describe_import_failure(_import_failure)
+    if _renderer_is_absent(_import_failure):
+        _reading = ("the real weasyprint is not installed here, so there is nothing for these "
+                    f"assertions to measure layer 2 against ({_detail})")
+        _advice = ("`make sidecar-proofs` builds the environment they need, and pango has to be on "
+                   "the machine for the import to succeed at all")
+    else:
+        _reading = ("the real weasyprint is installed here and raised while importing, so the "
+                    f"renderer is present and unusable rather than absent ({_detail})")
+        _advice = ("an installed renderer that does not import is the native libraries under it, a "
+                   "warning this suite turns into an error through render/pytest.ini, or the "
+                   "package itself; the type and the frame above say which, and none of the three "
+                   "is fixed by building the environment again")
     # Absent renderer is a skip on a contributor's machine and a failure where the switch says the
     # renderer is supposed to be there. Same decision, same variable and the same reason as the Go
     # half in internal/sidecargate, whose package comment carries it; the name is repeated as a
     # literal here because Python cannot import that constant, and nothing verifies the repetition.
     if os.environ.get("PEART_REQUIRE_SIDECAR", ""):
         pytest.fail(
-            "the real weasyprint is not importable here and PEART_REQUIRE_SIDECAR is set, so this "
-            "run requires it: these are the only assertions this tree has about defence layer 2 "
-            "against the real renderer, and a module that skips itself reports success without "
-            "having tested anything. `make sidecar-proofs` builds the environment they need, and "
-            "pango has to be on the machine for the import to succeed at all",
+            f"{_reading}, and PEART_REQUIRE_SIDECAR is set, so this run requires it: these are the "
+            "only assertions this tree has about defence layer 2 against the real renderer, and a "
+            f"module that skips itself reports success without having tested anything. {_advice}",
             pytrace=False,
         )
-    pytest.skip("the real weasyprint is not importable here", allow_module_level=True)
+    pytest.skip(_reading, allow_module_level=True)
 
 
 def _load_app_with_real_weasyprint():

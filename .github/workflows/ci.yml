@@ -801,16 +801,25 @@ jobs:
           cache: true
 
       - name: Native libraries the real renderer needs
-        # WeasyPrint is a wheel, and the libraries under it are not. Without pango the import itself
-        # raises, which is exactly the absence PEART_REQUIRE_SIDECAR turns into a failure, so this
-        # step is what makes the switch below mean "the renderer is broken" rather than "the runner
-        # never had one". fonts-dejavu-core because the proof renders text into a PDF and the theme
-        # names DejaVu; with no font installed the renderer substitutes silently and the proof still
-        # passes, which is a weaker thing to have proved.
+        # WeasyPrint is a wheel, and the libraries under it are not. Without them the import raises,
+        # which is what PEART_REQUIRE_SIDECAR below turns into a failure, and the probe in
+        # render/test_fetcher.py names the exception so that this step being incomplete reads as a
+        # renderer that is installed and unusable rather than as a runner that never had one.
+        #
+        # The reference for this list is render/Dockerfile, item for item, because that file is what
+        # production installs: a proof that runs against a different set of libraries proves the
+        # renderer of a machine nobody ships. It is prose and not a mechanism, so the two move
+        # together only if whoever edits one reads this line; libharfbuzz0b was missing here while
+        # the Dockerfile had it, and the job passed anyway because pango pulls harfbuzz in as a
+        # dependency, which is covered by accident of the environment and not by decision.
+        #
+        # fonts-dejavu-core is in both for a reason of its own: the proof renders text into a PDF
+        # and the theme names DejaVu, and with no font installed the renderer substitutes silently
+        # and the proof still passes, which is a weaker thing to have proved.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core
 
       - run: python -m py_compile render/app.py
       - name: The sidecar's own refusals
