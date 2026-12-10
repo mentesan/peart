@@ -141,3 +141,52 @@ func TestCmdSbomMergeFrontendMissingFile(t *testing.T) {
 		t.Fatalf("cmdSbomMergeFrontend: exit code %d, want 2", code)
 	}
 }
+
+// TestVendoredFrontendComponentsAgreeWithTheManifests is the half that was missing while that list
+// was kept in sync by hand. A front-end version had two declarants, this list and the MANIFEST.md
+// table each surface carries, and nothing compared them: the list decides what the published SBOM
+// says a release contains, and the manifest decides what a reviewer reads, so a bump that moved one
+// and not the other would publish an SBOM naming a version the tree does not vendor.
+//
+// Name and version only. The licence stays this list's own declaration, because the tables do not
+// record it -- the section heading above each one does, for a whole family of packages at once, and
+// attributing a per-section licence to a per-row component is a guess rather than a reading.
+func TestVendoredFrontendComponentsAgreeWithTheManifests(t *testing.T) {
+	declared, err := readFrontendManifests(manifestsOfThisTree())
+	if err != nil {
+		t.Fatalf("read the vendor manifests: %v", err)
+	}
+	inManifests := make(map[string]string, len(declared))
+	for _, p := range declared {
+		inManifests[p.Name] = p.Version
+	}
+	inList := make(map[string]string, len(vendoredFrontendComponents))
+	for _, c := range vendoredFrontendComponents {
+		inList[c.Name] = c.Version
+	}
+	for name, version := range inManifests {
+		switch listed, found := inList[name]; {
+		case !found:
+			t.Errorf("the manifests declare %s %s and vendoredFrontendComponents does not name it, so"+
+				" the published SBOM would omit a package the tree vendors", name, version)
+		case listed != version:
+			t.Errorf("%s is %s in the manifests and %s in vendoredFrontendComponents", name, version, listed)
+		}
+	}
+	for name, version := range inList {
+		if _, found := inManifests[name]; !found {
+			t.Errorf("vendoredFrontendComponents names %s %s and no manifest declares it, so the"+
+				" published SBOM would claim a package the tree does not vendor", name, version)
+		}
+	}
+	// The purl is the other thing the SBOM carries, and the scoped name is where it goes wrong: an
+	// unencoded scope is a component a vulnerability scanner cannot resolve.
+	for _, p := range declared {
+		for _, c := range vendoredFrontendComponents {
+			if c.Name == p.Name && c.PURL != p.PURL() {
+				t.Errorf("%s purl = %q in vendoredFrontendComponents, and %q from the manifest",
+					p.Name, c.PURL, p.PURL())
+			}
+		}
+	}
+}
