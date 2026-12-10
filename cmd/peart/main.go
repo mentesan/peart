@@ -182,6 +182,10 @@ var commands = []command{
 		"pull-request-reach-check", "Check no workflow filters its pull_request trigger by path",
 		kindChecking, cmdPullRequestReachCheck,
 	},
+	{
+		"native-library-check", "Check every declarant of the renderer's native library list names the same set",
+		kindChecking, cmdNativeLibraryCheck,
+	},
 }
 
 func main() {

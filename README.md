@@ -143,8 +143,9 @@ The local key lives at `./secrets/master.key`, never inside `./data`: point `mas
 docs/security.md section 7.3: the master key cannot sit in the same backup as the data.
 
 The rendering sidecar (`render/app.py`), in a terminal of its own. On macOS, WeasyPrint needs Pango
-first (`brew install pango`; on Linux the equivalent package is something like
-`libpango-1.0-0 libpangocairo-1.0-0`, not verified in this session):
+first (`brew install pango`). The Linux package names are deliberately not here: the handbook's
+[Prerequisites](https://peart.minima.net.br/installation/prerequisites/) page carries the tested set,
+the one `render/Dockerfile` installs, and a copy here would be a fourth place to forget a library in:
 
 ```
 cd render

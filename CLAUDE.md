@@ -614,6 +614,43 @@ extraível mecanicamente de qualquer forma.
   não o arquivo: a junção de continuação assume barra invertida, e com outro caractere de escape a
   guarda julgaria linhas mal juntadas em silêncio. Junta continuação antes de julgar porque os dois
   `go build` da árvore vêm quebrados, e guarda que lesse linha física não leria nenhum dos dois.
+- `native-library-guard`: os declarantes da lista de bibliotecas nativas do renderizador nomeiam o
+  mesmo conjunto de pacotes. São quatro, em três linguagens: o `RUN` do `render/Dockerfile`, o passo
+  de qualquer workflow que instale pacote, e as duas páginas de pré-requisitos do handbook. A
+  concordância era prosa, e o comentário do passo dizia isso em voz alta, "it is prose and not a
+  mechanism, so the two move together only if whoever edits one reads this line". Falhou duas vezes
+  seguidas: o `libharfbuzz0b` ficou fora do workflow enquanto estava na imagem, e o vermelho que isso
+  devia produzir foi coberto por acidente do runner, que puxa harfbuzz pelo pango; depois o
+  `libharfbuzz-subset0` faltou nos dois, e o custo foi uma rodada de CI vermelha cuja causa levou uma
+  rodada inteira de investigação. Duas falhas do mesmo invariante em tarefas consecutivas é falta de
+  regra, não falta de atenção.
+  Nomeia os dois conjuntos e não decide qual está certo, no molde da `site-address-guard`: qual das
+  duas listas é a obsoleta é intenção, e varredura nenhuma tem a evidência disso. O domínio dos
+  workflows é o diretório, porque quem esquece a biblioteca é o próximo arquivo, e o das páginas é
+  uma lista de dois caminhos nomeados, porque toda invocação de `apt` numa página de pré-requisitos é
+  um install de pré-requisito e sobre `handbook/**.md` isso deixaria de valer. Reusa o que já existe
+  para ler cada forma: o `dockerfileLines` e a recusa de diretiva `escape` do `image-platform-check`,
+  o `readWorkflowDocs` e o `scriptLines`, que é o que descarta comentário de shell antes de contar.
+  Pacote que um declarante instala de propósito e que não é do conjunto vai no
+  `.native-library-extras`, com razão obrigatória e a lista só encolhendo, na forma da
+  `.go-install-pin-exceptions`. São dois no primeiro dia, o `python3` e o `python3-venv`, e a razão é
+  a assimetria real entre instalar num host e instalar sobre uma imagem cujo base já carrega o
+  interpretador. Ela não é derivável desta árvore, porque o que o `python:3.12-slim` provê não está
+  escrito em lugar nenhum aqui, e é por isso que está declarada em vez de julgada na hora da recusa.
+  Falha fechada em sete direções, e todas são formas de relatar acordo que não foi medido: declarante
+  ilegível, declarante nomeado sem invocação de install, invocação sem pacote nenhum, token que não é
+  flag nem nome de pacote Debian, domínio de workflow sem arquivo ou sem nenhum que instale, menos de
+  dois declarantes sobrando, e declaração que nenhum declarante nomeia. A última direção é o ratchet;
+  a penúltima é o modo de falha da própria guarda, o mesmo que a `site-address-guard` escreveu
+  primeiro. O conjunto vazio concordando com o conjunto vazio é o único resultado que esta guarda não
+  pode imprimir como verde.
+  Nasceu junto com a saída de um quinto declarante. O `README.md` nomeava
+  `libpango-1.0-0 libpangocairo-1.0-0` como o equivalente Linux do `brew install pango`, com a
+  ressalva escrita "not verified in this session": um pacote que não está no conjunto testado, numa
+  orientação de instalação na porta de entrada de um repositório público. Ele aponta para a página de
+  pré-requisitos agora, pela mesma razão que já aponta para o handbook nos procedimentos de instalação
+  direta e de verificação, "the handbook owns that procedure, and two copies diverge".
+
 - `route-assembly-guard`: toda função `Register...Routes` exportada de `internal/httpapi` está na
   `RegisterAllRoutes`, que é a montagem única das famílias de rota da superfície interna. Antes dela
   havia quatro listas (o servidor real, o `AllRoutePatterns`, o App da suíte de browser e o
@@ -1082,9 +1119,9 @@ Workflow próprio e não job na `ci.yml` porque aquele arquivo declara `paths-ig
 gatilho `push`, que salta o workflow inteiro quando todo arquivo mudado é markdown. O gatilho
 `pull_request` dela perdeu o filtro em EVERY-PULL-REQUEST-REACHES-THE-GATE, e isso não muda a
 decisão: esta árvore empurra para a `main` direto, então é no `push` que quase todo o tráfego dela é
-julgado. Quinze casos plantam o defeito em markdown, contados pelo arquivo que cada caso nomeia, e o
-único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de markdown movendo
-a linha que a agulha nomeava. A frequência saiu da medição e não de preferência:
+julgado. Dezesseis casos plantam o defeito em markdown, contados pelo arquivo que cada caso nomeia, e
+o único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de markdown
+movendo a linha que a agulha nomeava. A frequência saiu da medição e não de preferência:
 475s para os 88 casos que existiam na máquina local, e, na primeira execução, 5m06s de job medidos no
 runner, 228s deles de alvo, com 88 de 88 e 0 pulados; a alternativa de agendamento deixaria um caso
 sem prova, porque gatilho agendado não carrega range de commit, o `WINDOW_BASE` chega vazio e o `make

@@ -1,0 +1,15 @@
+# Packages a declarant of the renderer's native library list installs deliberately, and that are
+# therefore not part of the set the declarants have to agree on. One per line, two tab-separated
+# fields: the package, and the reason it sits outside the set.
+#
+# This file is a declaration and not a suppression, so the reason is required and the list only
+# shrinks: a line naming a package no declarant installs fails the guard. The form is the one
+# .go-install-pin-exceptions established, and the ratchet is the one .line-length-allow does not have.
+#
+# Both lines here say the same thing from two directions, and the asymmetry they record is real: the
+# container image installs the renderer's libraries on top of an interpreter its base already carries,
+# while a host install has to install the interpreter too. Mechanically it cannot be derived from this
+# tree, because what python:3.12-slim provides is not written anywhere here, which is exactly why it is
+# written down here instead of judged at refusal time.
+python3	The handbook teaches a host install, which needs the interpreter that render/Dockerfile's base image already carries. It is not a library the renderer loads, so the declarants that install it and the ones that do not are both right.
+python3-venv	Same reason as python3: the host install creates the sidecar's virtualenv, and the image's base already has what that needs. Pinned here rather than inferred, because what the base image provides is not declared in this tree.

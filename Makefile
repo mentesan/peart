@@ -117,7 +117,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard support-promise-guard pull-request-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard native-library-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard support-promise-guard pull-request-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 # Two scanners, one group, because what decides a group here is the tool the runner has to install
@@ -1782,6 +1782,15 @@ weasyprint-floor-guard: ## The WeasyPrint floor agrees across render.go, app.py 
 image-platform-guard: ## The Dockerfile's build stage cross compiles for the destination instead of emulating it
 	@$(GO) run ./cmd/peart image-platform-check
 
+# The agreement between the four declarants of the renderer's native library list used to be prose,
+# and the step comment in ci.yml said so: "it is prose and not a mechanism, so the two move together
+# only if whoever edits one reads this line". It failed twice in consecutive tasks, and the second
+# time cost a red CI run whose cause took a round of investigation. The refusal names both sets and
+# decides neither, like site-address-guard: which of two lists is the stale one is intent, and no
+# sweep holds the evidence for it.
+native-library-guard: ## Every declarant of the renderer's native library list names the same packages
+	@$(GO) run ./cmd/peart native-library-check
+
 .PHONY: route-authorization-guard
 route-authorization-guard: ## Every route's declared authorization matches the reviewed baseline
 	@$(GO) run ./cmd/peart route-authz-check
@@ -3224,6 +3233,33 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red image-platform-guard "assertion 4, the destinations"; restore $$f; green image-platform-guard; \
 	fi; \
 	verdict image-platform-guard "the final stage pinned to the build platform"; \
+	if ready native-library-guard; then \
+	f=.github/workflows/ci.yml; save $$f; \
+	mutate $$f 's/libharfbuzz0b libharfbuzz-subset0/libharfbuzz0b libharfbuzz-subset0 libmadeup0/'; \
+	red native-library-guard "do not name the same set" "libmadeup0" "render/Dockerfile"; \
+	restore $$f; green native-library-guard; \
+	fi; \
+	verdict native-library-guard "a package the job installs and the image does not"; \
+	if ready native-library-guard; then \
+	f=render/Dockerfile; save $$f; \
+	mutate $$f '/^        libharfbuzz-subset0 /d'; \
+	red native-library-guard "do not name the same set" "does not name: libharfbuzz-subset0"; \
+	restore $$f; green native-library-guard; \
+	fi; \
+	verdict native-library-guard "a package the image stopped installing"; \
+	if ready native-library-guard; then \
+	f=handbook/installation/prerequisites.pt.md; save $$f; \
+	mutate $$f 's/libharfbuzz0b libharfbuzz-subset0/libharfbuzz0b/'; \
+	red native-library-guard "do not name the same set" "prerequisites.pt.md"; \
+	restore $$f; green native-library-guard; \
+	fi; \
+	verdict native-library-guard "the second of the two handbook pages going its own way"; \
+	if ready native-library-guard; then \
+	f=render/Dockerfile; save $$f; \
+	mutate $$f '/^RUN apt-get update/s/ \\$$//'; \
+	red native-library-guard "name no package at all"; restore $$f; green native-library-guard; \
+	fi; \
+	verdict native-library-guard "a declarant whose form broke, read as unreadable and not as empty"; \
 	if ready handbook-modes-guard; then \
 		f=handbook/installation/upgrading.md; save $$f; \
 		mutate $$f 's|^sudo chmod 2750 /var/lib/peart/work$$|sudo chmod 2770 /var/lib/peart/work|'; \
