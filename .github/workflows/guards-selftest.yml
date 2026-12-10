@@ -4,16 +4,19 @@ name: guards-selftest
 #
 # It proves the one thing no other gate can: that a guard still fails when the defect it exists to
 # catch is present. `make check` only ever asks the guards about a clean tree, where a guard that
-# stopped biting answers exactly like a guard that bites. The 88 cases plant the defect, expect the
-# refusal to name it, put the file back by copy, and expect green again.
+# stopped biting answers exactly like a guard that bites. Each case plants the defect, expects the
+# refusal to name it, puts the file back by copy, and expects green again. How many cases there are
+# is not written here: the target counts them on every run and says so in its last line, and a total
+# in prose is a number that goes stale in the commit that adds a case.
 #
 # A file of its own, and not a job in ci.yml. That workflow declares paths-ignore: '**/*.md' on its
 # push trigger, and paths-ignore skips the WHOLE workflow when every changed file matches, so a job
 # added there inherits the skip on exactly the commits this target exists for. Its pull_request
 # trigger lost its filter in task EVERY-PULL-REQUEST-REACHES-THE-GATE, which does not change this
 # decision: this tree pushes to main directly, so the push trigger is where nearly all of its
-# traffic is judged. Eleven of the 88 cases plant their defect in a Markdown file,
-# and the only case that has ever broken in this tree broke twice, both times by a Markdown-only
+# traffic is judged. Fifteen cases plant their defect in a Markdown file, counted by the file each
+# case names, and the only case that has ever broken in this tree broke twice, both times by a
+# Markdown-only
 # commit moving the line its needle names: README.md:31 to :36 (35b0f45), then :36 to :37 after
 # 710bec4 turned the front pages into English (4335496). A job in ci.yml would have run on neither
 # commit. docs.yml is a separate file for this same reason and says so at the top.

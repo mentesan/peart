@@ -1055,15 +1055,18 @@ Workflow próprio e não job na `ci.yml` porque aquele arquivo declara `paths-ig
 gatilho `push`, que salta o workflow inteiro quando todo arquivo mudado é markdown. O gatilho
 `pull_request` dela perdeu o filtro em EVERY-PULL-REQUEST-REACHES-THE-GATE, e isso não muda a
 decisão: esta árvore empurra para a `main` direto, então é no `push` que quase todo o tráfego dela é
-julgado. Doze dos 89 casos plantam o defeito
-em markdown, e o único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de
-markdown movendo a linha que a agulha nomeava. A frequência saiu da medição e não de preferência:
+julgado. Quinze casos plantam o defeito em markdown, contados pelo arquivo que cada caso nomeia, e o
+único caso que já quebrou nesta árvore quebrou duas vezes, as duas por commit só de markdown movendo
+a linha que a agulha nomeava. A frequência saiu da medição e não de preferência:
 475s para os 88 casos que existiam na máquina local, e, na primeira execução, 5m06s de job medidos no
 runner, 228s deles de alvo, com 88 de 88 e 0 pulados; a alternativa de agendamento deixaria um caso
 sem prova, porque gatilho agendado não carrega range de commit, o `WINDOW_BASE` chega vazio e o `make
 secrets` recusa em vez de varrer nada. Os dois números de caso envelhecem por metades diferentes: o
 censo de markdown é do que a árvore tem hoje, e os 88 são o que aquelas duas rodadas de fato mediram,
-então eles divergem de propósito e não por desatualização.
+então eles divergem de propósito e não por desatualização. O censo de markdown é o único que se
+reescreve quando um caso nasce, e o total corrente não é escrito em lugar nenhum, porque o alvo o
+conta a cada rodada e o diz na última linha dela; os 88 acima continuam sendo o que aquelas duas
+rodadas mediram, e não o que a árvore tem.
 
 **A agulha de um caso nomeia o que o defeito faz a guarda dizer, nunca onde o defeito está**, e desde
 THE-NEEDLE-NAMES-THE-DEFECT-NOT-THE-LINE isso vale para todas. O censo que produziu a regra achou
