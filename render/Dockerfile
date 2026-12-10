@@ -17,10 +17,18 @@
 #       "https://registry-1.docker.io/v2/library/python/manifests/3.12-slim" | grep -i docker-content-digest
 FROM python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36
 
+# libharfbuzz-subset0 is loaded with allow_fail=True, so its absence does not raise: weasyprint's
+# text/ffi.py warns instead, in a DeprecationWarning saying the library "will be required by future
+# versions of WeasyPrint". Two reasons it is installed rather than left to that fallback. The warning
+# is an exception wherever warnings are errors, which is how the sidecar's own suite reads it, so the
+# optional library decides whether the renderer imports at all there. And when upstream makes it
+# mandatory the fallback becomes a hard import error, which is the shape of surprise the move from
+# the 68.0 floor to 70.0 already cost once.
 RUN apt-get update && apt-get install --no-install-recommends -y \
         libpango-1.0-0 \
         libpangoft2-1.0-0 \
         libharfbuzz0b \
+        libharfbuzz-subset0 \
         fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 

@@ -816,10 +816,16 @@ jobs:
         # fonts-dejavu-core is in both for a reason of its own: the proof renders text into a PDF
         # and the theme names DejaVu, and with no font installed the renderer substitutes silently
         # and the proof still passes, which is a weaker thing to have proved.
+        #
+        # libharfbuzz-subset0 is the one that was absent from both lists, and it is what reproved
+        # this job: weasyprint loads it with allow_fail=True and warns when it is None, pytest.ini
+        # turns that warning into an exception, and before the probe named the exception the job
+        # read it as a runner that never had a renderer. It is not pulled in by pango, which is why
+        # it had to be named: libharfbuzz0b is, and that is the accident the line above describes.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0 fonts-dejavu-core
 
       - run: python -m py_compile render/app.py
       - name: The sidecar's own refusals
