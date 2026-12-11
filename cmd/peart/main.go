@@ -183,6 +183,10 @@ var commands = []command{
 		kindChecking, cmdPullRequestReachCheck,
 	},
 	{
+		"scheduled-group-check", "Check every group declared in .scheduled-groups runs on a schedule",
+		kindChecking, cmdScheduledGroupCheck,
+	},
+	{
 		"native-library-check", "Check every declarant of the renderer's native library list names the same set",
 		kindChecking, cmdNativeLibraryCheck,
 	},

@@ -117,7 +117,7 @@ WINDOW_BASE ?= refs/remotes/origin/main
 # in ci.yml, beside the ceiling arithmetic that decides the number, and is not copied here. `test` in
 # this list is the local full suite, and the browser jobs are not expected to call it.
 .PHONY: check-go
-check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard native-library-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard support-promise-guard pull-request-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
+check-go: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard deployment-isolation-guard portal-import-guard wordmark-home-guard licence-header-guard catalogue-licence-guard group-contract-guard handbook-modes-guard handbook-methodology-guard documented-procedure-guard emdash-guard secrets portal-guard vendor-guard i18n-check severity-rank-guard problem-vocabulary-guard doc-comment-guard guard-list-guard binary-guard undeclared-guard ci-parity-guard scheduled-group-guard job-ceiling-guard action-pin-guard checkout-credential-guard go-install-pin-guard store-mode-guard cli-escape-guard browser-run-guard python-series-guard weasyprint-floor-guard image-platform-guard native-library-guard route-assembly-guard route-authorization-guard site-address-guard subcommand-reach-guard support-promise-guard pull-request-reach-guard sign-off-guard ## Everything the gate checks with only the Go toolchain, golangci-lint and gitleaks
 
 .PHONY: check-vuln
 # Two scanners, one group, because what decides a group here is the tool the runner has to install
@@ -1717,6 +1717,21 @@ catalogue-licence-guard: ## Fail if a catalogue file carries the wrong CC identi
 .PHONY: ci-parity-guard
 ci-parity-guard: ## Every gate group is named as `make <group>` by some workflow under .github/workflows
 	@$(GO) run ./cmd/peart ci-parity-check
+
+.PHONY: scheduled-group-guard
+# The complement of ci-parity-guard, which asks whether some workflow names each gate group and never
+# when it runs. The gap was measured and not supposed: with .github/workflows/vuln-nightly.yml deleted
+# outright that guard stays green, because ci.yml still invokes `make check-vuln` on push. Deleting the
+# file does not shrink the gate, it shrinks the clock, and nothing noticed. The requirement arrives
+# from .scheduled-groups, because which groups answer about the world rather than about this tree is a
+# decision and not a property of the tree; a group on a schedule with no line there is not refused.
+#
+# It asserts that the trigger exists and never that a run happened. GitHub disables scheduled workflows
+# in a public repository after 60 days without activity, and a scheduled run is blind to its own
+# silence: Actions unavailable is indistinguishable from a green morning. A green here is not "the
+# nightly ran", and nothing in this tree can say that.
+scheduled-group-guard: ## Every group declared in .scheduled-groups is invoked by a workflow with a cron schedule
+	@$(GO) run ./cmd/peart scheduled-group-check
 
 .PHONY: job-ceiling-guard
 # The other half of the same acquaintance between this file and .github/workflows. The parity guard
@@ -3353,6 +3368,30 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		steady pull-request-reach-guard; restore $$f; green pull-request-reach-guard; \
 	fi; \
 	verdict_scope pull-request-reach-guard "a path filter on the push trigger, which this allows"; \
+	if ready scheduled-group-guard; then \
+		f=.github/workflows/vuln-nightly.yml; save $$f; \
+		mutate $$f '/^  schedule:$$/,/^    - cron:/d'; \
+		red scheduled-group-guard "the scheduled run is gone, not the gate" \
+			"invoked by 2 file(s), none of them scheduled" \
+			"vuln-nightly.yml declares workflow_dispatch"; \
+		restore $$f; green scheduled-group-guard; \
+	fi; \
+	verdict scheduled-group-guard "the nightly keeping its job and losing its schedule"; \
+	if ready scheduled-group-guard; then \
+		f=.github/workflows/vuln-nightly.yml; save $$f; \
+		rm -f $$f; \
+		red scheduled-group-guard "the scheduled run is gone, not the gate" \
+			"invoked by 1 file(s), none of them scheduled"; \
+		restore $$f; green scheduled-group-guard; \
+	fi; \
+	verdict scheduled-group-guard "the whole nightly file deleted, which parity does not see"; \
+	if ready scheduled-group-guard; then \
+		f=.scheduled-groups; save $$f; \
+		printf 'docs\tplanted by the selftest\n' >> $$f; \
+		red scheduled-group-guard "the gate does not depend on it" "Nothing lost a clock here"; \
+		restore $$f; green scheduled-group-guard; \
+	fi; \
+	verdict scheduled-group-guard "a declaration naming a target the gate does not depend on"; \
 	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-portal$$/d'; \

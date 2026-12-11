@@ -703,6 +703,32 @@ extraível mecanicamente de qualquer forma.
   Makefile na coluna zero já está fora de alcance, e a árvore tem um desses citando
   `./cmd/peart portal-fieldcheck`, que é exatamente o falso positivo que uma varredura de texto
   marcaria.
+- `scheduled-group-guard`: todo grupo declarado em `.scheduled-groups` é invocado por algum workflow
+  que carrega agendamento com `cron`. É o complemento da `ci-parity-guard`, que pergunta se algum
+  workflow nomeia o grupo e nunca quando ele roda, e o buraco foi medido e não suposto: apagando o
+  `.github/workflows/vuln-nightly.yml` inteiro, aquela guarda continua verde, porque a `ci.yml` segue
+  invocando `make check-vuln` no push. Apagar o arquivo não encolhe o portão, encolhe o relógio, e
+  nada notava. Duas recusas, com textos que não se confundem, porque são defeitos diferentes com
+  conserto diferente: grupo declarado sem workflow agendado que o invoque é relógio removido, e o
+  portão continua rodando o grupo; linha nomeando alvo de que o `check` não depende é a declaração
+  obsoleta, e nenhum relógio saiu do lugar. A primeira lista todo arquivo que invoca o grupo com os
+  gatilhos que ele declara, que é o que separa as duas formas de perder o relógio sem abrir
+  diretório: o arquivo que ficou e perdeu o `schedule` aparece sob os gatilhos restantes, e o que foi
+  apagado não aparece em lugar nenhum. **Não é recusa** grupo agendado sem declaração: declarar é
+  opcional por desenho, porque a decisão de que um grupo precisa de relógio não é obrigação dos
+  outros. Isso é desenho e não descrição da árvore, e vale dizer que não há caso vivo dele hoje: o
+  `site-stamp.yml`, o outro workflow agendado, invoca o alvo solto `site-stamp-check` e grupo nenhum.
+  O declarante corre ao contrário dos arquivos de exceção vizinhos, e o cabeçalho dele diz a direção,
+  porque é dela que sai o que uma linha órfã significa: lá a linha perdoa um achado e órfã é exceção
+  gasta, aqui a linha acrescenta exigência e órfã é declaração que deixou de nomear um grupo.
+  `schedule:` sem `cron` embaixo não conta como relógio, porque gatilho que nunca dispara é a forma
+  de verde vazio que o mecanismo inteiro existe para recusar. O limite está dito no comentário do
+  alvo: ela afirma que o gatilho existe, nunca que a rodada aconteceu, e o GitHub desabilita
+  agendamento em repositório público após 60 dias sem atividade, com Actions indisponível
+  indistinguível de manhã verde. A exigência mora numa linha que alguém pode apagar, de propósito:
+  apagar é o ato explícito de decidir que o grupo não precisa mais de relógio, com a razão saindo do
+  diff junto, e por isso não há catraca nenhuma aqui. Zero declarações é estado legítimo, e o censo
+  diz que nada foi exigido em vez de imprimir verde seco.
 
 **Conteúdo do banco a caminho de um terminal.**
 

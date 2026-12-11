@@ -9,8 +9,6 @@ import (
 	"io"
 	"os"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // A required check that never reports blocks the merge forever, and a path filter on pull_request is
@@ -100,7 +98,7 @@ func runPullRequestReachCheck(out io.Writer, dir string) error {
 	var findings []pullRequestFinding
 	declaring := 0
 	for _, d := range docs {
-		trigger, err := pullRequestTriggerOf(d)
+		trigger, err := workflowTrigger(d, pullRequestTrigger)
 		if err != nil {
 			return err
 		}
@@ -126,83 +124,6 @@ func runPullRequestReachCheck(out io.Writer, dir string) error {
 	// about this guard's reach is refuted against this line and never against prose.
 	_, _ = fmt.Fprintf(out, "pull-request-reach-check: %d workflow file(s) read, %d declaring %s,"+
 		" none filtering it by path\n", len(docs), declaring, pullRequestTrigger)
-	return nil
-}
-
-// pullRequestTriggerOf returns the node of the file's pull_request trigger, or nil when the file
-// declares no such trigger.
-//
-// The trigger key is reached by walking the mapping's own content and comparing the key node's
-// written value, never by decoding the document into a Go map. Under YAML 1.1, which is what GitHub
-// Actions files are read as and what gopkg.in/yaml.v3 resolves, the bare key `on` is the boolean
-// true: a decoded map holds it under a key that is not the string "on", and a lookup for "on" finds
-// nothing in a file that plainly has it.
-//
-// Three forms of the trigger list are accepted because GitHub accepts three: a mapping of triggers,
-// a sequence of names, and a single name. Only the mapping form can carry a path filter, and the
-// other two are returned all the same, because the count of files answering a pull request is what
-// makes this guard's own emptiness visible.
-func pullRequestTriggerOf(d workflowDoc) (*yaml.Node, error) {
-	root := d.doc
-	// A file of nothing but comments parses to a node of no kind at all rather than to an empty
-	// document, so the two readings of "there is nothing here" are both this refusal and neither is
-	// allowed to arrive as "not a mapping", which would send whoever reads it looking at the shape
-	// of a file that has none.
-	if root == nil || root.Kind == 0 {
-		return nil, fmt.Errorf("%s holds no YAML document, so its triggers cannot be read", d.file)
-	}
-	if root.Kind == yaml.DocumentNode {
-		if len(root.Content) == 0 {
-			return nil, fmt.Errorf("%s holds no YAML document, so its triggers cannot be read", d.file)
-		}
-		root = root.Content[0]
-	}
-	if root == nil || root.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("%s is not a mapping at the top level, so its triggers cannot be read",
-			d.file)
-	}
-	on := workflowMapValue(root, "on")
-	if on == nil {
-		return nil, fmt.Errorf("%s declares no `on:` key, so there is no trigger list to judge: a"+
-			" workflow with no trigger never runs, and either way this cannot conclude anything about"+
-			" it", d.file)
-	}
-	switch on.Kind {
-	case yaml.MappingNode:
-		return workflowMapValue(on, pullRequestTrigger), nil
-	case yaml.SequenceNode:
-		for _, item := range on.Content {
-			if item.Value == pullRequestTrigger {
-				return item, nil
-			}
-		}
-		return nil, nil
-	case yaml.ScalarNode:
-		if on.Value == pullRequestTrigger {
-			return on, nil
-		}
-		return nil, nil
-	default:
-		return nil, fmt.Errorf("%s declares `on:` in a form this cannot read (%v), so its %s trigger"+
-			" cannot be judged", d.file, on.Kind, pullRequestTrigger)
-	}
-}
-
-// workflowMapValue returns the value node held under key in a mapping node, or nil.
-//
-// The key node's written value is compared and never a decoded one, for the reason
-// pullRequestTriggerOf sets out about `on`. A node that is not a mapping has no keys and yields nil,
-// which is what lets a trigger written as `pull_request:` with nothing under it be asked for its
-// filters without a special case.
-func workflowMapValue(node *yaml.Node, key string) *yaml.Node {
-	if node == nil || node.Kind != yaml.MappingNode {
-		return nil
-	}
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == key {
-			return node.Content[i+1]
-		}
-	}
 	return nil
 }
 

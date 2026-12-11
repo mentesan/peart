@@ -1,0 +1,17 @@
+# Gate groups whose answer needs a clock, one per line, two tab-separated fields: the group target as
+# the Makefile spells it, and the reason its answer cannot wait for a push.
+#
+# This file runs the opposite way to the exception files beside it, and the difference decides what an
+# orphan line means. There a line forgives a finding, so the list only shrinks and a line matching
+# nothing is a spent exception. Here a line adds a requirement, so a line naming a target `check` does
+# not depend on is a declaration that went stale or was misspelled, and never a scheduled run somebody
+# removed. The two refusals of scheduled-group-check say which of the two they found.
+#
+# Declaring is optional by design. A group invoked on a schedule with no line here is not refused: the
+# decision that one group's answer needs a clock is not an obligation on every other group
+# (task THE-SCHEDULED-GATE-DECLARES-ITS-CLOCK).
+#
+# The requirement lives in a line somebody can delete, deliberately. Deleting it is the explicit
+# decision that the group no longer needs a clock, and it appears in the diff with the reason going
+# away beside it; there is no ratchet here and there should not be one.
+check-vuln	Its answer changes when the advisory database changes and not when this tree changes, so a trigger tied to push measures the wrong clock: five advisories published on 2026-12-08 were learned here on 12-11 through an unrelated push, and a week without a commit would have made the lag a week.
