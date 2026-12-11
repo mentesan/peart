@@ -156,6 +156,12 @@ func gateGroups(graph *makefileGraph, makefile string) ([]string, error) {
 // Reachability is the other thing this does not judge. A workflow no trigger ever fires counts as an
 // invocation if it names the group. Closing that means reading `on:` and deciding what reaches
 // production, which is a different question from the one this guard asks.
+//
+// Half of that question has an owner since task THE-SCHEDULED-GATE-DECLARES-ITS-CLOCK:
+// scheduled-group-check reads the `on:` block and refuses a group declared in .scheduled-groups that
+// no workflow invokes under a cron schedule. It does not judge what reaches production either, and
+// the sentence above stays true of this sweep; what it adds is that a group whose answer changes
+// when the world does is read on a clock rather than on a push.
 func invokedTargets(workflows string) (map[string]bool, int, error) {
 	info, err := os.Stat(workflows)
 	switch {
