@@ -106,9 +106,18 @@ jobs:
         # One line of that output is easy to misread, so it is written down here rather than left to
         # whoever reads a red at 03:41: the `Go:` line is the toolchain that built govulncheck, which
         # is whatever this step's own `go install` resolved, and not the toolchain the scan runs
-        # under. That one is forced to go.mod's `toolchain` line by the Makefile's vuln target, and
-        # the two agreeing here is a consequence of GOTOOLCHAIN=auto raising to satisfy that line,
-        # never a guarantee this step makes.
+        # under. That one is forced to go.mod's `toolchain` line by the Makefile's vuln target, which
+        # is where the agreement comes from and where its reason is written: the header above
+        # GO_TOOLCHAIN_PIN says why GOTOOLCHAIN=auto is not trusted for it, since auto never
+        # downgrades a newer `go` on PATH. This step promises nothing about either number.
+        #
+        # Said as a correction, because the first version of this paragraph explained the agreement by
+        # GOTOOLCHAIN=auto raising to satisfy the toolchain line -- the mechanism that target exists
+        # in order not to rely on, and one the environment here does not even offer: the manual
+        # dispatch of 2026-12-11 shows GOTOOLCHAIN=local in both steps, put there by setup-go from
+        # go-version-file. What produces the agreement is two independent paths, that install and
+        # that forcing, which is stronger than what the sentence promised and is why getting it wrong
+        # mattered: whoever believed it would not notice setup-go stopping to read go.mod.
         run: |
           govulncheck -version
           pip-audit --version
