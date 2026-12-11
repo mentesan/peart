@@ -97,7 +97,33 @@ go 1.26.0
 // docs/security.md section 5 step 1's byte limit. The value the defect needs is an oversized upload
 // body, and that value is exactly what those handlers exist to receive, so there is no sentence
 // anyone could write in .govulncheck-exceptions that would stay true.
-toolchain go1.26.11
+//
+// Bumped again to go1.26.12 (task THE-PIN-FOLLOWS-THE-PATCH-AND-SO-DOES-X-NET), the same policy a
+// fifth time, for five advisories govulncheck reported at symbol level. GO-2026-7037 and -7039 are
+// media type and Content-Disposition parsing in net/http and mime/multipart, reached from
+// internal/httpapi's evidence.go and client_logo.go through Request.MultipartReader,
+// multipart.Part.FileName and Part.FormName. GO-2026-7051 and -7052 are IDNA processing and
+// ReverseProxy trailers in net/http, and GO-2026-7049 is the HTTPS proxy one, all three reached
+// through the webhook dispatcher's http.Client.Do; -7049 is reached from two more places, the
+// portal test client's http.Client.Get and http.Server.Shutdown.
+//
+// GO-2026-7049 is the one that is not resource exhaustion, which is why this bump is not
+// housekeeping: an HTTPS proxy sees the content of the client's HTTPS requests, because the
+// connection to the proxy is pooled under the target host's authority. internal/webhook's
+// dispatcher does outbound HTTPS to a URL the client configures, so the condition is an
+// installation behind a proxy rather than a hypothesis. It is also the one of the five that no
+// dated exception could cover, for the reason ADR 0024 draws around crypto/x509: an exception can
+// only argue that a value never arrives, and the value this defect needs is the proxy the operator
+// configured, not anything a handler here is handed.
+//
+// What closes the gate is this line alone, and that is measured rather than assumed, because the
+// x/net pin below moves in the same commit and the two could not otherwise be told apart. With this
+// line at go1.26.12 and both dependency pins left where they were, `make check-vuln` is green:
+// -7051 and -7052 fall from govulncheck's symbol results to its module results, present in a
+// required module and called from nowhere here, exactly as the paragraph above records for the five
+// of go1.26.9. That pin still moves, because the policy is that the pin follows the patch, not that
+// it follows the gate's colour.
+toolchain go1.26.12
 
 require (
 	github.com/yuin/goldmark v1.7.17
@@ -154,7 +180,21 @@ require golang.org/x/image v0.45.0
 // not as called -- `make vuln` is green with it present, and no tool exception, no suppression and no
 // narrowing of that target's `./...` is involved in that. A reader finding it in the output is looking
 // at the one advisory here that is a property of the dependency and not a pin that fell behind.
-require golang.org/x/crypto v0.58.0
+//
+// v0.60.0 now (task THE-PIN-FOLLOWS-THE-PATCH-AND-SO-DOES-X-NET), and this one was not chosen: it
+// is the minimum the go.mod of x/net v0.64.0 requires, so the x/net bump of that task brought it
+// along. The witness two paragraphs above is what says the derivation did not move with it, and it
+// was run for that reason rather than taken on trust: TestVerifyPasswordAcceptsAFrozenWitnessHash
+// passes under v0.60.0, so the PHC string generated under v0.54.0 still verifies and no stored
+// password stops validating.
+//
+// The paragraph above is now wrong in the two places it was most confident, and is corrected here
+// rather than edited away, because what it got wrong is the part worth reading. There is a fix
+// event for GO-2026-5932 after all, the pseudo-version v0.58.1-0.20261009181718-2f1f834330b2,
+// published after that paragraph was written; and this bump is past it, so the advisory is gone
+// from govulncheck's module results altogether. What stayed true is what mattered: nothing here
+// imports openpgp or any of its subpackages, which is why it was never a symbol result.
+require golang.org/x/crypto v0.60.0
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
@@ -176,8 +216,8 @@ require (
 	github.com/xuri/efp v0.0.3-0.20260924042702-217b81952dec // indirect
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	modernc.org/libc v1.74.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
@@ -231,7 +271,28 @@ require github.com/oklog/ulid/v2 v2.1.2
 //
 // The parser risk the paragraph above names is unchanged by this bump and was measured the same
 // way: internal/report's corpus suite was run uncached against it before it was committed.
-require golang.org/x/net v0.62.0
+//
+// v0.64.0 now (task THE-PIN-FOLLOWS-THE-PATCH-AND-SO-DOES-X-NET), closing GO-2026-7051, an
+// unbounded DNS label in x/net/idna's Unicode-to-ASCII hostname conversion, and GO-2026-7052,
+// excessive CPU in x/net/http2 when a backend returns many trailers through ReverseProxy. Unlike
+// -6860 and -6866 of the paragraph above, these two do have a standard library half, so the
+// toolchain bump of the same task drops them to govulncheck's module results on its own and the
+// gate is green without this pin moving at all; the measurement is in the toolchain comment at the
+// top of this file. The pin moves anyway, and the reason is worth keeping: a module result says the
+// defect is not called today, which is a property of this tree's call graph and not of the
+// dependency, so the next caller added here would bring it back with nothing in this file having
+// changed.
+//
+// It drags three transitive requirements, every one of them a minimum the go.mod of v0.64.0 imposes
+// rather than a version chosen here: x/crypto to v0.60.0, which has a block of its own above, and
+// x/sys to v0.50.0 and x/text to v0.44.0, both indirect. One consequence is worth knowing before
+// anyone tries to move this line back by itself: x/crypto v0.60.0 requires x/net v0.63.0, so
+// v0.62.0 is no longer reachable while x/crypto sits where it is, and a `go mod edit` of this line
+// alone resolves to v0.63.0 instead.
+//
+// The parser risk the paragraphs above name is unchanged by this bump and was measured the same way:
+// internal/report's corpus suite was run uncached against it before it was committed.
+require golang.org/x/net v0.64.0
 
 // Task 7.3's sidecar client (internal/report/render.go) normalises the PDF WeasyPrint returns
 // before it ever reaches a caller, docs/security.md section 6.3: "os metadados do PDF gerado são
