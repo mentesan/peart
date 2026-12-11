@@ -774,12 +774,17 @@ lint-tool-check: toolchain-pin-check ## Preflight for lint: golangci-lint presen
 		echo "and not having checked is not the same as agreeing. Restore it: one version, first line."; \
 		exit 1; \
 	fi
-	@local_version=$$(golangci-lint version 2>/dev/null | sed -n 's/.*has version \([0-9][0-9.]*\).*/\1/p'); \
+	@golangci_binary=$$(command -v golangci-lint 2>/dev/null); \
+	local_version=$$(golangci-lint version 2>/dev/null | sed -n 's/.*has version \([0-9][0-9.]*\).*/\1/p'); \
 	if [ "$$local_version" != "$(CI_GOLANGCI_LINT_VERSION)" ]; then \
-		echo "golangci-lint version mismatch: local=$$local_version, CI pins $(CI_GOLANGCI_LINT_VERSION)"; \
+		echo "golangci-lint version mismatch: local=$$local_version from $$golangci_binary,"; \
+		echo "CI pins $(CI_GOLANGCI_LINT_VERSION)"; \
 		echo "($(GOLANGCI_LINT_VERSION_FILE)); a different linter set locally than in CI is exactly the"; \
 		echo "silent drift this preflight exists to catch. Install golangci-lint $(CI_GOLANGCI_LINT_VERSION)"; \
 		echo "to match: https://golangci-lint.run/welcome/install/"; \
+		echo "  PATH order is what decided that file: another copy of the tool can sit further"; \
+		echo "  along PATH, and an install that writes to a different directory leaves this"; \
+		echo "  reading unchanged."; \
 		exit 1; \
 	fi
 
@@ -970,20 +975,28 @@ secrets-tool-check:
 	local_version=$$($(GO) version -m "$$gitleaks_binary" 2>/dev/null | \
 		sed -n 's|^[[:space:]]*mod[[:space:]]*github.com/zricethezav/gitleaks/v8[[:space:]]*\(v[^[:space:]]*\).*|\1|p'); \
 	if [ -z "$$local_version" ]; then \
-		echo "cannot read which gitleaks is on PATH: the binary carries no Go build info naming"; \
-		echo "github.com/zricethezav/gitleaks/v8, and 'gitleaks version' reports nothing usable for a"; \
-		echo "build that did not come from the project's release pipeline. Not knowing the version is"; \
-		echo "not the same as it matching, so this is a red. The pin is a go install pin, so install it"; \
-		echo "that way: go install github.com/zricethezav/gitleaks/v8@v$(CI_GITLEAKS_VERSION)"; \
+		echo "cannot read which gitleaks is on PATH: $$gitleaks_binary carries no Go build info"; \
+		echo "naming github.com/zricethezav/gitleaks/v8, and 'gitleaks version' reports nothing"; \
+		echo "usable for a build that did not come from the project's release pipeline. Not knowing"; \
+		echo "the version is not the same as it matching, so this is a red. The pin is a go install"; \
+		echo "pin, so install it that way:"; \
+		echo "  go install github.com/zricethezav/gitleaks/v8@v$(CI_GITLEAKS_VERSION)"; \
+		echo "  PATH order is what decided that file: another copy of the tool can sit further"; \
+		echo "  along PATH, and an install that writes to a different directory leaves this"; \
+		echo "  reading unchanged."; \
 		exit 1; \
 	fi; \
 	if [ "$$local_version" != "v$(CI_GITLEAKS_VERSION)" ]; then \
-		echo "gitleaks version mismatch: local=$$local_version, this tree pins v$(CI_GITLEAKS_VERSION)"; \
+		echo "gitleaks version mismatch: local=$$local_version from $$gitleaks_binary, this tree"; \
+		echo "pins v$(CI_GITLEAKS_VERSION)"; \
 		echo "($(GITLEAKS_VERSION_FILE)). A newer gitleaks brings rules the pinned one does not have, so"; \
 		echo "a local green over one version says nothing about the gate over the other, and a check"; \
 		echo "whose result moves with the tool is no longer the moved-to-code check this one claims to"; \
 		echo "be. Install the pinned version to match:"; \
 		echo "  go install github.com/zricethezav/gitleaks/v8@v$(CI_GITLEAKS_VERSION)"; \
+		echo "  PATH order is what decided that file: another copy of the tool can sit further"; \
+		echo "  along PATH, and an install that writes to a different directory leaves this"; \
+		echo "  reading unchanged."; \
 		exit 1; \
 	fi
 
@@ -2503,9 +2516,18 @@ python-series-guard: ## The sidecar interpreter series agrees between the Docker
 	if $(RENDER_PYTHON) -c 'import sys' >/dev/null 2>&1; then \
 		got=$$($(RENDER_PYTHON) -c 'import sys; print("%d.%d" % sys.version_info[:2])'); \
 		if [ "$$got" != "$$series" ]; then \
+			where=$$(IFS=:; for d in $$PATH; do [ -x "$$d/$(RENDER_PYTHON)" ] && { echo "$$d/$(RENDER_PYTHON)"; break; }; done); \
+			real=$$($(RENDER_PYTHON) -c 'import os, sys; print(os.path.realpath(sys.executable))' 2>/dev/null); \
+			echo "python-series-guard: the interpreter read was $${where:-unknown}"; \
+			if [ -n "$$real" ] && [ "$$real" != "$$where" ]; then \
+				echo "python-series-guard: that file reports itself as $$real"; \
+			fi; \
 			echo "python-series-guard: $(RENDER_PYTHON) reports series $$got, and render/Dockerfile"; \
 			echo "declares $$series. The binary check-render runs is not the series it is named for,"; \
 			echo "so the venv would be built on an interpreter nobody declared."; \
+			echo "  PATH order is what decided that file: another copy of the tool can sit further"; \
+			echo "  along PATH, and an install that writes to a different directory leaves this"; \
+			echo "  reading unchanged."; \
 			exit 1; \
 		fi; \
 		echo "python-series-check: series $$series agrees across render/Dockerfile, $$(printf '%s\n' "$$declared" | wc -l | tr -d ' ') workflow declaration(s) and $(RENDER_PYTHON)"; \
