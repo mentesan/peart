@@ -9,3 +9,4 @@
 # path, because the path a site carries is whatever -workflows was spelled as
 # (task A-MOVED-TO-CODE-CHECK-CHANGES-ONLY-WHEN-THE-CODE-DOES).
 ci.yml	golang.org/x/vuln/cmd/govulncheck@latest	A vulnerability scanner older than its own database is the one tool in this gate whose newest version is always the right one, which is why vuln is the gate's moved-to-the-world check and lives in the nightly; pinning it would freeze the finding set to the day of the pin.
+vuln-nightly.yml	golang.org/x/vuln/cmd/govulncheck@latest	The same decision as the ci.yml line above, written again because this file names an unpinned install by workflow: the nightly run is the one this reason was written for, and a scanner frozen to the day of a pin would report the finding set of that day every morning after it.

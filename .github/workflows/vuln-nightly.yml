@@ -1,0 +1,120 @@
+name: vuln-nightly
+
+# The vulnerability gate, run against the world instead of against a change.
+#
+# `make check-vuln` already runs on every push and every pull request, in ci.yml's `vuln` job. What
+# it could not do there is notice an advisory published on a day nobody committed: its answer
+# changes when the advisory database changes, not when this tree changes, so a trigger tied to a
+# push measures the wrong clock. Measured, not supposed: five standard library advisories were
+# published on 2026-12-08 and this tree learned of them on 2026-12-11, when a push happened for an
+# unrelated reason. A week without a commit would have been a week of lag.
+#
+# It exists because the same task arrived four times -- THE-NET-PIN-FOLLOWS-THE-PATCH,
+# THE-PIN-FOLLOWS-THE-PATCH-THAT-FIXES-IT, THE-PIN-FOLLOWS-THE-PATCH-AGAIN-GO-1-26-10 and
+# THE-PIN-FOLLOWS-THE-PATCH-AND-SO-DOES-X-NET. Four occurrences of one piece of work is a missing
+# mechanism, and the missing mechanism is not deciding to move a pin, which stays a person's
+# decision: it is finding out on the day the advisory is born. .golangci.yml's comment on gosec has
+# described this file since before it existed, in the clause saying the CVE scanner is moved to the
+# world and "a nightly run is that one's job".
+#
+# Deliberately not a required check and deliberately absent from branch protection. It answers a
+# question about the world and not about the change under review, so a pull request opened on Monday
+# must not be blocked by an advisory published on Tuesday. The branch's own gate is ci.yml's `vuln`
+# job, which runs the same group on the same commit and is the one that can fairly block a merge.
+#
+# What makes a red here signal instead of noise is the mechanism that already exists:
+# .govulncheck-exceptions and .pip-audit-exceptions, dated, with the reason anchored in the value
+# that never arrives. An advisory with a fix becomes a task; one without becomes a declared line
+# with an expiry date. Neither becomes a tolerated red.
+#
+# This does not replace Dependabot's alerts and they do not replace it. govulncheck answers whether
+# a defect is reachable through this tree's call graph and an alert answers whether a vulnerable
+# version is present: two sensors, two questions, and ADR 0024 has already chosen which of them
+# governs the work queue here.
+
+on:
+  schedule:
+    # 06:41 UTC daily, which is 03:41 in Brazil: a red is waiting when the day starts rather than
+    # arriving in the middle of it. The convention, the reason for the small hours and the reason
+    # for not landing on the hour -- GitHub delays scheduled runs that fall on the hour under load
+    # -- are site-stamp.yml's, written there first.
+    #
+    # Forty-one past rather than seventeen, which is what site-stamp.yml takes, and the gap is
+    # chosen rather than arbitrary: 24 minutes is more than that workflow's own `timeout-minutes:
+    # 10`, so the two cannot be in flight together however slow either becomes. What that buys is
+    # reading, not capacity: a queue delay hits the runs that share a minute, and two reds arriving
+    # 24 minutes apart are legibly two reds about two different things.
+    - cron: '41 6 * * *'
+  # So a suspicion does not have to wait for the schedule. It is also the only way this file gets
+  # exercised before its first scheduled run, which is why it is here and not an afterthought.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vuln:
+    name: Known vulnerabilities, against today's advisory database
+    runs-on: ubuntu-latest
+    # The same number ci.yml's `vuln` job carries, because it is the same group doing the same work
+    # on the same runner, and that job's history is the measurement. The arithmetic the
+    # job-ceiling-guard performs comes out at zero: no step here declares a deadline, and no recipe
+    # reachable from `make check-vuln` runs `go test`, so the whole ceiling is headroom for the two
+    # tool installs and the two scans.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes, fetches or pulls, and the token this would leave in .git/config is
+          # a credential no step reads.
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      # The four steps that follow are the same installation ci.yml's `vuln` job performs, copied
+      # rather than shared, and the duplication is required instead of merely tolerated: the second
+      # half of ci-parity-guard asks whether the job that invokes a group provides the tools that
+      # group's preflights demand, and it reads that from the invoking job's own block. A job that
+      # borrowed the installation from elsewhere would be refused for providing nothing. What the
+      # copy risks is the two drifting, and that is bounded on both sides: the group decides what it
+      # needs, so a job missing a tool is refused by name, and both scanners are deliberately
+      # unpinned, so there is no version here to fall behind.
+      - name: Install govulncheck
+        # @latest is deliberate and declared, not an oversight: .go-install-pin-exceptions carries a
+        # line for this file, separate from ci.yml's, because that file names an unpinned install by
+        # workflow and treats the same install in a second workflow as a second decision somebody
+        # writes down. The Makefile's vuln-tool-check writes the reason.
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install pip-audit
+        # Unpinned for the same reason, and the Makefile's vuln-python-tool-check writes it: a
+        # scanner older than its own data reports a stale green, which is the one answer a
+        # vulnerability gate must not give. go-install-pin-guard does not reach a pip install, so
+        # there is no exceptions line for this one.
+        run: pip install pip-audit
+      - name: Name the two scanners and how fresh their data is
+        # A green from a scheduled run has to say what ran, because nothing else in the run does:
+        # there is no diff to read and no commit to attribute it to. govulncheck -version prints the
+        # scanner version and, more to the point, the date its database was last updated, which is
+        # the one number that decides whether today's green means anything. A green under a database
+        # that stopped updating is the failure mode this whole file exists to prevent, and it would
+        # otherwise be invisible.
+        #
+        # One line of that output is easy to misread, so it is written down here rather than left to
+        # whoever reads a red at 03:41: the `Go:` line is the toolchain that built govulncheck, which
+        # is whatever this step's own `go install` resolved, and not the toolchain the scan runs
+        # under. That one is forced to go.mod's `toolchain` line by the Makefile's vuln target, and
+        # the two agreeing here is a consequence of GOTOOLCHAIN=auto raising to satisfy that line,
+        # never a guarantee this step makes.
+        run: |
+          govulncheck -version
+          pip-audit --version
+      - name: Gate checks that need govulncheck and pip-audit
+        # The group, exactly as ci.yml invokes it, which is also what ci-parity-guard looks for.
+        # Nothing narrows the scan and nothing is passed to it here: what this run judges and what
+        # the branch gate judges have to be the same question, or a red on one of them says nothing
+        # about the other.
+        run: make check-vuln
