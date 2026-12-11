@@ -48,7 +48,15 @@ MAX_CONCURRENCY = int(os.environ.get("PEART_RENDER_CONCURRENCY", "2"))
 
 # Job identifiers come from the application, never from a user. Validated anyway: this is the only
 # path component we accept, and a traversal here would reach outside the work root.
-JOB_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+#
+# Anchored with \A and \Z, never with ^ and $, and that is the difference between an invariant this
+# file declares and one it imposes. In Python `$` matches at the end of the string OR immediately
+# before a trailing newline, so `^...$` accepted an identifier ending in one: the value passed the
+# check written to reject it and reached log_render_failure, whose one line of stderr then held a
+# newline nobody put there. The pair also means the same thing under any flag, where ^ and $ change
+# meaning under re.MULTILINE. An invariant that holds almost always is worse than a narrow one that
+# holds, because the next reader trusts it somewhere else.
+JOB_ID = re.compile(r"\A[A-Za-z0-9_-]{1,64}\Z")
 
 _slots = threading.BoundedSemaphore(MAX_CONCURRENCY)
 

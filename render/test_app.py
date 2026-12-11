@@ -148,6 +148,50 @@ def test_the_path_entry_did_not_outlive_the_import():
         f"the import left sys.path as {_SYS_PATH_AFTER}, where it was {_SYS_PATH_BEFORE}")
 
 
+# --------------------------------------------------------------- the job id
+
+
+@pytest.mark.parametrize(
+    "job_id,accepted",
+    [
+        ("abc", True),
+        ("a" * 64, True),
+        ("A-z_0", True),
+        ("abc\n", False),
+        ("ab/c", False),
+        ("", False),
+        ("a" * 65, False),
+    ],
+)
+def test_the_job_id_class_is_anchored_at_the_absolute_end(job_id, accepted):
+    """The class decides, and the end of the string is the end of the string.
+
+    The case that gives this test its name is "abc\\n". Python's `$` matches at the end of the string
+    or immediately before a trailing newline, so the pattern this replaced accepted that identifier
+    while reading as though it could not. \\Z has no such second meaning.
+    """
+    assert (app.JOB_ID.match(job_id) is not None) is accepted, repr(job_id)
+
+
+def test_a_trailing_newline_is_refused_before_the_directory_is_looked_at(tmp_path, monkeypatch):
+    """Which ValueError comes back is what says where the refusal happened.
+
+    Both identifiers below are unknown to the work root, so the only way to tell the class check
+    from the directory check is the message. With `$` the newline one reached the directory check
+    and came back as "unknown job", which is the same answer a legitimate identifier gets for a job
+    that is not there: the refusal that exists for it never ran.
+    """
+    monkeypatch.setattr(app, "WORK_ROOT", tmp_path.resolve())
+    with pytest.raises(ValueError) as refused:
+        app.render("abc\n")
+    assert str(refused.value) == "invalid job id", repr("abc\n")
+    with pytest.raises(ValueError) as absent:
+        app.render("abc")
+    assert str(absent.value) == "unknown job", (
+        "a well-formed identifier has to reach the directory check, or this test would pass on a"
+        " validator that refuses everything")
+
+
 # --------------------------------------------------------------- network schemes
 
 
