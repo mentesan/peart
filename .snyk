@@ -1,0 +1,48 @@
+# Policy file for the Snyk integration. ADR 0028 is the decision this file implements: an external
+# sensor is a feed, and the gate is `make check`.
+#
+# Read this first, because it is the most expensive thing to get wrong here. The `ignore:` block
+# reaches Snyk Open Source, Snyk Container and Snyk IaC, and it does not reach a Snyk Code finding:
+# the vendor's documentation says "The `ignore:` key applies to Snyk Open Source, Snyk Container, and
+# Snyk IaC issues" and "It does not apply to Snyk Code findings", and that the block "does not accept
+# Snyk Code rule IDs". For Snyk Code this file serves only `exclude:`, which takes files and
+# directories out of the scan and never silences a finding inside one. A Snyk Code finding is
+# dismissed in the vendor's own interface, and there is no file in this tree that can do it. Anybody
+# looking here for the four Snyk Code findings triaged on 2026-12-22 is looking in a place that cannot
+# hold them, which is why this paragraph comes before the entry.
+#
+# Every entry carries a written reason, and the reason names the measurement that sustains it rather
+# than the conclusion it reached. A conclusion keeps reading as true after the thing under it moves;
+# a measurement names what somebody would have to re-run to find out that it stopped being true. The
+# same rule, and the same argument for it, are in .govulncheck-exceptions.
+#
+# The expiry is mandatory, and this one is long on purpose. The dates in .govulncheck-exceptions are
+# short because each of those entries is waiting for something: a fixed version to be tagged, an
+# upstream decision to land. This entry waits for nothing, because there is no fix to adopt and the
+# finding is about a module that is not in the build at all. The date is here for the one thing a
+# permanent ignore cannot do: force somebody to re-run the measurement once. The reason below would
+# stop being true in silence on the day this tree imports the subpackage of filippo.io/age that pulls
+# the module in, and nothing in the gate would say so, because the gate does not ask the vendor's
+# question.
+#
+# The path key is `'*'`, which the vendor documents under "Ignore a vulnerability for all paths". The
+# `a > b` form names one dependency chain and is strictly narrower; an entry written that way would
+# stop applying the day the chain changed shape, without the finding having gone anywhere.
+version: v1.25.0
+ignore:
+  SNYK-GOLANG-FILIPPOIOEDWARDS25519-15323726:
+    - '*':
+        reason: >-
+          Measured on 2026-12-22 with the tree at 0fdf331, and what was measured is absence from the
+          build, not an opinion about the advisory. The module is in no manifest here: grep finds
+          edwards25519 in neither go.mod nor go.sum, there is no vendor/ directory, and `go mod why
+          -m filippo.io/edwards25519` answers "main module does not need module
+          filippo.io/edwards25519". The path the vendor reports does run through filippo.io/age
+          v1.3.1, which this tree imports in internal/crypto, but by the root package alone: the
+          filippo.io packages that `go list -deps ./...` builds are those of age and hpke, and this
+          one is not among them, so Go's module graph pruning left it out of the compilation before
+          any of this was written down. Adding `require filippo.io/edwards25519 v1.1.1` would put
+          into this project a dependency the compilation does not have today, which makes the
+          apparent fix worse than the finding: in a security product dependency surface is attack
+          surface, and here it would buy nothing, because there is nothing in the build to correct.
+        expires: '2027-12-31T00:00:00.000Z'

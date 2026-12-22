@@ -39,3 +39,4 @@ abaixo, leia o ADR correspondente.
 | [0025](0025-desativacao-nao-mexe-na-participacao.md) | A desativação não mexe na participação; as leituras dizem quem está desativado | Aceito |
 | [0026](0026-assinatura-de-release-em-bundle-sigstore.md) | A assinatura de release é publicada como bundle Sigstore | Aceito |
 | [0027](0027-painel-renderiza-progressivamente-com-altura-reservada.md) | O painel do engajamento renderiza progressivamente, com altura reservada em lugar de barreira | Aceito |
+| [0028](0028-sensor-externo-e-feed-o-portao-e-da-arvore.md) | Sensor externo é feed, o portão é da árvore | Aceito |
