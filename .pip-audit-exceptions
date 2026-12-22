@@ -28,3 +28,4 @@
 # Moving the pin is the first answer and an exception is the second. An advisory with a published
 # fixed version is a dependency bump; an exception is for the one with no fix, or with a fix whose
 # cost is a decision somebody has to write down.
+CVE-2026-137940	2027-02-15	Reaching it needs an ImageMath divide or modulo with a -1 operand over a mode-I image carrying INT32_MIN, and no such expression exists here: no .py file in this repository imports PIL in any form, no distribution installed beside pillow in the sidecar site-packages names ImageMath at all, and WeasyPrint 70.0 imports only Image, ImageFile, ImageOps, EpsImagePlugin and ImageCms.ImageCmsProfile from Pillow.
