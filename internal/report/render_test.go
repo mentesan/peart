@@ -52,6 +52,47 @@ func minimalPDF() []byte {
 	return buf.Bytes()
 }
 
+// minimalPDFWithXMP returns minimalPDF's document with an XMP packet attached to the catalog through
+// a /Metadata entry, which is the shape normalizeMetadata's second half exists to strip. The packet
+// names a creator tool on purpose: XMP carries its own copy of the document's metadata, independent of
+// the Info dictionary and untouched by any rewrite of it, so a stream that survives normalization
+// republishes exactly the rendering-pipeline fingerprint docs/security.md section 6.3 requires the
+// output not to inherit.
+func minimalPDFWithXMP() []byte {
+	var buf bytes.Buffer
+	buf.WriteString("%PDF-1.4\n")
+
+	write := func(s string) int {
+		offset := buf.Len()
+		buf.WriteString(s)
+		return offset
+	}
+
+	xmp := `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>` +
+		`<x:xmpmeta xmlns:x="adobe:ns:meta/">` +
+		`<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">` +
+		`<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/">` +
+		`<xmp:CreatorTool>WeasyPrint 70.0</xmp:CreatorTool>` +
+		`</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`
+
+	off1 := write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>\nendobj\n")
+	off2 := write("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")
+	off3 := write("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> >>\nendobj\n")
+	off4 := write(fmt.Sprintf(
+		"4 0 obj\n<< /Type /Metadata /Subtype /XML /Length %d >>\nstream\n%s\nendstream\nendobj\n", len(xmp), xmp))
+
+	xrefOffset := buf.Len()
+	buf.WriteString("xref\n0 5\n0000000000 65535 f \n")
+	for _, off := range []int{off1, off2, off3, off4} {
+		fmt.Fprintf(&buf, "%010d 00000 n \n", off)
+	}
+	buf.WriteString("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n")
+	fmt.Fprintf(&buf, "%d\n", xrefOffset)
+	buf.WriteString("%%EOF")
+
+	return buf.Bytes()
+}
+
 // pdfInfo parses raw and returns its Info dictionary as plain strings, keyed by PDF field name.
 // Absent from the result entirely, not empty-string, for a field the produced PDF never set.
 func pdfInfo(t *testing.T, raw []byte) map[string]string {
@@ -85,6 +126,26 @@ func pdfInfo(t *testing.T, raw []byte) map[string]string {
 		out[k] = s
 	}
 	return out
+}
+
+// pdfCatalogHasMetadata reports whether raw's document catalog still carries the /Metadata entry that
+// points at an XMP stream. It reads with the same relaxed validation normalizeMetadata itself uses, so
+// a fixture this helper accepts is one that function can also read.
+func pdfCatalogHasMetadata(t *testing.T, raw []byte) bool {
+	t.Helper()
+
+	conf := model.NewDefaultConfiguration()
+	conf.ValidationMode = model.ValidationRelaxed
+	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(raw), conf)
+	if err != nil {
+		t.Fatalf("parse pdf: %v", err)
+	}
+	root, err := ctx.Catalog()
+	if err != nil {
+		t.Fatalf("read document catalog: %v", err)
+	}
+	_, found := root.Find("Metadata")
+	return found
 }
 
 // minimalDocument returns the smallest Document GenerateHTML renders without error: no findings,
@@ -306,6 +367,30 @@ func TestNormalizeMetadata(t *testing.T) {
 			t.Fatal("expected an error for non-PDF input")
 		}
 	})
+}
+
+// TestNormalizeMetadataRemovesTheXMPStream covers the half of docs/security.md section 6.3 that the
+// Info rewrite leaves uncovered. Metadata is set explicitly and never inherited, and XMP is a second
+// copy of it that no Info rewrite reaches, so removing the stream is a separate behaviour needing a
+// separate proof.
+//
+// The pre-condition assertion is the test and not ceremony: without it this passes against an
+// implementation that removes nothing, because there was nothing to remove, and then it judges its own
+// fixture instead of the code.
+func TestNormalizeMetadataRemovesTheXMPStream(t *testing.T) {
+	in := minimalPDFWithXMP()
+	if !pdfCatalogHasMetadata(t, in) {
+		t.Fatal("fixture carries no XMP stream, so this test cannot judge whether one is removed")
+	}
+
+	out, err := normalizeMetadata(in, "Relatório de Pentest")
+	if err != nil {
+		t.Fatalf("normalizeMetadata: %v", err)
+	}
+
+	if pdfCatalogHasMetadata(t, out) {
+		t.Error("document catalog still carries /Metadata: the XMP stream survived normalization")
+	}
 }
 
 // healthResponder returns an http.HandlerFunc that answers /healthz with weasyPrintVersion.
