@@ -340,6 +340,54 @@ require github.com/pdfcpu/pdfcpu v0.14.0
 // signatures, and report's own suite passes uncached against the bump. Two of excelize's own
 // requirements came along, mscfb to v1.0.9 and efp to a 2026-09-24 pseudo-version, both pulled by
 // its go.mod rather than chosen here.
+//
+// Still v2.11.1 as of 2026-12-24, deliberately, with five advisories open against it (task
+// THE-XLSX-PIN-WAITS-FOR-A-TAG-THAT-EXISTS). Read from the qax-os/excelize repository advisory list
+// that day: GHSA-h946-hr6q-9m5x (high, GetEmbeddedObjects allocates from an attacker-controlled CFB
+// directory), GHSA-qf2q-rc6x-4rhh (high, nested range references make CalcCellValue run for days on
+// a 6 KB workbook), GHSA-696p-p8vv-3jjf (high, BASE and REPT formula evaluation exhausts memory),
+// GHSA-3gf9-fm9h-4f37 (medium, MUNIT allocates an n-by-n matrix sized by an untrusted argument) and
+// GHSA-475j-cmcq-vxrg (medium, CVE-2026-156551, GetShapes panics when a shape omits xdr:spPr).
+//
+// There is nothing to bump to. All five are fixed on master and no tag carries any of them:
+// `go list -m -versions github.com/xuri/excelize/v2` ends at v2.11.1, and the newest tag in the
+// origin repository is that same v2.11.1, at commit c4331ec. The newest of the five fix commits is
+// 348364ca18ff, of 2026-12-11, which sits 28 commits past that tag.
+//
+// The 2.11.2 a vendor panel prints in its "fixed in" column is the advisories' own patched_versions
+// field, which is the maintainer's declaration about the next tag and not a statement about what is
+// published: `go get github.com/xuri/excelize/v2@v2.11.2` answers "invalid version: unknown revision
+// v2.11.2". That distinction is why this section exists, because reading that column as a released
+// version is what produced a ticket ordering a bump to a version nobody had cut. OSV is more careful
+// for the one of the five carrying a CVE, recording last_affected 2.11.1 with no fixed version event
+// at all, only a fixed commit.
+//
+// `make check-vuln` is green over v2.11.1, and that is not a reachability verdict. govulncheck's
+// database carries 18 entries for this module and not one lists any of the five as an alias, so the
+// scanner has never heard of them, and a scanner says nothing about what its database omits.
+//
+// What makes the wait tolerable is the census, measured by hand precisely because the gate cannot
+// measure it. Production is all in internal/report/xlsx.go and calls excelize.NewFile, the
+// excelize.File type, excelize.CoordinatesToCellName and five methods: Close, GetSheetName,
+// SetSheetName, WriteToBuffer and SetCellStr. That is five signatures to check at the next bump, not
+// the four writers the paragraph above enumerates, which was a narrower claim than a census and gets
+// read as one. GetShapes, CalcCellValue, GetEmbeddedObjects, MUNIT, BASE and REPT occur zero times
+// in this tree, production and test alike; excelize.Open* occurs zero times in production and four
+// times in internal/report/xlsx_test.go, every one of them over a workbook the test itself had just
+// generated. All five advisories are about reading a third party's workbook or evaluating a formula.
+// This tree writes.
+//
+// Two alternatives were rejected. Pinning master by pseudo-version would carry 28 unreleased commits
+// into this dependency to close five defects nothing here reaches, the remedy being larger than the
+// finding -- the same reasoning ADR 0024 used on 2026-10-20 to refuse a pseudo-version of this very
+// module. A dated exception in .govulncheck-exceptions is not merely undesirable but impossible:
+// vuln-exception-check refuses an exception for an identifier the scanner does not report, and that
+// is all five of them.
+//
+// The wait ends on a measurement and never on a date: when v2.11.2 appears in the output of
+// `go list -m -versions github.com/xuri/excelize/v2`. At that point the bump is ordinary, with those
+// five signatures checked against it. If this tree ever starts reading a workbook it did not write,
+// the census above stops holding and this decision inverts before any tag arrives.
 require github.com/xuri/excelize/v2 v2.11.1
 
 // JS-SYNTAX-CHECK's own point: EDITOR-ADJUST (e78d7a0) shipped a module a stray backtick inside a
