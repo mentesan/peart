@@ -19,7 +19,7 @@ import (
 // written in theme.css is satisfied by the very thing it judges: it would pass with a selector that
 // matches nothing, which is the whole failure mode here.
 //
-// pdfcpu v0.14.0 gives api.PageCount, which is a true measurement of the behaviour; it has no text
+// pdfcpu gives api.PageCount, which is a true measurement of the behaviour; it has no text
 // extraction, so "the heading's page also carries the first finding" cannot be asserted directly and
 // the page count stands in for it. The reasoning that makes the count sufficient: the fixtures differ
 // only in the rule under test, so a page that disappears is the blank one the heading was left on.
@@ -85,9 +85,12 @@ func renderedPageCount(t *testing.T, doc report.Document) int {
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	conf := model.NewDefaultConfiguration()
+	conf, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("load stateless pdf configuration: %v", err)
+	}
 	conf.ValidationMode = model.ValidationRelaxed
-	pages, err := api.PageCount(bytes.NewReader(pdf), conf)
+	pages, err := api.PageCount(context.Background(), bytes.NewReader(pdf), conf)
 	if err != nil {
 		t.Fatalf("PageCount: %v", err)
 	}

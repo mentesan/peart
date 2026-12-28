@@ -157,7 +157,7 @@ require filippo.io/age v1.3.1
 // x/image/font/basicfont bitmap font, to draw a text annotation's label without a second dependency
 // or any external font file: the flattened rendition is a fresh raster this package builds and
 // reencodes itself, and basicfont is already part of a module already required.
-require golang.org/x/image v0.45.0
+require golang.org/x/image v0.47.0
 
 // Argon2id for password hashing, docs/security.md section 3.2 by name: "Nunca SHA de qualquer
 // variante, nunca sal compartilhado." This was already an indirect dependency (age/hpke pull it
@@ -205,14 +205,15 @@ require (
 	github.com/gobwas/httphead v0.1.0 // indirect
 	github.com/gobwas/ws v1.5.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/hhrutter/tiff v1.0.6 // indirect
+	github.com/hhrutter/tiff v1.0.7 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/mattn/go-runewidth v0.0.27 // indirect
+	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.9 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
+	github.com/xdg-go/stringprep v1.0.4 // indirect
 	github.com/xuri/efp v0.0.3-0.20260924042702-217b81952dec // indirect
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
@@ -305,7 +306,33 @@ require golang.org/x/net v0.64.0
 // write with no override hook, so that field ends up naming pdfcpu instead of PEART. It is still an
 // improvement over doing nothing, since it removes WeasyPrint's own version number -- the exact
 // fingerprint CVE-2025-68616 makes worth hiding -- and never a filesystem path or OS username.
-require github.com/pdfcpu/pdfcpu v0.14.0
+//
+// v0.16.4 now (task THE-PDF-API-TAKES-A-CONTEXT), from v0.14.0 of 2026-08-03, which closes nine
+// advisories open against that pin: three high, six medium, every one with a published fix, in a
+// production dependency that parses a binary format produced from report content. Four of the nine
+// needed a release later than the first, so this is one jump and not a staged walk -- the
+// intermediate tags each carry advisories of their own, and stopping on one is stopping on a
+// vulnerable step.
+//
+// The jump is an API migration and not a pin edit, which is why it has a ticket of its own. Five of
+// the six symbols this tree calls grew a leading context.Context, and ReadValidateAndOptimize grew a
+// trailing *api.ProgressOptions; only DisableConfigDir is unchanged. Eight call sites moved, four in
+// internal/report/render.go and four across its tests, and normalizeMetadata now takes the caller's
+// context, which render already had. Measured and not assumed: nothing else in this module calls
+// pdfcpu, and the behaviour internal/report's suite judges is unchanged, both halves of
+// docs/security.md section 6.3 included -- the XMP removal got its own test one commit before this
+// bump, for exactly that reason.
+//
+// Four modules came along and one is new, all from pdfcpu's own go.mod rather than chosen here:
+// hhrutter/tiff to v1.0.7, mattn/go-runewidth to v0.0.31, golang.org/x/image to v0.47.0, and
+// xdg-go/stringprep v1.0.4, which only surfaces at compile time because this release's
+// pkg/pdfcpu/crypto_password.go imports it. The build goes from 38 modules to 39; the rest of the
+// go.sum churn is graph bookkeeping with no module hash and nothing in the build.
+//
+// The Producer tradeoff above still holds and the string now names this version instead of v0.14.0.
+// That is expected, not a regression: the tests that assert on Producer assert that it never names
+// WeasyPrint, and that is what they keep proving.
+require github.com/pdfcpu/pdfcpu v0.16.4
 
 // Task 7.6's XLSX export (internal/report/xlsx.go). This is deliberately the one heavy dependency
 // in this module -- the task's own instruction says so -- because the alternative is writing the

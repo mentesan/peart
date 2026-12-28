@@ -98,17 +98,20 @@ func minimalPDFWithXMP() []byte {
 func pdfInfo(t *testing.T, raw []byte) map[string]string {
 	t.Helper()
 
-	conf := model.NewDefaultConfiguration()
+	conf, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("load stateless pdf configuration: %v", err)
+	}
 	conf.ValidationMode = model.ValidationRelaxed
-	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(raw), conf)
+	pdfDoc, err := api.ReadValidateAndOptimize(context.Background(), bytes.NewReader(raw), conf, nil)
 	if err != nil {
 		t.Fatalf("parse produced pdf: %v", err)
 	}
-	if ctx.Info == nil {
+	if pdfDoc.Info == nil {
 		return nil
 	}
 
-	d, err := ctx.DereferenceDict(*ctx.Info)
+	d, err := pdfDoc.DereferenceDict(*pdfDoc.Info)
 	if err != nil {
 		t.Fatalf("dereference info dict: %v", err)
 	}
@@ -134,13 +137,16 @@ func pdfInfo(t *testing.T, raw []byte) map[string]string {
 func pdfCatalogHasMetadata(t *testing.T, raw []byte) bool {
 	t.Helper()
 
-	conf := model.NewDefaultConfiguration()
+	conf, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("load stateless pdf configuration: %v", err)
+	}
 	conf.ValidationMode = model.ValidationRelaxed
-	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(raw), conf)
+	pdfDoc, err := api.ReadValidateAndOptimize(context.Background(), bytes.NewReader(raw), conf, nil)
 	if err != nil {
 		t.Fatalf("parse pdf: %v", err)
 	}
-	root, err := ctx.Catalog()
+	root, err := pdfDoc.Catalog()
 	if err != nil {
 		t.Fatalf("read document catalog: %v", err)
 	}
@@ -158,9 +164,12 @@ func minimalDocument(title string) Document {
 }
 
 func TestMinimalPDFFixtureParses(t *testing.T) {
-	conf := model.NewDefaultConfiguration()
+	conf, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	if err != nil {
+		t.Fatalf("load stateless pdf configuration: %v", err)
+	}
 	conf.ValidationMode = model.ValidationRelaxed
-	if _, err := api.ReadValidateAndOptimize(bytes.NewReader(minimalPDF()), conf); err != nil {
+	if _, err := api.ReadValidateAndOptimize(context.Background(), bytes.NewReader(minimalPDF()), conf, nil); err != nil {
 		t.Fatalf("minimalPDF does not parse: %v", err)
 	}
 }
@@ -326,7 +335,7 @@ func TestStageAssets(t *testing.T) {
 
 func TestNormalizeMetadata(t *testing.T) {
 	t.Run("with a title", func(t *testing.T) {
-		out, err := normalizeMetadata(minimalPDF(), "Relatório de Pentest — Acme")
+		out, err := normalizeMetadata(context.Background(), minimalPDF(), "Relatório de Pentest — Acme")
 		if err != nil {
 			t.Fatalf("normalizeMetadata: %v", err)
 		}
@@ -349,7 +358,7 @@ func TestNormalizeMetadata(t *testing.T) {
 	})
 
 	t.Run("without a title", func(t *testing.T) {
-		out, err := normalizeMetadata(minimalPDF(), "")
+		out, err := normalizeMetadata(context.Background(), minimalPDF(), "")
 		if err != nil {
 			t.Fatalf("normalizeMetadata: %v", err)
 		}
@@ -363,7 +372,7 @@ func TestNormalizeMetadata(t *testing.T) {
 	})
 
 	t.Run("rejects a non-pdf input", func(t *testing.T) {
-		if _, err := normalizeMetadata([]byte("not a pdf"), "x"); err == nil {
+		if _, err := normalizeMetadata(context.Background(), []byte("not a pdf"), "x"); err == nil {
 			t.Fatal("expected an error for non-PDF input")
 		}
 	})
@@ -383,7 +392,7 @@ func TestNormalizeMetadataRemovesTheXMPStream(t *testing.T) {
 		t.Fatal("fixture carries no XMP stream, so this test cannot judge whether one is removed")
 	}
 
-	out, err := normalizeMetadata(in, "Relatório de Pentest")
+	out, err := normalizeMetadata(context.Background(), in, "Relatório de Pentest")
 	if err != nil {
 		t.Fatalf("normalizeMetadata: %v", err)
 	}
@@ -813,7 +822,7 @@ func TestNormalizeMetadataWithoutAWritableHome(t *testing.T) {
 	t.Setenv("HOME", nowhere)
 	t.Setenv("XDG_CONFIG_HOME", nowhere)
 
-	out, err := normalizeMetadata(minimalPDF(), "Relatório")
+	out, err := normalizeMetadata(context.Background(), minimalPDF(), "Relatório")
 	if err != nil {
 		t.Fatalf("normalizeMetadata under an unusable HOME: %v", err)
 	}

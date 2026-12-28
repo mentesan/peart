@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -310,7 +309,7 @@ func (c *Client) render(
 		return nil, err
 	}
 
-	normalized, err := normalizeMetadata(raw, doc.Cover.EngagementTitle)
+	normalized, err := normalizeMetadata(ctx, raw, doc.Cover.EngagementTitle)
 	if err != nil {
 		return nil, fmt.Errorf("report: normalize pdf metadata: %w", err)
 	}
@@ -559,6 +558,34 @@ func (c *Client) callSidecar(ctx context.Context, jobID string) ([]byte, error) 
 // são definidos explicitamente e nunca herdados" -- so that no caller downstream has to remember to
 // do it, and it is done exactly once, in the one place task 7.3 asks for.
 //
+// ctx is the caller's own context, and every pdfcpu entry point below takes it: since v0.16.x the
+// library checks it before each stage, so cancelling the render now aborts the normalisation partway
+// instead of running it to completion and throwing the result away. That is what a queue worker
+// wants, and it was not possible before. pdfDoc, not ctx, is pdfcpu's own *model.Context -- the
+// parsed document and its cross-reference table -- which the library's own examples confusingly also
+// call ctx.
+//
+// The nil last argument to ReadValidateAndOptimize is its *api.ProgressOptions, and nil is what its
+// documentation says disables progress reporting. There is nobody to report to here: this runs in a
+// report queue worker, and a callback writing to standard output from a service process is noise
+// nobody asked for.
+//
+// The configuration is loaded stateless, and that is load-bearing rather than tidy. pdfcpu's
+// model.NewDefaultConfiguration asks os.UserConfigDir and creates a directory under it, which on a
+// hardened systemd install is $HOME for a system user with no home and ProtectHome=yes: the MkdirAll
+// gets EPERM and the library answers with fault.Fail, which panics, and every PDF generation took
+// the whole internal surface down with it. The container path never showed it, because there the
+// user has a writable HOME. ConfigurationModeStateless returns the built-in configuration before any
+// root is resolved, so nothing on disk is read or created at all. There is no pdfcpu configuration
+// this codebase wants to carry between runs, and depending on state in $HOME is the defect, not a
+// feature to restore. Do not "fix" this back; TestNormalizeMetadataWithoutAWritableHome is what
+// catches it if someone does.
+//
+// This replaces api.DisableConfigDir, which v0.16.4 deprecates in favour of exactly this call, and
+// the shape is better for a queue worker than the one it replaces: the old call mutated a global in
+// the dependency and needed a sync.Once to be safe across the report queue's workers, while this one
+// returns a configuration value and shares nothing.
+//
 // Author, Subject, Keywords and Trapped are removed outright: WeasyPrint has no reason to set them
 // from anything but page content this function was never told to trust for that purpose. Title
 // becomes the report's own engagement title, and Creator becomes the literal "PEART".
@@ -573,34 +600,15 @@ func (c *Client) callSidecar(ctx context.Context, jobID string) ([]byte, error) 
 // pdfcpu's own write would reintroduce the hand-rolled binary parsing this dependency exists to
 // avoid, for a residual leak that names an unrelated open-source library, not this installation's
 // rendering pipeline; see the task's own PR discussion for the fuller tradeoff.
-// disableConfigDir runs api.DisableConfigDir exactly once, before anything asks pdfcpu for a
-// configuration.
-//
-// model.NewDefaultConfiguration otherwise calls os.UserConfigDir and creates a configuration
-// directory under it, and on a hardened systemd install that is $HOME for a system user with no home
-// and ProtectHome=yes: the MkdirAll gets EPERM and the library answers with fault.Fail, which panics.
-// Every PDF generation then took the whole internal surface down with it. The container path never
-// showed it, because there the user has a writable HOME.
-//
-// Disabling means pdfcpu uses its own built-in defaults instead of anything persisted on disk, which
-// is what a service process should do: there is no pdfcpu configuration this codebase wants to carry
-// between runs, and depending on state in $HOME is the defect, not a feature to restore. Do not
-// "fix" this back.
-//
-// Through sync.Once rather than an init(), so importing this package has no side effect on a
-// dependency's globals, and through the api wrapper rather than assigning model.ConfigPath, because
-// that wrapper takes the library's own mutex -- the report queue runs several workers, and the
-// library's documentation names exactly this case. Once.Do also gives the write a happens-before
-// edge to every reader that goes through it, which assigning the variable directly would not.
-var disableConfigDir sync.Once
-
-func normalizeMetadata(raw []byte, title string) ([]byte, error) {
-	disableConfigDir.Do(api.DisableConfigDir)
-	conf := model.NewDefaultConfiguration()
+func normalizeMetadata(ctx context.Context, raw []byte, title string) ([]byte, error) {
+	conf, err := api.LoadConfiguration(api.ConfigurationOptions{Mode: api.ConfigurationModeStateless})
+	if err != nil {
+		return nil, fmt.Errorf("load stateless pdf configuration: %w", err)
+	}
 	conf.ValidationMode = model.ValidationRelaxed
 	conf.Cmd = model.ADDPROPERTIES
 
-	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(raw), conf)
+	pdfDoc, err := api.ReadValidateAndOptimize(ctx, bytes.NewReader(raw), conf, nil)
 	if err != nil {
 		return nil, fmt.Errorf("read rendered pdf: %w", err)
 	}
@@ -609,7 +617,7 @@ func normalizeMetadata(raw []byte, title string) ([]byte, error) {
 	if title == "" {
 		strip = append(strip, "Title")
 	}
-	if _, err := pdfcpu.PropertiesRemove(ctx, strip); err != nil {
+	if _, err := pdfcpu.PropertiesRemove(ctx, pdfDoc, strip); err != nil {
 		return nil, fmt.Errorf("strip pdf metadata: %w", err)
 	}
 
@@ -617,18 +625,18 @@ func normalizeMetadata(raw []byte, title string) ([]byte, error) {
 	if title != "" {
 		set["Title"] = title
 	}
-	if err := pdfcpu.PropertiesAdd(ctx, set); err != nil {
+	if err := pdfcpu.PropertiesAdd(ctx, pdfDoc, set); err != nil {
 		return nil, fmt.Errorf("set pdf metadata: %w", err)
 	}
 
-	root, err := ctx.Catalog()
+	root, err := pdfDoc.Catalog()
 	if err != nil {
 		return nil, fmt.Errorf("read document catalog: %w", err)
 	}
 	root.Delete("Metadata")
 
 	var buf bytes.Buffer
-	if err := api.Write(ctx, &buf, conf); err != nil {
+	if err := api.Write(ctx, pdfDoc, &buf, conf); err != nil {
 		return nil, fmt.Errorf("write normalized pdf: %w", err)
 	}
 	return buf.Bytes(), nil
