@@ -391,6 +391,19 @@ func TestNormalizeMetadataRemovesTheXMPStream(t *testing.T) {
 	if pdfCatalogHasMetadata(t, out) {
 		t.Error("document catalog still carries /Metadata: the XMP stream survived normalization")
 	}
+
+	// The catalog check above and this one judge different levels, and only the pair covers the
+	// behaviour. root.Delete removes the reference; what drops the now-unreachable stream object is
+	// api.Write, and nothing here owns that. A writer that kept the orphan would leave the packet in
+	// the file, outside the catalog, where the check above cannot see it and a reader scanning bytes
+	// still can. Measured on pdfcpu v0.14.0 before this assertion was written, because an assertion
+	// that cannot fail is worse than none: with the reference preserved the output grows from 735 to
+	// 1157 bytes and carries every marker below, and with it deleted none of them survives.
+	for _, marker := range []string{"x:xmpmeta", "xmp:CreatorTool", "WeasyPrint 70.0"} {
+		if bytes.Contains(out, []byte(marker)) {
+			t.Errorf("output bytes still carry %q: the XMP packet survived outside the catalog", marker)
+		}
+	}
 }
 
 // healthResponder returns an http.HandlerFunc that answers /healthz with weasyPrintVersion.
