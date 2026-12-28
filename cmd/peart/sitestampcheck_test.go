@@ -23,6 +23,13 @@ func goodStamp(release string) siteStamp {
 	}
 }
 
+// siteStampClasses is the three classes reading the stamp can fail in, together, for the cases that
+// assert an answer landed in one of them and not in another.
+//
+// Here and not beside the sentinels themselves: nothing in the production path iterates them, and a
+// slice there would be a mutable package-level value kept for the benefit of a test.
+var siteStampClasses = []error{errSiteUnreachable, errSiteUnreadable, errSiteRefused}
+
 // readerReturning answers every attempt with the same stamp and error, counting the attempts.
 func readerReturning(stamp siteStamp, err error, calls *int) siteStampReader {
 	return func(context.Context) (siteStamp, error) {
@@ -31,22 +38,26 @@ func readerReturning(stamp siteStamp, err error, calls *int) siteStampReader {
 	}
 }
 
-// TestSiteStampCheckDistinguishesItsThreeReds is the case the whole check exists for: the three
-// failures call for three different actions, so each has to open with a different clause and none
+// TestSiteStampCheckDistinguishesItsFourReds is the case the whole check exists for: the four
+// failures call for four different actions, so each has to open with a different clause and none
 // may be mistaken for another. The agreement is in the same table, because a check that refuses
 // everything distinguishes nothing.
-func TestSiteStampCheckDistinguishesItsThreeReds(t *testing.T) {
+func TestSiteStampCheckDistinguishesItsFourReds(t *testing.T) {
 	cases := []struct {
 		name string
 		// stamp and readErr are what the site answers with.
 		stamp   siteStamp
 		readErr error
 		release string
-		// wantOpening is the first clause of the refusal, which is what tells the three apart.
+		// wantOpening is the first clause of the refusal, which is what tells the four apart.
 		wantOpening string
 		// wantMentions are substrings the message must carry, the ones a reader acts on.
 		wantMentions []string
-		wantGreen    string
+		// wantAbsent are substrings the message must not carry. It exists for the edge refusal,
+		// whose whole defect was carrying advice that belongs to another red: an assertion that the
+		// message says the right thing cannot see a message that also says the wrong thing.
+		wantAbsent []string
+		wantGreen  string
 	}{
 		{
 			name:      "the site documents the latest release",
@@ -72,6 +83,26 @@ func TestSiteStampCheckDistinguishesItsThreeReds(t *testing.T) {
 			wantMentions: []string{
 				"404 Not Found",
 				"first red is the signal to publish",
+				"handbook/releases/index.md",
+			},
+		},
+		{
+			name:        "the edge turned this client away",
+			readErr:     fmt.Errorf("%w: HTTP %q", errSiteRefused, "403 Forbidden"),
+			release:     "v1.0.0",
+			wantOpening: "answered, and the edge serving it turned this client away",
+			wantMentions: []string{
+				"403 Forbidden",
+				"edge that serves the site",
+				"peart-site-stamp-check/",
+			},
+			// The 403 of scheduled run 19 printed "Republish the site by hand from the release tag",
+			// which is the unreadable refusal's advice and does nothing for a file that is already
+			// published. Naming the edge is half the repair; not naming the publication is the
+			// other half, and only this list can fail on it.
+			wantAbsent: []string{
+				"Republish",
+				"republish",
 				"handbook/releases/index.md",
 			},
 		},
@@ -130,13 +161,20 @@ func TestSiteStampCheckDistinguishesItsThreeReds(t *testing.T) {
 					t.Fatalf("run() = %q, want it to mention %q", err, want)
 				}
 			}
+			for _, unwanted := range tc.wantAbsent {
+				if strings.Contains(err.Error(), unwanted) {
+					t.Fatalf("run() = %q, want it not to mention %q: that advice belongs to another"+
+						" red, and printing it here sends the one person who reads this to a repair"+
+						" that changes nothing", err, unwanted)
+				}
+			}
 		})
 	}
 }
 
-// TestSiteStampRefusalsAreFourDistinctSentences is the other half of the property above, and it is
+// TestSiteStampRefusalsAreFiveDistinctSentences is the other half of the property above, and it is
 // a separate case because the one above would pass if two refusals shared a shape and each merely
-// contained its own substring. Here the four are compared with each other.
+// contained its own substring. Here the five are compared with each other.
 //
 // It compares the openings as values and not the rendered sentences, and that is a correction a
 // mutation forced. The first version cut each refusal at its first ".\n" and compared the pieces:
@@ -144,7 +182,7 @@ func TestSiteStampCheckDistinguishesItsThreeReds(t *testing.T) {
 // still differed, because the interpolated detail differed, and the case stayed green while the
 // defect it exists to catch was in the tree. What a reader in a hurry recognises is the shape, so
 // the shape is what is measured.
-func TestSiteStampRefusalsAreFourDistinctSentences(t *testing.T) {
+func TestSiteStampRefusalsAreFiveDistinctSentences(t *testing.T) {
 	for a := range siteStampOpenings {
 		for b := range siteStampOpenings {
 			if a == b {
@@ -176,6 +214,11 @@ func TestSiteStampRefusalsAreFourDistinctSentences(t *testing.T) {
 			release: "v1.0.0",
 		},
 		{outcome: "no release", stamp: goodStamp("v1.0.0")},
+		{
+			outcome: "refused",
+			readErr: fmt.Errorf("%w: HTTP %q", errSiteRefused, "403 Forbidden"),
+			release: "v1.0.0",
+		},
 	}
 	if len(cases) != len(siteStampOpenings) {
 		t.Fatalf("%d case(s) for %d opening(s): every outcome has to be reached, or an opening that"+
@@ -212,11 +255,11 @@ func TestSiteStampRefusalsAreFourDistinctSentences(t *testing.T) {
 // TestSiteStampRefusesAnAbsentAddress is the refusal that came with moving the address out of this
 // binary: no -url, no verdict.
 //
-// It asserts the distinctness too, against all four openings and in both directions, because this
+// It asserts the distinctness too, against all five openings and in both directions, because this
 // refusal shares an output stream with them and is the one that sends a reader to a different file.
-// It is not a member of siteStampOpenings for the reason written beside that slice -- the four are
+// It is not a member of siteStampOpenings for the reason written beside that slice -- the five are
 // reached through run(), this one before run() is ever constructed -- and that is exactly why the
-// comparison has to be made here rather than inherited from the case that compares those four.
+// comparison has to be made here rather than inherited from the case that compares those five.
 func TestSiteStampRefusesAnAbsentAddress(t *testing.T) {
 	err := requireAddress("")
 	if err == nil {
@@ -363,6 +406,13 @@ func TestFetchSiteStampClassifiesEveryAnswer(t *testing.T) {
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("fetchSiteStamp() = %v, want it to wrap %v", err, tc.wantErr)
 			}
+			for _, other := range siteStampClasses {
+				if other != tc.wantErr && errors.Is(err, other) {
+					t.Fatalf("fetchSiteStamp() = %v wraps %v as well as %v: the three classes decide"+
+						" three different repairs, and an answer in two of them decides nothing",
+						err, other, tc.wantErr)
+				}
+			}
 			if !strings.Contains(err.Error(), tc.wantMention) {
 				t.Fatalf("fetchSiteStamp() = %q, want it to mention %q", err, tc.wantMention)
 			}
@@ -380,6 +430,95 @@ func TestFetchSiteStampCallsASiteThatIsNotThereUnreachable(t *testing.T) {
 	_, err := fetchSiteStamp(context.Background(), client, address)
 	if !errors.Is(err, errSiteUnreachable) {
 		t.Fatalf("fetchSiteStamp() against a closed port = %v, want it to wrap %v", err, errSiteUnreachable)
+	}
+}
+
+// TestFetchSiteStampSeparatesAnEdgeRefusalFromAnAnswerTheSiteOwns is the classification this task
+// added, measured in both directions.
+//
+// Both directions, because one of them is the risk the other cannot see. That 403 lands in the new
+// class is the point; that 404 did not follow it there is what says the new class took only the
+// statuses meant for it, and a split that swallowed the rest would have moved every non-200 onto
+// advice about an edge rule, which is the same defect the other way round.
+func TestFetchSiteStampSeparatesAnEdgeRefusalFromAnAnswerTheSiteOwns(t *testing.T) {
+	cases := []struct {
+		name    string
+		status  int
+		wantErr error
+	}{
+		{"the edge refuses this client", http.StatusForbidden, errSiteRefused},
+		{"the edge asks for a credential", http.StatusUnauthorized, errSiteRefused},
+		{"the edge asks this client to slow down", http.StatusTooManyRequests, errSiteRefused},
+		{"the file is not there", http.StatusNotFound, errSiteUnreadable},
+		{"the address is gone", http.StatusGone, errSiteUnreadable},
+		{"the site refuses the request itself", http.StatusBadRequest, errSiteUnreadable},
+		{"the site is broken", http.StatusServiceUnavailable, errSiteUnreachable},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			defer srv.Close()
+			_, err := fetchSiteStamp(context.Background(), srv.Client(), srv.URL+"/version.json")
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("HTTP %d = %v, want it to wrap %v", tc.status, err, tc.wantErr)
+			}
+			for _, other := range siteStampClasses {
+				if other != tc.wantErr && errors.Is(err, other) {
+					t.Fatalf("HTTP %d = %v wraps %v as well as %v, so the status decides two repairs",
+						tc.status, err, other, tc.wantErr)
+				}
+			}
+			if !strings.Contains(err.Error(), http.StatusText(tc.status)) {
+				t.Fatalf("HTTP %d = %q, want the message to carry %q: a red that does not name the"+
+					" status leaves its reader guessing which of these it was",
+					tc.status, err, http.StatusText(tc.status))
+			}
+		})
+	}
+}
+
+// TestFetchSiteStampIdentifiesItself reads the User-Agent back from a test server, which is the only
+// place it can be read: a header the code sets and nothing receives is a header nobody can prove is
+// sent.
+//
+// It asserts the shape and not the exact string, because the exact string carries the build version
+// and would make this case a copy of the format constant. What an edge rule needs is a stable
+// product token and somewhere to complain, so those are what is measured, and a browser's name is
+// asserted absent because passing unnoticed is the opposite of the intent.
+func TestFetchSiteStampIdentifiesItself(t *testing.T) {
+	seen := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Get("User-Agent")
+		_, _ = w.Write([]byte(`{"release":"v1.0.0"}`))
+	}))
+	defer srv.Close()
+	if _, err := fetchSiteStamp(context.Background(), srv.Client(), srv.URL+"/version.json"); err != nil {
+		t.Fatalf("fetchSiteStamp() = %v, want nil", err)
+	}
+	got := <-seen
+	if got == "" {
+		t.Fatal("the request carried no User-Agent header, so the edge sees an anonymous client")
+	}
+	if strings.HasPrefix(got, "Go-http-client/") {
+		t.Fatalf("User-Agent = %q, which is the library default: the header was not set", got)
+	}
+	for _, want := range []string{"peart-site-stamp-check/", "https://github.com/mentesan/peart"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("User-Agent = %q, want it to carry %q: an edge rule has to be able to name this"+
+				" client and whoever writes it has to be able to find out what it is", got, want)
+		}
+	}
+	for _, unwanted := range []string{"Mozilla", "Chrome", "Safari"} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("User-Agent = %q, want it not to carry %q: this check identifies itself, it does"+
+				" not disguise itself as a browser", got, unwanted)
+		}
+	}
+	if got != siteStampUserAgentValue() {
+		t.Fatalf("the server saw %q and siteStampUserAgentValue() renders %q, so the refusal would"+
+			" print a string the edge never saw", got, siteStampUserAgentValue())
 	}
 }
 

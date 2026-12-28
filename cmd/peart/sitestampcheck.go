@@ -50,47 +50,82 @@ const siteStampBodyLimit = 64 << 10
 // as if it were whole is the stamp lying about the site, which is worse than no stamp at all.
 const siteStampFieldLimit = 128
 
-// errSiteUnreachable and errSiteUnreadable are the two ways reading the stamp fails, and they are
-// two because the reader's next action differs.
+// errSiteUnreachable, errSiteUnreadable and errSiteRefused are the three ways reading the stamp
+// fails, and they are three because the reader's next action differs.
 //
 // Unreachable is the site not answering at all, or answering 5xx: transient by nature, which is why
 // it is the only class the retry applies to, and it says nothing about whether the site is behind.
 // Unreadable is an answer the site owns -- 404, or a body that is not the stamp -- which is
 // deterministic, so retrying it only spends time.
+//
+// Refused is neither: 401, 403 and 429 are the edge in front of the site turning this client away,
+// so the file can be published and readable and the check still never sees it. It earned a class of
+// its own by being told to do the wrong thing. Scheduled run 19, on 2026-12-28, printed the
+// unreadable refusal for a 403, and that refusal says to republish the site; the same address in a
+// browser answered 200 with the stamp, so there was nothing to republish and the advice sent its
+// one reader nowhere.
+//
+// A sentinel of its own and not a wrapper around errSiteUnreadable, which would have been the
+// smaller diff: errors.Is has to answer no for the other two, or the classification cannot be
+// asserted at all -- a wrapper would make every 403 an unreadable as well, and the case that proves
+// the split would pass before the split existed.
 var (
 	errSiteUnreachable = errors.New("unreachable")
 	errSiteUnreadable  = errors.New("unreadable")
+	errSiteRefused     = errors.New("refused")
 )
+
+// siteStampUserAgent is what this check calls itself to whatever serves the site, so an edge rule
+// can allow a named client instead of having to let an anonymous one through; %s is the build
+// version.
+//
+// Not a browser's string. The aim is to be recognisable to whoever administers that edge, and a
+// check that disguised itself would be asking to be allowed by a rule nobody could write
+// deliberately. An edge rule should match the product token and not the whole value, which carries
+// the version and therefore changes on every release.
+const siteStampUserAgent = "peart-site-stamp-check/%s (+https://github.com/mentesan/peart)"
+
+// siteStampUserAgentValue renders siteStampUserAgent for this build.
+//
+// A function because version is set by -ldflags and so cannot be folded into a constant, and the
+// refusal prints this value as well as sending it: the person who has to write the edge rule needs
+// the string the edge actually saw.
+func siteStampUserAgentValue() string {
+	return fmt.Sprintf(siteStampUserAgent, version)
+}
 
 // The opening words of each refusal, one per outcome.
 //
-// Named rather than written inline inside four format strings, and the reason is a measurement: the
-// first version of TestSiteStampRefusalsAreFourDistinctSentences compared the whole first sentence
+// Named rather than written inline inside five format strings, and the reason is a measurement: the
+// first version of TestSiteStampRefusalsAreFiveDistinctSentences compared the whole first sentence
 // of each refusal, interpolated detail included, and stayed green under a planted defect that gave
 // two outcomes the same template -- the details differed, so the sentences did too. The property a
 // reader of a scheduled job actually depends on is that the shapes differ, and with the shapes held
-// as values the test can assert that each refusal carries its own and none of the other three.
+// as values the test can assert that each refusal carries its own and none of the others.
 //
 // Each has to stay recognisable on its own, which is why none may contain another; the same test
-// holds that.
+// holds that. openingRefused and openingUnreadable both open on "answered, and" because both are
+// answers, and the clause that follows is the whole distinction: one is an answer the site stands
+// behind, the other is a door closed in front of it.
 const (
 	openingBehind      = "the published site documents release"
 	openingUnreadable  = "answered, and carries no stamp this check can read"
 	openingUnreachable = "did not answer"
 	openingNoRelease   = "no release was given to compare against"
+	openingRefused     = "answered, and the edge serving it turned this client away"
 )
 
 // openingNoAddress is the refusal when nothing told this check where to look, and it is apart from
-// the four above rather than a fifth member of them.
+// the five above rather than a sixth member of them.
 //
-// The four are verdicts about a site, reached after an address was given, and run() is where they
+// The five are verdicts about a site, reached after an address was given, and run() is where they
 // are written. This one is reached before any of that, and the distinction is what a reader of a
 // scheduled job's output needs: "nothing told me where to look" and "I looked and the site is
 // behind" call for repairs in different files. TestSiteStampRefusesAnAbsentAddress holds that it
-// stays distinct from all four.
+// stays distinct from all five.
 const openingNoAddress = "no address was given to read"
 
-// siteStampOpenings is the four of them together, for the one case that compares them with each
+// siteStampOpenings is the five of them together, for the one case that compares them with each
 // other. A slice and not a set, because the case reports which pair collided.
 var siteStampOpenings = []struct {
 	outcome string
@@ -100,6 +135,7 @@ var siteStampOpenings = []struct {
 	{"unreadable", openingUnreadable},
 	{"unreachable", openingUnreachable},
 	{"no release", openingNoRelease},
+	{"refused", openingRefused},
 }
 
 // siteStamp is what a built site carries at /version.json, written by the docs target from git.
@@ -160,8 +196,8 @@ type siteStampCheck struct {
 // run writes one line and returns nil when the site documents the latest release, and returns the
 // refusal otherwise.
 //
-// Four refusals, and every one of them opens with a different clause, because the three reds this
-// check can show call for three different actions and a scheduled job's output is read in a hurry.
+// Five refusals, and every one of them opens with a different clause, because the four reds this
+// check can show call for four different actions and a scheduled job's output is read in a hurry.
 // Not knowing is not agreeing: a site that cannot be read is red, and the message is what keeps
 // that from being mistaken for a claim that the site is behind.
 //
@@ -188,6 +224,20 @@ func (c siteStampCheck) run(ctx context.Context, out io.Writer) error {
 			"\n\tthis check is given the address; site-address-guard names every other file in the"+
 			"\n\ttree that declares it, so none of them is left behind",
 			c.where, c.attempts, err)
+	case errors.Is(err, errSiteRefused):
+		return fmt.Errorf("%s "+openingRefused+": %v."+
+			"\n\tThis is not the publication: a 401, 403 or 429 means the address answered, so the"+
+			"\n\tfile can be there and readable and this client still not be let through."+
+			"\n\tPublishing the site again changes nothing here, and the repair is the rule on the"+
+			"\n\tedge that serves the site, which is the maintainer's to change."+
+			"\n\tA 429 is this class too: the edge answered, and what it answered is to ask less"+
+			"\n\toften."+
+			"\n\tSo that rule can allow a named client rather than an anonymous one, the request"+
+			"\n\tidentifies itself as:"+
+			"\n\t  %s"+
+			"\n\tRed and not skipped, for the reason the other classes carry: not knowing is not"+
+			"\n\tagreeing, and this says nothing about whether the site is behind",
+			c.where, err, siteStampUserAgentValue())
 	case errors.Is(err, errSiteUnreadable):
 		return fmt.Errorf("%s "+openingUnreadable+": %v."+
 			"\n\tExpected once, on the first run after the stamp landed in the tree: a site published"+
@@ -220,7 +270,10 @@ func (c siteStampCheck) run(ctx context.Context, out io.Writer) error {
 // readWithRetry asks the site up to attempts times, retrying only what can be transient.
 //
 // An unreadable answer returns on the first try: a 404 or a body that is not the stamp is the same
-// on the second attempt, and spending the wait on it delays the red without changing it.
+// on the second attempt, and spending the wait on it delays the red without changing it. A refused
+// one returns on the first try as well, and the uncomfortable member of that class is the 429: it
+// is the one status here that asking again could clear, and asking again is also the one thing it
+// asked this client not to do. Retrying it would be the check arguing with the answer it got.
 func (c siteStampCheck) readWithRetry(ctx context.Context) (siteStamp, error) {
 	var stamp siteStamp
 	var err error
@@ -246,15 +299,21 @@ func (c siteStampCheck) readWithRetry(ctx context.Context) (siteStamp, error) {
 
 // fetchSiteStamp reads the stamp over HTTP and classifies every way that can fail.
 //
-// The split between the two classes is by who owns the outcome. A transport error and a 5xx are the
-// site failing to answer, and both can pass; any other non-200, and a body that will not decode
-// into the stamp, are answers the site stands behind.
+// The split between the three classes is by who owns the outcome. A transport error and a 5xx are
+// the site failing to answer, and both can pass; 401, 403 and 429 are the edge in front of the site
+// refusing this client, which no republication touches; any other non-200, and a body that will not
+// decode into the stamp, are answers the site stands behind.
+//
+// The request says who it is. Without a User-Agent it goes out with the Go library's default, which
+// to an edge rule is an anonymous client from a datacentre range, and that is the shape of client
+// such rules exist to turn away.
 func fetchSiteStamp(ctx context.Context, client *http.Client, address string) (siteStamp, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return siteStamp{}, fmt.Errorf("%w: the address will not build a request: %q",
 			errSiteUnreadable, err.Error())
 	}
+	req.Header.Set("User-Agent", siteStampUserAgentValue())
 	resp, err := client.Do(req)
 	if err != nil {
 		return siteStamp{}, fmt.Errorf("%w: %q", errSiteUnreachable, err.Error())
@@ -262,6 +321,10 @@ func fetchSiteStamp(ctx context.Context, client *http.Client, address string) (s
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return siteStamp{}, fmt.Errorf("%w: HTTP %q", errSiteUnreachable, resp.Status)
+	}
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		return siteStamp{}, fmt.Errorf("%w: HTTP %q", errSiteRefused, resp.Status)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return siteStamp{}, fmt.Errorf("%w: HTTP %q", errSiteUnreadable, resp.Status)
